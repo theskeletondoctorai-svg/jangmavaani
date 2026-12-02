@@ -1,7 +1,7 @@
 import qrcode from 'qrcode-generator';
 
 /**
- * Generates a crisp, high-contrast inline SVG QR code element for a 4-digit room deep link.
+ * Generates a crisp, high-contrast inline SVG QR code element (lazy-loaded chunk).
  */
 export function renderQrSvg(url: string): SVGSVGElement {
   const qr = qrcode(0, 'M');
@@ -23,7 +23,7 @@ export function renderQrSvg(url: string): SVGSVGElement {
   bg.setAttribute('width', String(viewBoxSize));
   bg.setAttribute('height', String(viewBoxSize));
   bg.setAttribute('rx', '1.5');
-  bg.setAttribute('fill', '#f4f6fb');
+  bg.setAttribute('fill', '#F1F3F5');
   svg.appendChild(bg);
 
   let d = '';
@@ -36,23 +36,8 @@ export function renderQrSvg(url: string): SVGSVGElement {
   }
   const path = document.createElementNS(ns, 'path');
   path.setAttribute('d', d);
-  path.setAttribute('fill', '#0A0B0E');
+  path.setAttribute('fill', '#090A0D');
   svg.appendChild(path);
 
   return svg;
-}
-
-export function buildRoomShareUrl(code: string): string {
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '';
-  url.searchParams.set('code', code);
-  return url.toString();
-}
-
-export function parseDeepLinkCode(): string {
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get('code') ?? params.get('room') ?? '';
-  const digits = raw.replace(/\D/g, '');
-  return digits.length === 4 ? digits : '';
 }

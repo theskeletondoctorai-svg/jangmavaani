@@ -1,14 +1,5 @@
-import { buildSignalingWsUrl } from './api';
+import { buildSignalingWsUrl, fetchIceServers } from './api';
 import type { ConnectionStatus, RoomMember, VideoQuality } from '../types';
-
-const DEFAULT_ICE: RTCIceServer[] = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  {
-    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-];
 
 export interface RtcCallbacks {
   onStatusChange(status: ConnectionStatus, detail: string): void;
@@ -73,6 +64,7 @@ export class RoomRtcEngine {
   private shareSeq = 0;
   private poorSamples = 0;
   private adaptationBusy = false;
+  private iceServers: RTCIceServer[] = [];
 
   private readonly cb: RtcCallbacks;
 
@@ -464,8 +456,8 @@ export class RoomRtcEngine {
     }
   }
 
-  connectRoom(code: string, name: string): Promise<void> {
-    if (this.joined || this.joining) return Promise.resolve();
+  async connectRoom(code: string, name: string): Promise<void> {
+    if (this.joined || this.joining) return;
     this.code = code;
     this.name = name;
     this.joining = true;
@@ -474,6 +466,7 @@ export class RoomRtcEngine {
 
     this.ensureBaseMedia();
     this.cb.onStatusChange('connecting', 'Connecting');
+    this.iceServers = await fetchIceServers();
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -708,7 +701,7 @@ export class RoomRtcEngine {
     if (m.pc && m.pc.signalingState !== 'closed') return;
     const gen = this.generation;
     const pc = new RTCPeerConnection({
-      iceServers: DEFAULT_ICE,
+      iceServers: this.iceServers,
       iceTransportPolicy: this.relayOnly ? 'relay' : 'all',
     });
     m.pc = pc;

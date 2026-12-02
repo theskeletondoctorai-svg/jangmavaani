@@ -1,9 +1,14 @@
-import { ApiRateLimitError, createFourDigitRoom, verifyFourDigitRoom } from '../net/api';
+import {
+  ApiRateLimitError,
+  buildRoomShareUrl,
+  createFourDigitRoom,
+  parseDeepLinkCode,
+  verifyFourDigitRoom,
+} from '../net/api';
 import type { RoomRtcEngine } from '../net/rtc';
 import type { RecentRoom, VideoQuality } from '../types';
 import { synth } from '../audio/synth';
 import { createOtpInput, type OtpController } from './otp-input';
-import { buildRoomShareUrl, parseDeepLinkCode, renderQrSvg } from './qr';
 import type { RoomUI } from './room';
 
 const RECENT_KEY = 'jv.recentRooms';
@@ -314,8 +319,10 @@ export class LobbyUI {
 
   private showLobbySharePreview(code: string): void {
     this.lobbyShareCode.textContent = code;
-    this.lobbyQrWrap.replaceChildren(renderQrSvg(buildRoomShareUrl(code)));
     this.lobbyShareBar.classList.remove('hidden');
+    void import('./qr').then(({ renderQrSvg }) => {
+      this.lobbyQrWrap.replaceChildren(renderQrSvg(buildRoomShareUrl(code)));
+    });
   }
 
   private setBusy(busy: boolean, label = 'Join room'): void {
@@ -389,7 +396,12 @@ export class LobbyUI {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'recent-chip';
-      chip.innerHTML = `<span class="mono">${r.code}</span><small>Rejoin</small>`;
+      const codeSpan = document.createElement('span');
+      codeSpan.className = 'mono';
+      codeSpan.textContent = r.code;
+      const rejoinTag = document.createElement('small');
+      rejoinTag.textContent = 'Rejoin';
+      chip.append(codeSpan, rejoinTag);
       chip.onclick = () => {
         synth.tap();
         this.otp.setCode(r.code, false);

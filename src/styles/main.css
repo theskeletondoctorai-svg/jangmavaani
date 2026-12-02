@@ -1,103 +1,87 @@
 @import "tailwindcss";
 
 /*
- * Jangamavani Color Ramps & Editorial Studio System
- * 6 curated palettes + architectural Blueprint mode.
- * Spacing sits strictly on a 4px grid (4, 8, 12, 16, 20, 24, 32, 48).
+ * Jangamavani Design System — Dark Studio Obsidian & Brushed Gold
+ * Mobile-first safe areas and >=48px touch ergonomics.
  */
 :root,
-:root[data-theme="noir"] {
-  --bg-deep: #090E0E;
-  --bg: #0E1515;
-  --surface: rgba(20, 30, 29, 0.78);
-  --surface-solid: #141E1D;
-  --surface-raised: #1B2826;
-  --hairline: rgba(240, 235, 218, 0.10);
-  --ink: #F2EDE0;
-  --ink-2: #BAC4BC;
-  --ink-muted: #84928A;
-  --accent: #E4B86B;
-  --accent-ink: #101615;
-  --accent-soft: rgba(228, 184, 107, 0.14);
-  --good: #68C995;
-  --warn: #E8B85C;
-  --danger: #DF717A;
+:root[data-theme="obsidian"] {
+  --bg-deep: #090A0D;
+  --bg: #090A0D;
+  --surface: rgba(18, 21, 28, 0.72);
+  --surface-solid: #12151C;
+  --surface-raised: #191D26;
+  --hairline: rgba(255, 255, 255, 0.09);
+  --ink: #F1F3F5;
+  --ink-2: #C4C9D2;
+  --ink-muted: #8E95A2;
+  --accent: #D4A359;
+  --accent-ink: #090A0D;
+  --accent-soft: rgba(212, 163, 89, 0.14);
+  --cyan: #38BDF8;
+  --good: #10B981;
+  --warn: #D4A359;
+  --danger: #EF4444;
   color-scheme: dark;
 }
 
-:root[data-theme="obsidian"] {
-  --bg-deep: #07080B;
-  --bg: #0B0D12;
-  --surface: rgba(18, 21, 29, 0.78);
-  --surface-solid: #12151D;
-  --surface-raised: #1A1E29;
-  --hairline: rgba(242, 244, 248, 0.09);
-  --ink: #F2F4F8;
-  --ink-2: #B3B9C6;
-  --ink-muted: #838A98;
-  --accent: #F0B45A;
-  --accent-ink: #0B0D12;
-  --accent-soft: rgba(240, 180, 90, 0.14);
-  --good: #66C999;
-  --warn: #E8B85C;
-  --danger: #E0707C;
+:root[data-theme="noir"] {
+  --bg-deep: #080C0C;
+  --bg: #0C1212;
+  --surface: rgba(18, 27, 26, 0.74);
+  --surface-solid: #121B1A;
+  --surface-raised: #192524;
+  --hairline: rgba(255, 255, 255, 0.09);
+  --ink: #F1F3F5;
+  --ink-2: #BEC6C3;
+  --ink-muted: #8E95A2;
+  --accent: #D4A359;
+  --accent-ink: #090A0D;
+  --accent-soft: rgba(212, 163, 89, 0.14);
+  --cyan: #38BDF8;
+  --good: #10B981;
+  --warn: #D4A359;
+  --danger: #EF4444;
   color-scheme: dark;
 }
 
 :root[data-theme="ocean"] {
-  --bg-deep: #07101E;
-  --bg: #0B172A;
-  --surface: rgba(15, 31, 56, 0.78);
-  --surface-solid: #0F1F38;
-  --surface-raised: #172B4A;
-  --hairline: rgba(226, 240, 255, 0.11);
-  --ink: #EBF4FF;
-  --ink-2: #AEBFD6;
-  --ink-muted: #7F96B5;
-  --accent: #6EC4FF;
-  --accent-ink: #071222;
-  --accent-soft: rgba(110, 196, 255, 0.15);
-  --good: #62C9A8;
-  --warn: #E8BE6E;
-  --danger: #E67787;
-  color-scheme: dark;
-}
-
-:root[data-theme="berry"] {
-  --bg-deep: #120B17;
-  --bg: #1B1122;
-  --surface: rgba(39, 24, 48, 0.78);
-  --surface-solid: #271830;
-  --surface-raised: #342140;
-  --hairline: rgba(255, 236, 248, 0.11);
-  --ink: #FDF0F7;
-  --ink-2: #CEB3CA;
-  --ink-muted: #9E829C;
-  --accent: #F2A7CC;
-  --accent-ink: #1C0E1F;
-  --accent-soft: rgba(242, 167, 204, 0.15);
-  --good: #7CCBA4;
-  --warn: #EBC17A;
-  --danger: #EA7A8E;
+  --bg-deep: #070E1A;
+  --bg: #0A1424;
+  --surface: rgba(15, 28, 48, 0.74);
+  --surface-solid: #0F1C30;
+  --surface-raised: #172844;
+  --hairline: rgba(255, 255, 255, 0.10);
+  --ink: #F1F3F5;
+  --ink-2: #B6C5DA;
+  --ink-muted: #8E95A2;
+  --accent: #38BDF8;
+  --accent-ink: #070E1A;
+  --accent-soft: rgba(56, 189, 248, 0.15);
+  --cyan: #38BDF8;
+  --good: #10B981;
+  --warn: #D4A359;
+  --danger: #EF4444;
   color-scheme: dark;
 }
 
 :root[data-theme="forest"] {
-  --bg-deep: #09130E;
-  --bg: #0E1D16;
-  --surface: rgba(20, 38, 29, 0.78);
-  --surface-solid: #14261D;
-  --surface-raised: #1C3428;
-  --hairline: rgba(235, 247, 233, 0.11);
-  --ink: #EDF7E9;
-  --ink-2: #B0C7B3;
-  --ink-muted: #7F9B84;
-  --accent: #9AD995;
-  --accent-ink: #0B1911;
-  --accent-soft: rgba(154, 217, 149, 0.15);
-  --good: #7BD48E;
-  --warn: #E2BE70;
-  --danger: #DF7B7E;
+  --bg-deep: #08110C;
+  --bg: #0C1811;
+  --surface: rgba(18, 34, 24, 0.74);
+  --surface-solid: #122218;
+  --surface-raised: #192E21;
+  --hairline: rgba(255, 255, 255, 0.09);
+  --ink: #F1F3F5;
+  --ink-2: #B8C9BE;
+  --ink-muted: #8E95A2;
+  --accent: #10B981;
+  --accent-ink: #08110C;
+  --accent-soft: rgba(16, 185, 129, 0.15);
+  --cyan: #38BDF8;
+  --good: #10B981;
+  --warn: #D4A359;
+  --danger: #EF4444;
   color-scheme: dark;
 }
 
@@ -107,35 +91,37 @@
   --surface: rgba(252, 248, 239, 0.86);
   --surface-solid: #FCF8EF;
   --surface-raised: #EBE2D0;
-  --hairline: rgba(38, 30, 21, 0.11);
-  --ink: #241D14;
-  --ink-2: #574E42;
-  --ink-muted: #73695B;
+  --hairline: rgba(36, 29, 20, 0.12);
+  --ink: #1C1710;
+  --ink-2: #4D4539;
+  --ink-muted: #6E6557;
   --accent: #8B571A;
   --accent-ink: #FCF8EF;
   --accent-soft: rgba(139, 87, 26, 0.12);
-  --good: #2E7D52;
-  --warn: #9E6A12;
-  --danger: #B23E48;
+  --cyan: #0284C7;
+  --good: #059669;
+  --warn: #B45309;
+  --danger: #DC2626;
   color-scheme: light;
 }
 
 :root[data-theme="blueprint"] {
-  --bg-deep: #050D16;
-  --bg: #07121E;
-  --surface: rgba(10, 25, 42, 0.80);
-  --surface-solid: #0A192A;
-  --surface-raised: #10243C;
-  --hairline: rgba(110, 200, 255, 0.20);
-  --ink: #E8F4FF;
-  --ink-2: #9CC2E0;
-  --ink-muted: #6C93B5;
-  --accent: #6EC8FF;
-  --accent-ink: #05101A;
-  --accent-soft: rgba(110, 200, 255, 0.15);
-  --good: #64CCA0;
-  --warn: #E5BD6C;
-  --danger: #E27A84;
+  --bg-deep: #050C14;
+  --bg: #07111D;
+  --surface: rgba(10, 23, 38, 0.76);
+  --surface-solid: #0A1726;
+  --surface-raised: #112238;
+  --hairline: rgba(56, 189, 248, 0.22);
+  --ink: #F1F3F5;
+  --ink-2: #B0CBE0;
+  --ink-muted: #8E95A2;
+  --accent: #38BDF8;
+  --accent-ink: #050C14;
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --cyan: #38BDF8;
+  --good: #10B981;
+  --warn: #D4A359;
+  --danger: #EF4444;
   color-scheme: dark;
 }
 
@@ -151,7 +137,7 @@ body {
   color: var(--ink);
   min-height: 100dvh;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -211,8 +197,8 @@ body {
 }
 
 .loader-ring {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   border: 2px solid var(--hairline);
   border-top-color: var(--accent);
@@ -223,7 +209,7 @@ body {
   to { transform: rotate(360deg); }
 }
 
-/* Surfaces: one depth cue per surface */
+/* Glass Surface: single clean depth cue */
 .studio-surface {
   background: var(--surface);
   backdrop-filter: blur(12px);
@@ -232,22 +218,18 @@ body {
   border-radius: 16px;
 }
 
-:root[data-theme="paper"] .studio-surface {
-  box-shadow: 0 8px 24px rgba(36, 29, 20, 0.06);
-}
-
-/* Top Navigation Bar (60px tall) */
+/* Top Navigation Bar with Safe Area Top Inset */
 .topbar {
   position: sticky;
   top: 0;
   z-index: 30;
-  height: 64px;
+  min-height: calc(64px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) clamp(16px, 4vw, 40px) 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 clamp(16px, 4vw, 40px);
-  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--hairline);
@@ -262,11 +244,12 @@ body {
   font-weight: 600;
   font-size: 17px;
   letter-spacing: -0.02em;
+  min-height: 48px;
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 8px;
   background: var(--accent);
   color: var(--accent-ink);
@@ -290,14 +273,18 @@ body {
   gap: 8px;
 }
 
-/* Buttons on 4px grid */
+/* Touch-ergonomic buttons (48px minimum tap target on mobile/primary actions) */
+button {
+  touch-action: manipulation;
+}
+
 .btn-glass,
 .btn-accent {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 36px;
+  min-height: 44px;
   padding: 0 14px;
   border-radius: 10px;
   font-size: 13px;
@@ -333,7 +320,7 @@ body {
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 600;
-  height: 44px;
+  min-height: 48px;
   padding: 0 18px;
 }
 
@@ -348,8 +335,8 @@ body {
 }
 
 .icon-btn {
-  width: 36px;
-  height: 36px;
+  min-width: 48px;
+  min-height: 48px;
   padding: 0;
 }
 
@@ -360,19 +347,20 @@ body {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  padding: 4px;
+  padding: 8px 6px;
+  min-height: 40px;
 }
 
-/* Hero Lobby: Left Editorial Console + Open 3D Stage */
+/* Hero Lobby */
 .lobby-hero {
   max-width: 1240px;
   margin: 0 auto;
-  padding: clamp(24px, 5vw, 56px) clamp(16px, 4vw, 40px) 32px;
+  padding: clamp(20px, 5vw, 56px) clamp(16px, 4vw, 40px) 32px;
   display: grid;
   grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
   gap: clamp(24px, 5vw, 64px);
   align-items: center;
-  min-height: calc(100dvh - 64px);
+  min-height: calc(100dvh - 64px - env(safe-area-inset-top));
 }
 
 .hero-title {
@@ -409,21 +397,22 @@ body {
   margin-bottom: 8px;
 }
 
+/* >= 16px prevents iOS Safari auto-zoom on focus */
 .dark-input {
   width: 100%;
-  height: 44px;
+  min-height: 48px;
   border-radius: 10px;
   border: 1px solid var(--hairline);
   background: var(--bg-deep);
   color: var(--ink);
   padding: 0 14px;
-  font-size: 14px;
+  font-size: 16px;
   outline: none;
   transition: border-color 0.15s ease-out;
 }
 
 textarea.dark-input {
-  height: auto;
+  min-height: 76px;
   padding: 12px 14px;
 }
 
@@ -439,7 +428,8 @@ textarea.dark-input {
 }
 
 .otp-box {
-  height: 56px;
+  height: 58px;
+  min-width: 48px;
   text-align: center;
   font-size: 24px;
   font-weight: 600;
@@ -466,16 +456,10 @@ textarea.dark-input {
   border-color: var(--danger);
 }
 
-.hud-actions-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
-  align-items: center;
-}
-
-/* Hold-to-Power-Up One-Thumb Verb */
+/* Hold-to-Connect One-Thumb Verb (strict iOS/Android touch rules) */
 .hold-verb-btn {
   width: 100%;
+  min-height: 64px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -485,8 +469,10 @@ textarea.dark-input {
   background: var(--surface-raised);
   color: var(--ink);
   cursor: pointer;
-  user-select: none;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   text-align: left;
   transition: border-color 0.15s ease-out, transform 0.12s ease-out;
 }
@@ -502,16 +488,16 @@ textarea.dark-input {
 
 .hold-ring-wrap {
   position: relative;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   flex: none;
   display: grid;
   place-items: center;
 }
 
 .hold-ring-svg {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   transform: rotate(-90deg);
 }
 
@@ -539,7 +525,7 @@ textarea.dark-input {
 
 .hold-verb-copy strong {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
 }
 
@@ -551,7 +537,7 @@ textarea.dark-input {
 
 .notice-banner {
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 12px;
   font-size: 13px;
   line-height: 1.5;
   border: 1px solid var(--hairline);
@@ -582,13 +568,13 @@ textarea.dark-input {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 8px;
   border: 1px solid var(--hairline);
   background: var(--bg-deep);
   color: var(--ink);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -623,7 +609,7 @@ textarea.dark-input {
   border-radius: 8px;
 }
 
-/* Right Side: Open 3D Stage + Compact Pre-Call Dock */
+/* Right Side: Open 3D Stage + Pre-Call Check */
 .hero-right-col {
   display: flex;
   flex-direction: column;
@@ -634,7 +620,7 @@ textarea.dark-input {
 }
 
 .preview-card {
-  width: min(296px, 100%);
+  width: min(304px, 100%);
   padding: 12px;
   pointer-events: auto;
 }
@@ -687,19 +673,20 @@ textarea.dark-input {
 
 .preview-controls .btn-glass {
   flex: 1;
+  min-height: 48px;
 }
 
-/* 5-Beat Scroll Showcase */
+/* 5-Beat Scroll Showcase (strictly dvh) */
 .showcase-track {
   position: relative;
-  min-height: 340vh;
-  padding-bottom: 96px;
+  min-height: 340dvh;
+  padding-bottom: 64px;
 }
 
 .sticky-hud-stage {
   position: sticky;
-  top: 64px;
-  height: calc(100dvh - 64px);
+  top: calc(64px + env(safe-area-inset-top));
+  height: calc(100dvh - 64px - env(safe-area-inset-top));
   pointer-events: none;
   display: flex;
   flex-direction: column;
@@ -718,12 +705,14 @@ textarea.dark-input {
   background: var(--surface);
   backdrop-filter: blur(12px);
   border: 1px solid var(--hairline);
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 .beat-dot {
   font-size: 12px;
   color: var(--ink-muted);
-  padding: 4px 10px;
+  padding: 6px 10px;
   border-radius: 6px;
   transition: color 0.2s, background 0.2s;
 }
@@ -802,7 +791,7 @@ textarea.dark-input {
 
 .callout-line {
   fill: none;
-  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+  stroke: color-mix(in srgb, var(--cyan) 60%, transparent);
   stroke-width: 1.25;
 }
 
@@ -834,11 +823,79 @@ textarea.dark-input {
   margin-top: 2px;
 }
 
+/* Crawlable SEO / GEO How It Works & FAQ Section */
+.geo-guide-section {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 48px clamp(16px, 4vw, 40px) calc(56px + env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.geo-card {
+  padding: 24px;
+}
+
+.geo-card h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 500;
+  font-size: 24px;
+  margin: 0 0 16px;
+}
+
+.geo-card ol {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.faq-list details {
+  border-bottom: 1px solid var(--hairline);
+  padding-bottom: 12px;
+}
+
+.faq-list summary {
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 14px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+.faq-list p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.site-footer {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 20px clamp(16px, 4vw, 40px) calc(28px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
 /* Active Room HUD */
 .room-shell {
   max-width: 1520px;
   margin: 0 auto;
-  padding: 16px clamp(12px, 3vw, 32px) 96px;
+  padding: 16px clamp(12px, 3vw, 32px) calc(104px + env(safe-area-inset-bottom));
 }
 
 .room-head {
@@ -868,7 +925,7 @@ textarea.dark-input {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
   border-radius: 8px;
   font-size: 12px;
@@ -907,7 +964,7 @@ textarea.dark-input {
   grid-template-columns: minmax(0, 1fr) 320px;
   gap: 16px;
   min-height: 540px;
-  height: calc(100dvh - 168px);
+  height: calc(100dvh - 176px - env(safe-area-inset-top));
 }
 
 .call-main {
@@ -1020,12 +1077,12 @@ textarea.dark-input {
   position: absolute;
   top: 8px;
   right: 8px;
-  width: 32px;
-  height: 32px;
+  width: 48px;
+  height: 48px;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--bg-deep) 82%, transparent);
   color: var(--ink);
   cursor: pointer;
@@ -1077,7 +1134,8 @@ textarea.dark-input {
   padding: 0 0 12px;
   color: var(--ink-muted);
   font-weight: 500;
-  font-size: 13px;
+  font-size: 14px;
+  min-height: 44px;
   cursor: pointer;
 }
 
@@ -1102,7 +1160,7 @@ textarea.dark-input {
 
 .chat-item {
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .chat-item header {
@@ -1146,13 +1204,14 @@ textarea.dark-input {
   overflow: hidden;
 }
 
+/* >=16px prevents iOS zoom on chat message focus */
 .chat-compose textarea {
   width: 100%;
   border: 0;
   background: transparent;
   color: var(--ink);
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: 16px;
   resize: none;
   outline: none;
 }
@@ -1194,7 +1253,7 @@ textarea.dark-input {
   background: var(--surface-raised);
   color: var(--ink);
   border-radius: 6px;
-  padding: 2px 8px;
+  padding: 4px 10px;
   font-size: 12px;
   cursor: pointer;
 }
@@ -1213,7 +1272,7 @@ textarea.dark-input {
 .poll-option {
   border: 1px solid var(--hairline);
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   text-align: left;
   color: var(--ink);
   background: linear-gradient(to right, var(--accent-soft) var(--vote, 0%), transparent var(--vote, 0%));
@@ -1229,7 +1288,8 @@ textarea.dark-input {
 
 .reaction-picker button {
   font-size: 20px;
-  padding: 6px;
+  min-width: 48px;
+  min-height: 48px;
   border: 0;
   background: transparent;
   border-radius: 8px;
@@ -1286,6 +1346,7 @@ textarea.dark-input {
   background: var(--bg-deep);
   color: var(--ink);
   padding: 12px;
+  min-height: 48px;
   cursor: pointer;
   transition: border-color 0.15s ease-out;
 }
@@ -1318,13 +1379,13 @@ textarea.dark-input {
   display: none;
 }
 
-/* Dialogs */
+/* Dialogs with Safe-Area Top & Bottom */
 dialog {
   background: var(--surface-solid);
   color: var(--ink);
   border: 1px solid var(--hairline);
   border-radius: 16px;
-  padding: 20px;
+  padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
   width: min(440px, calc(100vw - 24px));
   max-height: 88dvh;
   overflow: auto;
@@ -1392,7 +1453,7 @@ dialog::backdrop {
 
 .toast {
   position: fixed;
-  bottom: 84px;
+  bottom: calc(88px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 50;
@@ -1405,7 +1466,8 @@ dialog::backdrop {
 }
 
 @media (max-width: 900px) {
-  .lobby-hero {
+  .lobby-hero,
+  .geo-guide-section {
     grid-template-columns: 1fr;
     padding-top: 20px;
   }
@@ -1438,6 +1500,11 @@ dialog::backdrop {
   .header-actions .btn-label {
     display: none;
   }
+  .header-actions .btn-glass {
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0 10px;
+  }
   .call-controls-desktop {
     display: none;
   }
@@ -1461,7 +1528,9 @@ dialog::backdrop {
     align-items: center;
     justify-content: center;
     gap: 3px;
-    padding: 8px 4px;
+    min-height: 48px;
+    min-width: 48px;
+    padding: 6px 2px;
     border-radius: 8px;
     border: 1px solid var(--hairline);
     background: var(--surface-raised);

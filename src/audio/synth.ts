@@ -101,7 +101,7 @@ class AudioSynth {
   }
 
   /** Subtle tactile UI key click (OTP digit, button tap) */
-  tap(hapticMs = 8): void {
+  tap(hapticMs = 10): void {
     this.tick(1.15);
     if (hapticMs > 0 && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {

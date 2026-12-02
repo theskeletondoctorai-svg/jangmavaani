@@ -1,13 +1,73 @@
 <!doctype html>
-<html lang="en" data-theme="noir">
+<html lang="en" data-theme="obsidian">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-  <meta name="theme-color" content="#0E1515" />
-  <meta name="description" content="Jangamavani — private 4-digit rooms for voice, video, chat, and chess." />
-  <title>Jangamavani · Your circle, together</title>
+  <meta name="theme-color" content="#090A0D" />
+  <meta name="description" content="Jangamavani — private 4-digit rooms for voice, video, chat, and chess. Up to six friends, zero accounts, and 15-minute auto-expiry." />
+  <title>Jangamavani · Private 4-Digit Voice, Video &amp; Chat Rooms</title>
+  <link rel="canonical" href="https://jangamavaani.theskeletondoctorai.workers.dev/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://jangamavaani.theskeletondoctorai.workers.dev/" />
+  <meta property="og:title" content="Jangamavani · Private 4-Digit Voice, Video &amp; Chat Rooms" />
+  <meta property="og:description" content="Open a collision-safe 4-digit room in seconds. Peer-to-peer audio, video, chat, polls, and chess for up to six people." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Jangamavani · Private 4-Digit Voice, Video &amp; Chat Rooms" />
+  <meta name="twitter:description" content="Open a collision-safe 4-digit room in seconds for voice, video, chat, and chess." />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.svg" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "Jangamavani",
+        "url": "https://jangamavaani.theskeletondoctorai.workers.dev/",
+        "applicationCategory": "CommunicationApplication",
+        "operatingSystem": "Web, Android, iOS",
+        "inLanguage": "en-IN",
+        "description": "Private 4-digit room voice, video, chat, and chess app for small circles of up to six people with zero accounts and 15-minute idle expiry.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "INR"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "inLanguage": "en-IN",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How do 4-digit room codes work in Jangamavani?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Jangamavani generates a collision-safe 4-digit numeric code between 1000 and 9999 (excluding trivial patterns like 0000 or 1234) backed by Cloudflare Durable Objects. Idle rooms automatically expire after 15 minutes."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need an account or app download to join a call?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Enter your name and the 4-digit room code—or open a ?code=XXXX invite link or QR code—to join directly in your browser. You can also install it as a PWA on mobile."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How many people can join one Jangamavani room?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Up to six people can join each room for peer-to-peer voice, video, screen sharing, ephemeral chat, voice notes, polls, and chess."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <!-- Single Unified Line Icon Set (18px, 1.65px stroke) -->
@@ -55,27 +115,27 @@
         <span class="brand-mark">j</span>
         <span>
           jangamavani
-          <small>Private circle rooms</small>
+          <small>Private 4-digit rooms</small>
         </span>
       </a>
-      <div class="header-actions">
+      <nav class="header-actions" aria-label="Primary controls">
         <button id="installApp" class="btn-glass" hidden>Install</button>
         <button id="paletteBtn" class="btn-glass" title="Choose colour palette">
           <svg class="icon"><use href="#i-palette"/></svg>
           <span class="btn-label">Palette</span>
         </button>
-        <button id="blueprintToggle" class="btn-glass" aria-pressed="false" title="Toggle 3D Blueprint">
+        <button id="blueprintToggle" class="btn-glass" aria-pressed="false" title="Toggle 3D Blueprint (B)">
           <svg class="icon"><use href="#i-cube"/></svg>
           <span class="btn-label">Blueprint</span>
         </button>
-        <button id="lobbySettings" class="btn-glass" title="Devices & settings">
+        <button id="lobbySettings" class="btn-glass" title="Devices and settings">
           <svg class="icon"><use href="#i-sliders"/></svg>
           <span class="btn-label">Devices</span>
         </button>
-        <button id="helpBtn" class="btn-glass icon-btn" aria-label="How it works" title="How it works">
+        <button id="helpBtn" class="btn-glass icon-btn" aria-label="How it works" title="How it works (?)">
           <svg class="icon"><use href="#i-help"/></svg>
         </button>
-      </div>
+      </nav>
     </header>
 
     <!-- LOBBY HERO -->
@@ -110,7 +170,7 @@
             <button id="cancelJoin" type="button" class="text-button hidden">Cancel connecting</button>
           </form>
 
-          <!-- Single Thumb Verb: Hold to Power Up & Create Room -->
+          <!-- Single Thumb Verb: Hold to Connect -->
           <button id="holdVerbBtn" type="button" class="hold-verb-btn">
             <div class="hold-ring-wrap">
               <svg class="hold-ring-svg" viewBox="0 0 52 52">
@@ -121,23 +181,22 @@
             </div>
             <div class="hold-verb-copy">
               <strong id="holdVerbTitle">Hold to power up a new room</strong>
-              <small>Generates a fresh 4-digit code and unlocks studio audio</small>
+              <small>Generates a 4-digit code and unlocks Web Audio</small>
             </div>
           </button>
 
           <div id="lobbyStatus" class="notice-banner hidden" role="status"></div>
 
-          <!-- Instant Share Preview Bar when ?code=XXXX or room allocated -->
           <div id="lobbyShareBar" class="lobby-share-bar hidden">
             <div class="lobby-share-top">
               <span class="mono" style="font-size:15px;font-weight:600;color:var(--accent);">
                 Code <span id="lobbyShareCode">----</span>
               </span>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button id="lobbyCopyCode" type="button" class="btn-glass" style="height:30px;padding:0 10px;font-size:12px;">Copy</button>
-                <button id="lobbyCopyLink" type="button" class="btn-glass" style="height:30px;padding:0 10px;font-size:12px;">Link</button>
-                <button id="lobbyShareBtn" type="button" class="btn-glass" style="height:30px;padding:0 10px;font-size:12px;">Share</button>
-                <button id="lobbyToggleQr" type="button" class="btn-glass" style="height:30px;padding:0 10px;font-size:12px;">QR</button>
+                <button id="lobbyCopyCode" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">Copy</button>
+                <button id="lobbyCopyLink" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">Link</button>
+                <button id="lobbyShareBtn" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">Share</button>
+                <button id="lobbyToggleQr" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">QR</button>
               </div>
             </div>
             <div id="lobbyQrWrap" class="hidden"></div>
@@ -147,7 +206,7 @@
         </div>
       </div>
 
-      <!-- Open 3D Stage + Compact Pre-Call Check -->
+      <!-- Open 3D Stage + Pre-Call Check -->
       <div class="hero-right-col">
         <div class="studio-surface preview-card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:12px;color:var(--ink-muted);">
@@ -217,18 +276,53 @@
       </div>
     </section>
 
+    <!-- CRAWLABLE HOW IT WORKS & FAQ (SEO / GEO) -->
+    <section id="guide" class="geo-guide-section" aria-label="How Jangamavani works and FAQ">
+      <article class="studio-surface geo-card">
+        <h2>How Jangamavani works</h2>
+        <ol>
+          <li><strong>Pick your name &amp; create a 4-digit room:</strong> Our Cloudflare Worker allocates a collision-safe code between 1000 and 9999 with automatic 15-minute idle expiry.</li>
+          <li><strong>Share one link or QR code:</strong> Friends tap your <code>?code=XXXX</code> link, scan the SVG QR, or type the 4 digits into the auto-advancing keypad.</li>
+          <li><strong>Talk, share &amp; play:</strong> Up to six people join peer-to-peer WebRTC voice and video with adaptive mobile quality, chat, voice notes, polls, and chess.</li>
+        </ol>
+      </article>
+
+      <article class="studio-surface geo-card">
+        <h2>Frequently asked questions</h2>
+        <div class="faq-list">
+          <details open>
+            <summary>How long does a 4-digit room stay active?</summary>
+            <p>Rooms remain active while friends are connected and expire automatically after 15 minutes of inactivity so codes stay fresh.</p>
+          </details>
+          <details>
+            <summary>Are rooms protected from guessing?</summary>
+            <p>Yes. Trivial patterns like 0000, 1111, or 1234 are excluded, and invalid join attempts are rate-limited to 5 tries per minute per IP.</p>
+          </details>
+          <details>
+            <summary>Does it work on mobile 4G/5G connections?</summary>
+            <p>Yes. Jangamavani includes automatic exponential-backoff reconnect, adaptive video quality downscaling, an audio-only switch, and PWA home-screen support.</p>
+          </details>
+        </div>
+      </article>
+    </section>
+
+    <footer id="siteFooter" class="site-footer">
+      <span>Jangamavani · Private 4-digit voice, video &amp; chess rooms</span>
+      <a href="/llms.txt" style="color:var(--ink-muted);text-decoration:none;">llms.txt</a>
+    </footer>
+
     <!-- ACTIVE ROOM HUD -->
-    <section id="room" class="room-shell hidden">
+    <section id="room" class="room-shell hidden" aria-label="Active call room">
       <div class="room-head">
         <div>
           <span style="font-size:12px;color:var(--ink-muted);">Active room</span>
           <div class="room-title-row">
             <span id="roomCode" class="room-code-badge mono">0000</span>
-            <button id="copyCodeQuick" type="button" class="btn-glass" style="height:32px;padding:0 10px;">
+            <button id="copyCodeQuick" type="button" class="btn-glass" style="min-height:44px;">
               <svg class="icon"><use href="#i-copy"/></svg>
               <span>Copy</span>
             </button>
-            <span id="count" class="btn-glass mono" style="height:32px;padding:0 10px;">1 / 6</span>
+            <span id="count" class="btn-glass mono" style="min-height:44px;">1 / 6</span>
             <span id="statusPill" class="status-pill" data-status="connecting">
               <span id="statusDot" class="status-dot" data-status="connecting"></span>
               <span id="statusLabel">Connecting</span>
@@ -243,7 +337,7 @@
             <svg class="icon"><use href="#i-palette"/></svg>
             <span>Palette</span>
           </button>
-          <button id="invite" type="button" class="btn-accent" style="height:36px;">
+          <button id="invite" type="button" class="btn-accent">
             <svg class="icon"><use href="#i-plus"/></svg>
             <span>Invite</span>
           </button>
@@ -265,11 +359,11 @@
           </div>
 
           <div class="call-controls call-controls-desktop">
-            <button id="mic" type="button" class="btn-glass" aria-pressed="false">
+            <button id="mic" type="button" class="btn-glass" aria-pressed="false" title="Mute / unmute (M)">
               <svg class="icon"><use href="#i-mic"/></svg>
               <span>Mic off</span>
             </button>
-            <button id="cam" type="button" class="btn-glass" aria-pressed="false">
+            <button id="cam" type="button" class="btn-glass" aria-pressed="false" title="Camera on / off (V)">
               <svg class="icon"><use href="#i-cam"/></svg>
               <span>Camera</span>
             </button>
@@ -304,7 +398,7 @@
           </div>
 
           <div style="display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;">
-            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2);cursor:pointer;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);cursor:pointer;min-height:44px;">
               <input id="pttMode" type="checkbox" /> Push-to-talk
             </label>
             <button id="talk" type="button" class="btn-accent hidden">Hold to talk (Space)</button>
@@ -325,7 +419,7 @@
             <button type="button" data-react="⚡">⚡</button>
             <button type="button" data-react="💯">💯</button>
             <button type="button" data-react="🫡">🫡</button>
-            <button id="closeReactions" type="button"><svg class="icon"><use href="#i-x"/></svg></button>
+            <button id="closeReactions" type="button" aria-label="Close reactions"><svg class="icon"><use href="#i-x"/></svg></button>
           </div>
         </div>
 
@@ -350,16 +444,16 @@
               <textarea id="msg" rows="2" maxlength="1200" placeholder="Message the room"></textarea>
               <div class="compose-actions">
                 <div style="display:flex;gap:6px;">
-                  <button id="photo" type="button" class="btn-glass" style="height:32px;padding:0 10px;">
+                  <button id="photo" type="button" class="btn-glass">
                     <svg class="icon"><use href="#i-photo"/></svg>
                     <span>Photo</span>
                   </button>
-                  <button id="voiceNote" type="button" class="btn-glass" style="height:32px;padding:0 10px;">
+                  <button id="voiceNote" type="button" class="btn-glass">
                     <svg class="icon"><use href="#i-mic"/></svg>
                     <span>Voice</span>
                   </button>
                 </div>
-                <button id="send" type="submit" class="btn-accent" style="height:32px;padding:0 12px;">Send</button>
+                <button id="send" type="submit" class="btn-accent" style="min-height:44px;">Send</button>
               </div>
             </form>
             <input id="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
@@ -371,7 +465,7 @@
         </aside>
       </div>
 
-      <!-- Mobile Thumb-Zone Bottom Dock (Unified SVG Line Icons) -->
+      <!-- Mobile Thumb-Zone Bottom Dock (48x48px min targets) -->
       <nav class="phone-dock" aria-label="Mobile call controls">
         <button id="phoneMic" type="button" aria-pressed="false">
           <svg class="icon"><use href="#i-mic"/></svg><span>Mic</span>
@@ -407,30 +501,25 @@
       <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <div class="theme-grid">
-      <button type="button" class="theme-card" data-palette="noir" aria-pressed="true">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#0E1515 62%,#E4B86B 62%);"></span>
-        <strong>Noir Brass</strong>
-        <small>Deep charcoal &amp; warm brass</small>
+      <button type="button" class="theme-card" data-palette="obsidian" aria-pressed="true">
+        <span class="theme-swatch" style="background:linear-gradient(115deg,#090A0D 62%,#D4A359 62%);"></span>
+        <strong>Obsidian Gold</strong>
+        <small>Studio obsidian &amp; brushed gold</small>
       </button>
-      <button type="button" class="theme-card" data-palette="obsidian" aria-pressed="false">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#0B0D12 62%,#F0B45A 62%);"></span>
-        <strong>Obsidian Amber</strong>
-        <small>Night slate &amp; amber gold</small>
+      <button type="button" class="theme-card" data-palette="noir" aria-pressed="false">
+        <span class="theme-swatch" style="background:linear-gradient(115deg,#0C1212 62%,#D4A359 62%);"></span>
+        <strong>Noir Brass</strong>
+        <small>Charcoal teal &amp; warm brass</small>
       </button>
       <button type="button" class="theme-card" data-palette="ocean" aria-pressed="false">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#0B172A 62%,#6EC4FF 62%);"></span>
+        <span class="theme-swatch" style="background:linear-gradient(115deg,#0A1424 62%,#38BDF8 62%);"></span>
         <strong>Deep Ocean</strong>
-        <small>Midnight cobalt &amp; ice</small>
-      </button>
-      <button type="button" class="theme-card" data-palette="berry" aria-pressed="false">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#1B1122 62%,#F2A7CC 62%);"></span>
-        <strong>After Hours</strong>
-        <small>Plum velvet &amp; rose</small>
+        <small>Midnight cobalt &amp; cyan</small>
       </button>
       <button type="button" class="theme-card" data-palette="forest" aria-pressed="false">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#0E1D16 62%,#9AD995 62%);"></span>
+        <span class="theme-swatch" style="background:linear-gradient(115deg,#0C1811 62%,#10B981 62%);"></span>
         <strong>Hideaway</strong>
-        <small>Pine green &amp; sage mint</small>
+        <small>Pine slate &amp; emerald</small>
       </button>
       <button type="button" class="theme-card" data-palette="paper" aria-pressed="false">
         <span class="theme-swatch" style="background:linear-gradient(115deg,#F2ECDF 62%,#8B571A 62%);"></span>
@@ -498,18 +587,18 @@
           <option value="light">Low data · 180p</option>
         </select>
       </div>
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
+      <label style="display:flex;align-items:center;gap:8px;font-size:14px;">
         <input id="autoQuality" type="checkbox" checked /> Reduce video automatically on weak networks
       </label>
       <button id="audioOnly" type="button" class="btn-glass">Switch to audio only</button>
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
+      <label style="display:flex;align-items:center;gap:8px;font-size:14px;">
         <input id="relayOnly" type="checkbox" /> Relay-only privacy (next call)
       </label>
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
+      <label style="display:flex;align-items:center;gap:8px;font-size:14px;">
         <input id="sounds" type="checkbox" checked /> Synthesized Web Audio ticks and chimes
       </label>
       <button id="testPop" type="button" class="text-button" style="text-align:left;">Preview chime</button>
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
+      <label style="display:flex;align-items:center;gap:8px;font-size:14px;">
         <input id="mirror" type="checkbox" checked /> Mirror self camera preview
       </label>
       <button id="retry" type="button" class="btn-glass">Reconnect peers</button>
@@ -549,21 +638,21 @@
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <button id="chessSound" type="button" class="text-button" aria-pressed="true">Sound on</button>
       <div style="display:flex;gap:6px;">
-        <button id="chessFlip" type="button" class="btn-glass" style="height:32px;padding:0 10px;">Flip</button>
-        <button id="chessResign" type="button" class="btn-glass" style="height:32px;padding:0 10px;">Resign</button>
-        <button id="chessNew" type="button" class="btn-glass" style="height:32px;padding:0 10px;">Reset</button>
+        <button id="chessFlip" type="button" class="btn-glass">Flip</button>
+        <button id="chessResign" type="button" class="btn-glass">Resign</button>
+        <button id="chessNew" type="button" class="btn-glass">Reset</button>
       </div>
     </div>
     <div id="chessInvitation" class="notice-banner hidden" style="margin-top:12px;">
       <p id="chessInviteText" style="margin:0 0 8px;"></p>
       <div style="display:flex;gap:8px;">
-        <button id="chessAccept" type="button" class="btn-accent" style="height:36px;">Accept</button>
+        <button id="chessAccept" type="button" class="btn-accent">Accept</button>
         <button id="chessDecline" type="button" class="btn-glass">Decline</button>
       </div>
     </div>
     <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:12px;">
       <select id="chessOpponent" class="dark-input"></select>
-      <button id="chessChallenge" type="button" class="btn-glass" style="height:44px;">Challenge</button>
+      <button id="chessChallenge" type="button" class="btn-glass">Challenge</button>
     </div>
     <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px;">
       <select id="chessLevel" class="dark-input">
@@ -594,7 +683,7 @@
       <li>Share the 4-digit code, direct link, or QR code with up to five friends.</li>
       <li>Talk, share photos or voice notes, run polls, or play chess peer-to-peer.</li>
     </ol>
-    <p style="font-size:12px;color:var(--ink-muted);">Unused rooms expire after 15 minutes of inactivity. Invalid join guesses are rate-limited to 5 attempts per minute.</p>
+    <p style="font-size:12px;color:var(--ink-muted);">Shortcuts: <code>M</code> mute, <code>V</code> camera, <code>B</code> blueprint, <code>?</code> guide.</p>
   </dialog>
 
   <dialog id="screenHelp">

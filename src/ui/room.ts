@@ -1,3 +1,4 @@
+import { buildRoomShareUrl } from '../net/api';
 import type { RoomRtcEngine } from '../net/rtc';
 import type {
   ActivityKind,
@@ -8,7 +9,6 @@ import type {
   RoomMember,
 } from '../types';
 import { synth } from '../audio/synth';
-import { buildRoomShareUrl, renderQrSvg } from './qr';
 import type { ChessController } from './chess';
 
 const REACTIONS: Record<string, string> = {
@@ -337,6 +337,8 @@ export class RoomUI {
 
     document.getElementById('lobby')?.classList.add('hidden');
     document.getElementById('showcaseTrack')?.classList.add('hidden');
+    document.getElementById('guide')?.classList.add('hidden');
+    document.getElementById('siteFooter')?.classList.add('hidden');
     this.roomSection.classList.remove('hidden');
     document.body.classList.add('in-room');
 
@@ -421,7 +423,12 @@ export class RoomUI {
     pinBtn.className = 'pin';
     pinBtn.title = 'Pin participant';
     pinBtn.setAttribute('aria-label', 'Pin participant');
-    pinBtn.innerHTML = '<svg class="icon"><use href="#i-pin"/></svg>';
+    const pinSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    pinSvg.setAttribute('class', 'icon');
+    const pinUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    pinUse.setAttribute('href', '#i-pin');
+    pinSvg.appendChild(pinUse);
+    pinBtn.appendChild(pinSvg);
     pinBtn.onclick = () => {
       synth.tap();
       this.pinnedId = this.pinnedId === id ? null : id;
@@ -1129,8 +1136,10 @@ export class RoomUI {
     const url = buildRoomShareUrl(code);
     document.getElementById('inviteCode')!.textContent = code;
     const qrWrap = document.getElementById('qrWrap')!;
-    qrWrap.replaceChildren(renderQrSvg(url));
     (document.getElementById('inviteDialog') as HTMLDialogElement).showModal();
+    void import('./qr').then(({ renderQrSvg }) => {
+      qrWrap.replaceChildren(renderQrSvg(url));
+    });
   }
 
   private async copyText(text: string, message: string): Promise<void> {
@@ -1163,6 +1172,8 @@ export class RoomUI {
     this.roomSection.classList.add('hidden');
     document.getElementById('lobby')?.classList.remove('hidden');
     document.getElementById('showcaseTrack')?.classList.remove('hidden');
+    document.getElementById('guide')?.classList.remove('hidden');
+    document.getElementById('siteFooter')?.classList.remove('hidden');
     document.body.classList.remove('in-room');
     document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close());
     this.onLeaveDone();

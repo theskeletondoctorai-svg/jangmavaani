@@ -1,11 +1,11 @@
 {
-  "name": "Jangamavani — Private Audio & Video Studio",
+  "name": "Jangamavani — Private 4-Digit Audio & Video Rooms",
   "short_name": "Jangamavani",
-  "description": "4-digit private voice, video, chat & chess rooms for your small circle.",
+  "description": "4-digit private voice, video, chat and chess rooms for your small circle.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0A0B0E",
-  "theme_color": "#0A0B0E",
+  "background_color": "#090A0D",
+  "theme_color": "#090A0D",
   "orientation": "portrait-primary",
   "icons": [
     {
@@ -13,6 +13,11 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/apple-touch-icon.svg",
+      "sizes": "180x180",
+      "type": "image/svg+xml"
     }
   ]
 }

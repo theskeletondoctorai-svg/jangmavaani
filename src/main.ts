@@ -49,10 +49,10 @@ async function bootstrap(): Promise<void> {
 
   lobbyUi = new LobbyUI(rtc, roomUi, showToast, () => {
     three.setActiveCall(true);
-    three.setPaused(true); // Yield full mobile GPU/CPU to WebRTC during active calls
+    three.setPaused(true);
   });
 
-  // Wire Hold-to-Power-Up / Connect one-thumb verb
+  // Wire Hold-to-Connect one-thumb verb
   const holdBtn = document.getElementById('holdVerbBtn');
   if (holdBtn) {
     wireHoldVerb(
@@ -69,18 +69,17 @@ async function bootstrap(): Promise<void> {
     );
   }
 
-  // Palette switcher (6 curated themes + 3D material & meta theme-color sync)
+  // Palette switcher (Obsidian Gold default)
   const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   const themeColors: Record<string, string> = {
-    noir: '#0E1515',
-    obsidian: '#0B0D12',
-    ocean: '#0B172A',
-    berry: '#1B1122',
-    forest: '#0E1D16',
+    obsidian: '#090A0D',
+    noir: '#0C1212',
+    ocean: '#0A1424',
+    forest: '#0C1811',
     paper: '#F2ECDF',
-    blueprint: '#07121E',
+    blueprint: '#07111D',
   };
-  let activePalette = 'noir';
+  let activePalette = 'obsidian';
   try {
     const saved = localStorage.getItem('jv.theme');
     if (saved && saved in themeColors && saved !== 'blueprint') {
@@ -90,7 +89,7 @@ async function bootstrap(): Promise<void> {
 
   const applyTheme = (themeId: string, persist = true) => {
     document.documentElement.dataset.theme = themeId;
-    if (themeMeta) themeMeta.content = themeColors[themeId] ?? '#0E1515';
+    if (themeMeta) themeMeta.content = themeColors[themeId] ?? '#090A0D';
     three.setPalette(themeId);
     document.querySelectorAll<HTMLElement>('[data-palette]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.palette === themeId));
@@ -113,7 +112,7 @@ async function bootstrap(): Promise<void> {
   document.querySelectorAll<HTMLElement>('[data-palette]').forEach((btn) => {
     btn.addEventListener('click', () => {
       synth.tap();
-      const id = btn.dataset.palette ?? 'noir';
+      const id = btn.dataset.palette ?? 'obsidian';
       if (three.isBlueprint()) {
         three.setBlueprint(false);
         document.getElementById('blueprintToggle')?.setAttribute('aria-pressed', 'false');
@@ -122,17 +121,36 @@ async function bootstrap(): Promise<void> {
     });
   });
 
-  // Blueprint Mode toggle (syncs 3D wireframe + HUD blueprint palette)
-  const bpBtn = document.getElementById('blueprintToggle');
-  bpBtn?.addEventListener('click', () => {
+  const toggleBlueprint = () => {
     synth.tap();
     const next = !three.isBlueprint();
     three.setBlueprint(next);
-    bpBtn.setAttribute('aria-pressed', String(next));
+    document.getElementById('blueprintToggle')?.setAttribute('aria-pressed', String(next));
     applyTheme(next ? 'blueprint' : activePalette, false);
+  };
+  document.getElementById('blueprintToggle')?.addEventListener('click', toggleBlueprint);
+
+  // Keyboard shortcuts (when not typing in inputs/modals)
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '')) return;
+    if (e.key === 'Escape') {
+      document.getElementById('reactionPicker')?.classList.add('hidden');
+      return;
+    }
+    if (document.querySelector('dialog[open]')) return;
+    const key = e.key.toLowerCase();
+    if (key === 'b' && !rtc.joined) {
+      toggleBlueprint();
+    } else if (key === '?' || (key === '/' && e.shiftKey)) {
+      (document.getElementById('helpDialog') as HTMLDialogElement).showModal();
+    } else if (rtc.joined) {
+      if (key === 'm') void rtc.setMicrophone(!rtc.micOn);
+      else if (key === 'v') void rtc.setCamera(!rtc.camOn);
+    }
   });
 
-  // Unlock Web Audio on first user interaction anywhere
+  // Unlock Web Audio on first tap
   document.addEventListener(
     'pointerdown',
     () => {
@@ -141,12 +159,10 @@ async function bootstrap(): Promise<void> {
     { once: true, passive: true }
   );
 
-  // Resilient online/offline hooks
   window.addEventListener('online', () => rtc.onOnline());
   window.addEventListener('offline', () => rtc.onOffline());
   window.addEventListener('pagehide', () => rtc.leave());
 
-  // PWA Service Worker + Install prompt
   const installBtn = document.getElementById('installApp') as HTMLButtonElement | null;
   let deferredInstall: BeforeInstallPromptEvent | null = null;
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -165,7 +181,6 @@ async function bootstrap(): Promise<void> {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 
-  // Compile Three.js shaders behind loader curtain
   await three.init({ layer: calloutLayer, svg: calloutSvg });
   applyTheme(activePalette, false);
   loaderCurtain.classList.add('is-done');

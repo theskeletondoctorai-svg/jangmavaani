@@ -72,3 +72,29 @@ export function buildSignalingWsUrl(code: string, name: string): string {
   url.searchParams.set('name', name);
   return url.toString();
 }
+
+export async function fetchIceServers(): Promise<RTCIceServer[]> {
+  try {
+    const res = await fetch('/api/ice', { cache: 'no-store' });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { iceServers?: RTCIceServer[] };
+    return Array.isArray(data.iceServers) ? data.iceServers : [];
+  } catch {
+    return [];
+  }
+}
+
+export function buildRoomShareUrl(code: string): string {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('code', code);
+  return url.toString();
+}
+
+export function parseDeepLinkCode(): string {
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('code') ?? params.get('room') ?? '';
+  const digits = raw.replace(/\D/g, '');
+  return digits.length === 4 ? digits : '';
+}

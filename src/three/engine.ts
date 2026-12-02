@@ -1,45 +1,11 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 import { createTransceiverGeometries } from './geometry';
 import { createTransceiverMaterials, type TransceiverMaterials } from './materials';
 import { buildStudioEnvironment } from './studio';
 import { easeOutCubic, sampleCues } from './cues';
+import type { PostPipeline } from './post';
 import { synth } from '../audio/synth';
-
-const FilmGrainShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uTime: { value: 0 },
-    uAmount: { value: 0.022 },
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: `
-    uniform sampler2D tDiffuse;
-    uniform float uTime;
-    uniform float uAmount;
-    varying vec2 vUv;
-    float hash(vec2 p) {
-      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-    }
-    void main() {
-      vec4 col = texture2D(tDiffuse, vUv);
-      float n = (hash(vUv * 512.0 + fract(uTime) * 37.0) - 0.5) * uAmount;
-      col.rgb = clamp(col.rgb + n, 0.0, 1.0);
-      gl_FragColor = col;
-    }
-  `,
-};
 
 export interface ExplodedPartSpec {
   id: string;
@@ -65,10 +31,7 @@ export class JangamavaniThreeEngine {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
-  private composer: EffectComposer | null = null;
-  private renderTarget: THREE.WebGLRenderTarget | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
-  private grainPass: ShaderPass | null = null;
+  private post: PostPipeline | null = null;
 
   private root = new THREE.Group();
   private dialAssembly = new THREE.Group();
@@ -93,6 +56,7 @@ export class JangamavaniThreeEngine {
   private paused = false;
   private blueprint = false;
   private reducedMotion = false;
+  private lowPower = false;
 
   // Adaptive quality monitor
   private resScale = 1.0;
@@ -107,7 +71,9 @@ export class JangamavaniThreeEngine {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    this.camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 1, 800);
+    const devMem = (navigator as unknown as { deviceMemory?: number }).deviceMemory;
+    this.lowPower = this.reducedMotion || (typeof devMem === 'number' && devMem <= 2);
+    this.camera = new THREE.PerspectiveCamera(34, window.innerWidth / Math.max(1, window.innerHeight), 1, 800);
     this.scene.add(this.root);
   }
 
@@ -120,7 +86,7 @@ export class JangamavaniThreeEngine {
         canvas: this.canvas,
         antialias: true,
         alpha: true,
-        powerPreference: 'high-performance',
+        powerPreference: this.lowPower ? 'low-power' : 'high-performance',
       });
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
@@ -128,7 +94,9 @@ export class JangamavaniThreeEngine {
       this.renderer = renderer;
 
       const isMobile = window.innerWidth < 800;
-      const baseDpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.75 : 2);
+      const baseDpr = this.lowPower
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, isMobile ? 1.75 : 2);
       renderer.setPixelRatio(baseDpr);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
 
@@ -138,9 +106,14 @@ export class JangamavaniThreeEngine {
       this.studioCleanup = studio.dispose;
 
       this.buildDeviceModel();
-      this.setupPostProcessing(renderer);
       this.setupCalloutDom();
       this.bindEvents();
+
+      // Code-split post-processing so low-power / reduced-motion devices skip the extra passes
+      if (!this.lowPower) {
+        const { createPostPipeline } = await import('./post');
+        this.post = createPostPipeline(renderer, this.scene, this.camera, this.reducedMotion);
+      }
 
       // Pre-compile shaders behind initial loader curtain
       await renderer.compileAsync(this.scene, this.camera);
@@ -148,12 +121,11 @@ export class JangamavaniThreeEngine {
       this.updateScrollFromDom();
       this.scrollSmooth = this.scrollTarget;
       this.renderFrame(0.016, true);
-      if (!this.reducedMotion) {
+      if (!this.reducedMotion && !document.hidden) {
         this.startLoop();
       }
       return true;
     } catch {
-      // Graceful fallback if WebGL is unavailable
       return false;
     }
   }
@@ -209,7 +181,6 @@ export class JangamavaniThreeEngine {
       });
     };
 
-    // 1. Machined Chassis Base
     const chassisMesh = new THREE.Mesh(geos.chassisGeo, mats.chassis);
     addPart(
       'chassis',
@@ -223,7 +194,6 @@ export class JangamavaniThreeEngine {
       new THREE.Vector3(-15, 0, 6)
     );
 
-    // 2. Internal Copper/Steel Acoustic Core
     const coreMesh = new THREE.Mesh(geos.coreGeo, mats.core);
     this.coreMesh = coreMesh;
     addPart(
@@ -238,7 +208,6 @@ export class JangamavaniThreeEngine {
       new THREE.Vector3(8, 1.5, 0)
     );
 
-    // 3. Acoustic Grille & Stepped Bezel
     const bezelMesh = new THREE.Mesh(geos.bezelGeo, mats.bezel);
     addPart(
       'bezel',
@@ -252,7 +221,6 @@ export class JangamavaniThreeEngine {
       new THREE.Vector3(-14.5, 2.0, -4)
     );
 
-    // 4. Knurled Frequency Dial + Index Pip
     const dialMesh = new THREE.Mesh(geos.dialGeo, mats.dial);
     const pipMesh = new THREE.Mesh(geos.pipGeo, mats.pip);
     pipMesh.position.set(0, 1.25, -12.0);
@@ -269,7 +237,6 @@ export class JangamavaniThreeEngine {
       this.dialAssembly
     );
 
-    // 5. Optical Glass Lens (Environment-only, leaves first / returns last)
     const lensMesh = new THREE.Mesh(geos.lensGeo, mats.glass);
     lensMesh.renderOrder = 2;
     addPart(
@@ -285,42 +252,6 @@ export class JangamavaniThreeEngine {
     );
   }
 
-  private setupPostProcessing(renderer: THREE.WebGLRenderer): void {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const dpr = renderer.getPixelRatio();
-
-    const rt = new THREE.WebGLRenderTarget(
-      Math.max(1, Math.floor(width * dpr)),
-      Math.max(1, Math.floor(height * dpr)),
-      {
-        type: THREE.HalfFloatType,
-        samples: this.reducedMotion ? 0 : 4,
-      }
-    );
-    this.renderTarget = rt;
-
-    const composer = new EffectComposer(renderer, rt);
-    composer.setPixelRatio(dpr);
-    composer.setSize(width, height);
-
-    composer.addPass(new RenderPass(this.scene, this.camera));
-
-    // High threshold bloom: catches polished 0.05 mm bevel glints only
-    const bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.36, 0.25, 0.9);
-    this.bloomPass = bloom;
-    composer.addPass(bloom);
-
-    composer.addPass(new OutputPass());
-
-    const grain = new ShaderPass(FilmGrainShader);
-    grain.uniforms.uAmount.value = this.reducedMotion ? 0 : 0.02;
-    this.grainPass = grain;
-    composer.addPass(grain);
-
-    this.composer = composer;
-  }
-
   private setupCalloutDom(): void {
     if (!this.calloutRefs) return;
     const { layer, svg } = this.calloutRefs;
@@ -331,7 +262,11 @@ export class JangamavaniThreeEngine {
     for (const p of this.parts) {
       const card = document.createElement('div');
       card.className = `callout-card callout-${p.side}`;
-      card.innerHTML = `<strong>${p.label}</strong><span>${p.spec}</span>`;
+      const strong = document.createElement('strong');
+      strong.textContent = p.label;
+      const spec = document.createElement('span');
+      spec.textContent = p.spec;
+      card.append(strong, spec);
       layer.appendChild(card);
 
       const line = document.createElementNS(ns, 'path');
@@ -351,10 +286,25 @@ export class JangamavaniThreeEngine {
     window.addEventListener('resize', this.onResize, { passive: true });
     window.addEventListener('scroll', this.onScroll, { passive: true });
     window.addEventListener('pointermove', this.onPointerMove, { passive: true });
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
   }
+
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    } else if (!this.paused && !this.reducedMotion && !this.rafId) {
+      this.lastTime = 0;
+      this.startLoop();
+    }
+  };
 
   private onScroll = () => {
     this.updateScrollFromDom();
+    if (this.reducedMotion && !this.paused) {
+      this.scrollSmooth = this.scrollTarget;
+      this.renderFrame(0.016, true);
+    }
   };
 
   private updateScrollFromDom(): void {
@@ -391,7 +341,7 @@ export class JangamavaniThreeEngine {
     if (paused) {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = 0;
-    } else if (!this.reducedMotion && !this.rafId) {
+    } else if (!this.reducedMotion && !document.hidden && !this.rafId) {
       this.lastTime = 0;
       this.startLoop();
     }
@@ -419,38 +369,38 @@ export class JangamavaniThreeEngine {
   setPalette(themeId: string): void {
     if (!this.materials) return;
     const map: Record<string, { chassis: string; dial: string; bevel: string; pip: string; core: string; line: string }> = {
-      noir: { chassis: '#182422', dial: '#a8a296', bevel: '#e4b86b', pip: '#e4b86b', core: '#d48d55', line: '#e4b86b' },
-      obsidian: { chassis: '#21252f', dial: '#a7adb8', bevel: '#f0b45a', pip: '#f0b45a', core: '#d9935b', line: '#f0b45a' },
-      ocean: { chassis: '#16273f', dial: '#9fb4cb', bevel: '#6cc4ff', pip: '#6cc4ff', core: '#59a6d8', line: '#6cc4ff' },
-      berry: { chassis: '#2e1f36', dial: '#c4b1c7', bevel: '#f2a7cc', pip: '#f2a7cc', core: '#d47ca6', line: '#f2a7cc' },
-      forest: { chassis: '#182b22', dial: '#a4b7ab', bevel: '#9ad995', pip: '#9ad995', core: '#82ba7e', line: '#9ad995' },
-      paper: { chassis: '#3e352b', dial: '#c8bcab', bevel: '#b97b35', pip: '#8a561b', core: '#c57b42', line: '#8a561b' },
-      blueprint: { chassis: '#14263b', dial: '#8db4d4', bevel: '#6ec8ff', pip: '#6ec8ff', core: '#5aa8e0', line: '#6ec8ff' },
+      obsidian: { chassis: '#1C2029', dial: '#A6A29C', bevel: '#D4A359', pip: '#D4A359', core: '#D48A45', line: '#38BDF8' },
+      noir: { chassis: '#182422', dial: '#A8A296', bevel: '#D4A359', pip: '#D4A359', core: '#D48A45', line: '#38BDF8' },
+      ocean: { chassis: '#16273F', dial: '#9FB4CB', bevel: '#38BDF8', pip: '#38BDF8', core: '#59A6D8', line: '#38BDF8' },
+      forest: { chassis: '#182B22', dial: '#A4B7AB', bevel: '#10B981', pip: '#10B981', core: '#68B48A', line: '#38BDF8' },
+      paper: { chassis: '#3E352B', dial: '#C8BCAB', bevel: '#B97B35', pip: '#8A561B', core: '#C57B42', line: '#38BDF8' },
+      blueprint: { chassis: '#14263B', dial: '#8DB4D4', bevel: '#38BDF8', pip: '#38BDF8', core: '#5AA8E0', line: '#38BDF8' },
     };
-    this.materials.setPalette(map[themeId] ?? map.noir);
+    this.materials.setPalette(map[themeId] ?? map.obsidian);
     if (this.reducedMotion || this.paused) {
       this.renderFrame(0.016, true);
     }
   }
 
   private onResize = () => {
-    if (!this.renderer || !this.composer) return;
+    if (!this.renderer) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
     const isMobile = w < 800;
-    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.75 : 2) * this.resScale;
+    const dpr = this.lowPower
+      ? 1
+      : Math.min(window.devicePixelRatio || 1, isMobile ? 1.75 : 2) * this.resScale;
 
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(w, h);
+    this.post?.resize(w, h, dpr);
   };
 
   private startLoop(): void {
     const tick = (now: number) => {
-      if (this.paused) return;
+      if (this.paused || document.hidden) return;
       const dt = this.lastTime ? Math.min(0.05, (now - this.lastTime) / 1000) : 0.016;
       this.lastTime = now;
 
@@ -462,7 +412,7 @@ export class JangamavaniThreeEngine {
   }
 
   private monitorFps(now: number, dt: number): void {
-    if (dt <= 0) return;
+    if (dt <= 0 || this.lowPower) return;
     this.fpsSamples.push(1 / dt);
     if (this.fpsSamples.length > 35) this.fpsSamples.shift();
     if (now - this.lastQualityCheck < 1800 || this.fpsSamples.length < 20) return;
@@ -473,15 +423,15 @@ export class JangamavaniThreeEngine {
       if (this.resScale > 0.72) {
         this.resScale = Math.max(0.68, this.resScale - 0.16);
         this.onResize();
-      } else if (this.bloomEnabled && this.bloomPass) {
+      } else if (this.bloomEnabled && this.post) {
         this.bloomEnabled = false;
-        this.bloomPass.enabled = false;
+        this.post.bloomPass.enabled = false;
       }
     }
   }
 
   private renderFrame(dt: number, immediate: boolean): void {
-    if (!this.renderer || !this.composer) return;
+    if (!this.renderer) return;
 
     const lerpRate = immediate ? 1 : Math.min(1, dt * 7.5);
     this.scrollSmooth += (this.scrollTarget - this.scrollSmooth) * lerpRate;
@@ -545,17 +495,16 @@ export class JangamavaniThreeEngine {
     const targetShiftY = shot.offsetY * shot.frame * 0.5;
     this.camera.lookAt(-targetShiftX, targetShiftY, 0);
 
-    // Update scroll-driven reveals (never IntersectionObserver)
+    // Drive text reveals directly from scroll progress (never IntersectionObserver)
     this.updateScrollReveals(this.scrollSmooth, shot.activeCueId);
-
-    // Update 3D projected callout labels when exploded
     this.updateCallouts(e);
 
-    if (this.grainPass) {
-      this.grainPass.uniforms.uTime.value = this.simTime;
+    if (this.post) {
+      this.post.grainPass.uniforms.uTime.value = this.simTime;
+      this.post.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
     }
-
-    this.composer.render();
   }
 
   private updateScrollReveals(progress: number, activeCueId: string): void {
@@ -583,8 +532,8 @@ export class JangamavaniThreeEngine {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const isCompact = w < 720;
-    const leftX = isCompact ? 14 : Math.max(24, w * 0.05);
-    const rightX = isCompact ? w - 14 : Math.min(w - 24, w * 0.95);
+    const leftX = isCompact ? 12 : Math.max(24, w * 0.05);
+    const rightX = isCompact ? w - 12 : Math.min(w - 24, w * 0.95);
 
     const leftParts = this.parts.filter((p) => p.side === 'left');
     const rightParts = this.parts.filter((p) => p.side === 'right');
@@ -592,7 +541,7 @@ export class JangamavaniThreeEngine {
     const proj = new THREE.Vector3();
     const layoutColumn = (list: ExplodedPartSpec[], side: 'left' | 'right') => {
       const topStart = isCompact ? h * 0.16 : h * 0.24;
-      const stepY = isCompact ? 62 : 84;
+      const stepY = isCompact ? 64 : 84;
       list.forEach((p, idx) => {
         const node = this.calloutNodes.get(p.id);
         if (!node) return;
@@ -612,7 +561,7 @@ export class JangamavaniThreeEngine {
           node.card.style.left = 'auto';
         }
 
-        const anchorCardX = side === 'left' ? cardX + (isCompact ? 115 : 195) : cardX - (isCompact ? 115 : 195);
+        const anchorCardX = side === 'left' ? cardX + (isCompact ? 116 : 196) : cardX - (isCompact ? 116 : 196);
         const anchorCardY = cardY + 20;
         const midX = (anchorCardX + sx) * 0.5;
         node.line.setAttribute(
@@ -633,6 +582,7 @@ export class JangamavaniThreeEngine {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('scroll', this.onScroll);
     window.removeEventListener('pointermove', this.onPointerMove);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
 
     for (const p of this.parts) {
       p.solidMeshes.forEach((m) => m.geometry.dispose());
@@ -640,8 +590,7 @@ export class JangamavaniThreeEngine {
     }
     this.materials?.dispose();
     this.studioCleanup?.();
-    this.renderTarget?.dispose();
-    this.composer?.dispose();
+    this.post?.dispose();
     this.renderer?.dispose();
   }
 }

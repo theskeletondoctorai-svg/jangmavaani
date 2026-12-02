@@ -1,5 +1,5 @@
 const CACHE_NAME = 'jangamavani-v2-shell';
-const SHELL_URLS = ['/', '/manifest.json', '/icons/icon.svg'];
+const SHELL_URLS = ['/', '/manifest.json', '/icons/icon.svg', '/icons/apple-touch-icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
