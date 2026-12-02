@@ -111,6 +111,51 @@ export default {
       });
     }
 
+    // Serve /sitemap.xml and /robots.txt explicitly so SPA catch-all never overrides them
+    if (request.method === 'GET' && url.pathname === '/sitemap.xml') {
+      const xml = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        '  <url>',
+        '    <loc>https://jangamavaani.theskeletondoctorai.workers.dev/</loc>',
+        '    <lastmod>2026-12-02</lastmod>',
+        '    <changefreq>weekly</changefreq>',
+        '    <priority>1.0</priority>',
+        '  </url>',
+        '</urlset>',
+      ].join('\n');
+      return withSecurityHeaders(
+        new Response(xml, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+          },
+        }),
+        request
+      );
+    }
+
+    if (request.method === 'GET' && url.pathname === '/robots.txt') {
+      const robots = [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'Sitemap: https://jangamavaani.theskeletondoctorai.workers.dev/sitemap.xml',
+      ].join('\n');
+      return withSecurityHeaders(
+        new Response(robots, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+          },
+        }),
+        request
+      );
+    }
+
     // Server-side ICE/TURN configuration proxy (keeps TURN secrets off client bundle)
     if (url.pathname === '/api/ice' && request.method === 'GET') {
       const iceServers = await resolveIceServers(env);
