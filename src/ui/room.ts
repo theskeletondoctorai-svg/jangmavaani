@@ -10,6 +10,8 @@ import type {
 } from '../types';
 import { synth } from '../audio/synth';
 import type { ChessController } from './chess';
+import type { SpatialSoundboardController } from './soundboard';
+import type { WatchTogetherController } from './watch';
 
 const REACTIONS: Record<string, string> = {
   '🔎': 'Clue found',
@@ -101,9 +103,13 @@ export class RoomUI {
   private memoTimer: number | null = null;
   private memoDiscard = false;
 
-  // Lazy-loaded chess controller
+  // Lazy-loaded chess, spatial soundboard & watch together controllers
   private chessCtrl: ChessController | null = null;
   private chessLoading: Promise<ChessController> | null = null;
+  private soundboardCtrl: SpatialSoundboardController | null = null;
+  private soundboardLoading: Promise<SpatialSoundboardController> | null = null;
+  private watchCtrl: WatchTogetherController | null = null;
+  private watchLoading: Promise<WatchTogetherController> | null = null;
 
   constructor(rtc: RoomRtcEngine, onToast: (msg: string) => void, onLeaveDone: () => void) {
     this.rtc = rtc;
@@ -121,6 +127,28 @@ export class RoomUI {
       });
     }
     return this.chessLoading;
+  }
+
+  private async getSoundboard(): Promise<SpatialSoundboardController> {
+    if (this.soundboardCtrl) return this.soundboardCtrl;
+    if (!this.soundboardLoading) {
+      this.soundboardLoading = import('./soundboard').then(({ SpatialSoundboardController }) => {
+        this.soundboardCtrl = new SpatialSoundboardController(this.rtc, this.onToast);
+        return this.soundboardCtrl;
+      });
+    }
+    return this.soundboardLoading;
+  }
+
+  private async getWatch(): Promise<WatchTogetherController> {
+    if (this.watchCtrl) return this.watchCtrl;
+    if (!this.watchLoading) {
+      this.watchLoading = import('./watch').then(({ WatchTogetherController }) => {
+        this.watchCtrl = new WatchTogetherController(this.rtc, this.onToast);
+        return this.watchCtrl;
+      });
+    }
+    return this.watchLoading;
   }
 
   private wireUi(): void {
@@ -324,6 +352,18 @@ export class RoomUI {
     document.getElementById('openChess')?.addEventListener('click', () => {
       synth.tap();
       void this.getChess().then((c) => c.open());
+    });
+    ['openWatch', 'openWatchMobile'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('click', () => {
+        synth.tap();
+        void this.getWatch().then((w) => w.openPanel());
+      });
+    });
+    ['openSoundboard', 'openSoundboardMobile'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('click', () => {
+        synth.tap();
+        void this.getSoundboard().then((sb) => sb.open());
+      });
     });
   }
 
@@ -1128,6 +1168,14 @@ export class RoomUI {
 
     if (typeof d.t === 'string' && d.t.startsWith('chess')) {
       void this.getChess().then((c) => c.handlePacket(member, d));
+      return;
+    }
+    if (d.t === 'sb') {
+      void this.getSoundboard().then((sb) => sb.handlePacket(member, d));
+      return;
+    }
+    if (d.t === 'watchState') {
+      void this.getWatch().then((w) => w.handlePacket(member, d));
     }
   }
 
@@ -1162,6 +1210,7 @@ export class RoomUI {
       // Ignore
     }
     this.memoStream?.getTracks().forEach((t) => t.stop());
+    this.watchCtrl?.close(false);
     this.rtc.leave();
 
     for (const url of this.urlsToRevoke) URL.revokeObjectURL(url);

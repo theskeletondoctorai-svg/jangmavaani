@@ -91,6 +91,8 @@
       <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
       <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 4-5 5 6"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="m16 3 5 5-4 2-3 6-3-3-5-5 6-3zM10 14l-7 7"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3V9z"/></symbol>
+      <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     </defs>
   </svg>
@@ -333,6 +335,14 @@
 
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span id="duration" class="mono" style="font-size:13px;color:var(--ink-muted);">00:00</span>
+          <button id="openWatchMobile" type="button" class="btn-glass" title="Watch Together">
+            <svg class="icon"><use href="#i-film"/></svg>
+            <span>Watch</span>
+          </button>
+          <button id="openSoundboardMobile" type="button" class="btn-glass" title="Live Spatial Soundboard">
+            <svg class="icon"><use href="#i-speaker"/></svg>
+            <span>Soundboard</span>
+          </button>
           <button id="roomPaletteBtn" type="button" class="btn-glass" title="Palette">
             <svg class="icon"><use href="#i-palette"/></svg>
             <span>Palette</span>
@@ -349,6 +359,30 @@
       <div class="room-layout">
         <div class="call-main">
           <div id="stage" class="studio-surface stage">
+            <!-- Watch Together Synced Theater -->
+            <div id="watchTheater" class="watch-theater hidden">
+              <div class="watch-bar">
+                <div style="display:flex;gap:8px;flex:1;min-width:0;flex-wrap:wrap;">
+                  <input id="watchUrlInput" class="dark-input watch-url-input" placeholder="Paste YouTube link or ID" aria-label="YouTube video link or ID" />
+                  <button id="watchLoadBtn" type="button" class="btn-accent">Load</button>
+                  <button id="watchLocalBtn" type="button" class="btn-glass">Local video</button>
+                  <input id="watchFileInput" type="file" accept="video/*,audio/*" hidden />
+                </div>
+                <button id="watchCloseBtn" type="button" class="btn-glass icon-btn" aria-label="Close Watch Together"><svg class="icon"><use href="#i-x"/></svg></button>
+              </div>
+              <div id="watchMediaWrap" class="watch-media-wrap"></div>
+              <div class="watch-controls">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <button id="watchPlayBtn" type="button" class="btn-accent">Play</button>
+                  <button id="watchBack10" type="button" class="btn-glass">-10s</button>
+                  <button id="watchFwd10" type="button" class="btn-glass">+10s</button>
+                  <button id="watchSyncBtn" type="button" class="btn-glass">Sync all</button>
+                  <span id="watchTime" class="mono" style="font-size:13px;color:var(--accent);padding:0 6px;">00:00</span>
+                </div>
+                <small id="watchStatus" style="font-size:12px;color:var(--ink-muted);">Load a YouTube link or local video to watch in sync.</small>
+              </div>
+            </div>
+
             <div id="grid" class="video-grid"></div>
             <div id="roomEmpty" class="empty-room">
               <h2 style="margin:0 0 8px;font-size:18px;font-family:Georgia,serif;font-weight:500;">Good company is one invite away</h2>
@@ -386,6 +420,14 @@
             <button id="openChess" type="button" class="btn-glass">
               <svg class="icon"><use href="#i-chess"/></svg>
               <span>Chess</span>
+            </button>
+            <button id="openWatch" type="button" class="btn-glass">
+              <svg class="icon"><use href="#i-film"/></svg>
+              <span>Watch</span>
+            </button>
+            <button id="openSoundboard" type="button" class="btn-glass">
+              <svg class="icon"><use href="#i-speaker"/></svg>
+              <span>Soundboard</span>
             </button>
             <button id="settingsBtn" type="button" class="btn-glass">
               <svg class="icon"><use href="#i-sliders"/></svg>
@@ -671,6 +713,41 @@
         <button id="chessCancelPromotion" type="button" class="text-button">Cancel</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- LIVE SPATIAL SOUNDBOARD DIALOG -->
+  <dialog id="soundboardDialog">
+    <div class="dialog-head">
+      <div>
+        <small style="color:var(--accent);font-size:12px;">Synthesized Web Audio</small>
+        <h2>Live spatial soundboard</h2>
+      </div>
+      <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <span id="sbPanLabel" class="mono" style="font-size:12px;color:var(--accent);">Center · 25% Room</span>
+      <button id="sbCenterPan" type="button" class="text-button">Center</button>
+    </div>
+    <div id="sbSpatialStage" class="sb-spatial-stage" role="slider" aria-label="2D Spatial pan and room depth">
+      <span class="sb-axis sb-axis-l">L</span>
+      <span class="sb-axis sb-axis-r">R</span>
+      <span class="sb-axis sb-axis-b">Room tail</span>
+      <div id="sbSpatialPuck" class="sb-spatial-puck"></div>
+    </div>
+
+    <div id="sbPadGrid" class="sb-pad-grid"></div>
+
+    <div style="display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap;">
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;flex:1;">
+        <span>Level</span>
+        <input id="sbVolume" type="range" min="0" max="100" value="85" style="width:100%;accent-color:var(--accent);" />
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
+        <input id="sbMute" type="checkbox" /> Mute FX
+      </label>
+    </div>
+    <p id="sbLiveFeed" style="font-size:12px;color:var(--ink-muted);margin:10px 0 0;">Drag the gold puck to pan sounds left/right in real time for the whole room.</p>
   </dialog>
 
   <dialog id="helpDialog">

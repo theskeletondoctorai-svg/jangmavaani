@@ -46,6 +46,7 @@ export function buildSecurityHeaders(request: Request): Record<string, string> {
       "img-src 'self' data: blob:",
       "media-src 'self' blob: data:",
       `connect-src 'self' ${PROD_ORIGIN} wss://jangamavaani.theskeletondoctorai.workers.dev${connectExtra}`,
+      'frame-src https://www.youtube-nocookie.com',
       "worker-src 'self' blob:",
       "manifest-src 'self'",
       "frame-ancestors 'none'",
