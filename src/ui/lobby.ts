@@ -318,10 +318,10 @@ export class LobbyUI {
     this.lobbyShareBar.classList.remove('hidden');
   }
 
-  private setBusy(busy: boolean, label = 'Join Room'): void {
+  private setBusy(busy: boolean, label = 'Join room'): void {
     this.joinBtn.disabled = busy || this.otp.getCode().length !== 4;
     this.createBtn.disabled = busy;
-    this.joinBtn.textContent = busy ? label : 'Join Room';
+    this.joinBtn.textContent = busy ? label : 'Join room';
     this.cancelBtn.classList.toggle('hidden', !busy);
   }
 

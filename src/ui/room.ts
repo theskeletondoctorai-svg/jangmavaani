@@ -420,7 +420,8 @@ export class RoomUI {
     pinBtn.type = 'button';
     pinBtn.className = 'pin';
     pinBtn.title = 'Pin participant';
-    pinBtn.textContent = '📌';
+    pinBtn.setAttribute('aria-label', 'Pin participant');
+    pinBtn.innerHTML = '<svg class="icon"><use href="#i-pin"/></svg>';
     pinBtn.onclick = () => {
       synth.tap();
       this.pinnedId = this.pinnedId === id ? null : id;

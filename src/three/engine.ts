@@ -416,6 +416,23 @@ export class JangamavaniThreeEngine {
     return this.blueprint;
   }
 
+  setPalette(themeId: string): void {
+    if (!this.materials) return;
+    const map: Record<string, { chassis: string; dial: string; bevel: string; pip: string; core: string; line: string }> = {
+      noir: { chassis: '#182422', dial: '#a8a296', bevel: '#e4b86b', pip: '#e4b86b', core: '#d48d55', line: '#e4b86b' },
+      obsidian: { chassis: '#21252f', dial: '#a7adb8', bevel: '#f0b45a', pip: '#f0b45a', core: '#d9935b', line: '#f0b45a' },
+      ocean: { chassis: '#16273f', dial: '#9fb4cb', bevel: '#6cc4ff', pip: '#6cc4ff', core: '#59a6d8', line: '#6cc4ff' },
+      berry: { chassis: '#2e1f36', dial: '#c4b1c7', bevel: '#f2a7cc', pip: '#f2a7cc', core: '#d47ca6', line: '#f2a7cc' },
+      forest: { chassis: '#182b22', dial: '#a4b7ab', bevel: '#9ad995', pip: '#9ad995', core: '#82ba7e', line: '#9ad995' },
+      paper: { chassis: '#3e352b', dial: '#c8bcab', bevel: '#b97b35', pip: '#8a561b', core: '#c57b42', line: '#8a561b' },
+      blueprint: { chassis: '#14263b', dial: '#8db4d4', bevel: '#6ec8ff', pip: '#6ec8ff', core: '#5aa8e0', line: '#6ec8ff' },
+    };
+    this.materials.setPalette(map[themeId] ?? map.noir);
+    if (this.reducedMotion || this.paused) {
+      this.renderFrame(0.016, true);
+    }
+  }
+
   private onResize = () => {
     if (!this.renderer || !this.composer) return;
     const w = window.innerWidth;

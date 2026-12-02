@@ -62,6 +62,7 @@ export interface TransceiverMaterials {
   glass: THREE.MeshPhysicalMaterial;
   blueprintLine: THREE.LineBasicMaterial;
   blueprintGlassLine: THREE.LineBasicMaterial;
+  setPalette(palette: { chassis: string; dial: string; bevel: string; pip: string; core: string; line: string }): void;
   dispose(): void;
 }
 
@@ -182,6 +183,16 @@ export function createTransceiverMaterials(): TransceiverMaterials {
     glass,
     blueprintLine,
     blueprintGlassLine,
+    setPalette(p) {
+      chassisSatin.color.set(p.chassis);
+      dialSatin.color.set(p.dial);
+      dialPolished.color.set(p.bevel);
+      pipSatin.color.set(p.pip);
+      pipPolished.color.set(p.pip);
+      pipPolished.emissive.set(p.pip);
+      core.color.set(p.core);
+      blueprintLine.color.set(p.line);
+    },
     dispose() {
       stripedMap.dispose();
       circularMap.dispose();

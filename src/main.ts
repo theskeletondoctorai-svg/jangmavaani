@@ -69,6 +69,59 @@ async function bootstrap(): Promise<void> {
     );
   }
 
+  // Palette switcher (6 curated themes + 3D material & meta theme-color sync)
+  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  const themeColors: Record<string, string> = {
+    noir: '#0E1515',
+    obsidian: '#0B0D12',
+    ocean: '#0B172A',
+    berry: '#1B1122',
+    forest: '#0E1D16',
+    paper: '#F2ECDF',
+    blueprint: '#07121E',
+  };
+  let activePalette = 'noir';
+  try {
+    const saved = localStorage.getItem('jv.theme');
+    if (saved && saved in themeColors && saved !== 'blueprint') {
+      activePalette = saved;
+    }
+  } catch {}
+
+  const applyTheme = (themeId: string, persist = true) => {
+    document.documentElement.dataset.theme = themeId;
+    if (themeMeta) themeMeta.content = themeColors[themeId] ?? '#0E1515';
+    three.setPalette(themeId);
+    document.querySelectorAll<HTMLElement>('[data-palette]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.palette === themeId));
+    });
+    if (persist && themeId !== 'blueprint') {
+      activePalette = themeId;
+      try {
+        localStorage.setItem('jv.theme', themeId);
+      } catch {}
+    }
+  };
+
+  ['paletteBtn', 'roomPaletteBtn'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('click', () => {
+      synth.tap();
+      (document.getElementById('paletteDialog') as HTMLDialogElement).showModal();
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>('[data-palette]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      synth.tap();
+      const id = btn.dataset.palette ?? 'noir';
+      if (three.isBlueprint()) {
+        three.setBlueprint(false);
+        document.getElementById('blueprintToggle')?.setAttribute('aria-pressed', 'false');
+      }
+      applyTheme(id, true);
+    });
+  });
+
   // Blueprint Mode toggle (syncs 3D wireframe + HUD blueprint palette)
   const bpBtn = document.getElementById('blueprintToggle');
   bpBtn?.addEventListener('click', () => {
@@ -76,7 +129,7 @@ async function bootstrap(): Promise<void> {
     const next = !three.isBlueprint();
     three.setBlueprint(next);
     bpBtn.setAttribute('aria-pressed', String(next));
-    document.documentElement.dataset.theme = next ? 'blueprint' : 'obsidian';
+    applyTheme(next ? 'blueprint' : activePalette, false);
   });
 
   // Unlock Web Audio on first user interaction anywhere
@@ -114,6 +167,7 @@ async function bootstrap(): Promise<void> {
 
   // Compile Three.js shaders behind loader curtain
   await three.init({ layer: calloutLayer, svg: calloutSvg });
+  applyTheme(activePalette, false);
   loaderCurtain.classList.add('is-done');
 }
 
