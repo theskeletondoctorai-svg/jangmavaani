@@ -99,9 +99,13 @@ export default {
       );
     }
 
-    // Google Search Console HTML verification (served directly without SPA fallback/redirect)
-    if (url.pathname === '/google3500b36120049a10.html' && request.method === 'GET') {
-      return new Response('google-site-verification: google3500b36120049a10.html', {
+    // Google Search Console HTML verification files (served directly without SPA fallback/redirect)
+    const googleVerifications: Record<string, string> = {
+      '/google3500b36120049a10.html': 'google-site-verification: google3500b36120049a10.html',
+      '/google4bacbec832b5de2b.html': 'google-site-verification: google4bacbec832b5de2b.html',
+    };
+    if (request.method === 'GET' && url.pathname in googleVerifications) {
+      return new Response(googleVerifications[url.pathname], {
         status: 200,
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
       });
