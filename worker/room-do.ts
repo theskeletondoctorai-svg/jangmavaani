@@ -1,0 +1,374 @@
+import { DurableObject } from 'cloudflare:workers';
+
+export const ROOM_IDLE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const MAX_ROOM_PEERS = 6;
+
+const TRIVIAL_CODES = new Set([
+  '0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999',
+  '0123', '1234', '2345', '3456', '4567', '5678', '6789',
+  '9876', '8765', '7654', '6543', '5432', '4321', '3210',
+  '1212', '2121', '1010', '2020', '2024', '2025', '2026', '1000', '6969', '4200',
+]);
+
+export function isTrivialCode(code: string): boolean {
+  if (!/^\d{4}$/.test(code)) return true;
+  if (TRIVIAL_CODES.has(code)) return true;
+  if (code[0] === code[1] && code[1] === code[2] && code[2] === code[3]) return true;
+  if (code[0] === code[2] && code[1] === code[3]) return true;
+  if (code[0] === code[1] && code[2] === code[3]) return true;
+  return false;
+}
+
+function randomFourDigitCode(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(1000 + (buf[0] % 9000));
+}
+
+type RoomRow = Record<string, SqlStorageValue> & {
+  code: string;
+  token: string;
+  created_at: number;
+  expires_at: number;
+  peer_count: number;
+};
+
+/**
+ * Global registry Durable Object for collision-safe 4-digit room allocation and 15-min idle TTL cleanup.
+ */
+export class RoomRegistryDO extends DurableObject {
+  private initialized = false;
+
+  private ensureSchema(): void {
+    if (this.initialized) return;
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS rooms (
+        code TEXT PRIMARY KEY,
+        token TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        peer_count INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_rooms_expires ON rooms(expires_at);
+    `);
+    this.initialized = true;
+  }
+
+  private pruneExpired(now: number): void {
+    this.ensureSchema();
+    this.ctx.storage.sql.exec(
+      `DELETE FROM rooms WHERE expires_at <= ? AND peer_count <= 0`,
+      now
+    );
+    // Also clean hard-abandoned rooms older than 12 hours even if peer_count drifted
+    this.ctx.storage.sql.exec(
+      `DELETE FROM rooms WHERE expires_at <= ?`,
+      now - 12 * 60 * 60 * 1000
+    );
+  }
+
+  private async scheduleCleanup(): Promise<void> {
+    const row = this.ctx.storage.sql
+      .exec<{ next_exp: number | null }>(`SELECT MIN(expires_at) AS next_exp FROM rooms`)
+      .one();
+    if (row?.next_exp) {
+      await this.ctx.storage.setAlarm(Math.max(Date.now() + 5000, row.next_exp + 1000));
+    }
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    this.ensureSchema();
+    const url = new URL(request.url);
+    const now = Date.now();
+    this.pruneExpired(now);
+
+    if (url.pathname === '/allocate' && request.method === 'POST') {
+      let chosen: string | null = null;
+      for (let attempt = 0; attempt < 96; attempt++) {
+        const candidate = randomFourDigitCode();
+        if (isTrivialCode(candidate)) continue;
+        const existing = this.ctx.storage.sql
+          .exec<{ code: string }>(`SELECT code FROM rooms WHERE code = ?`, candidate)
+          .toArray();
+        if (existing.length === 0) {
+          chosen = candidate;
+          break;
+        }
+      }
+      if (!chosen) {
+        return Response.json({ error: 'All room slots busy. Try again shortly.' }, { status: 503 });
+      }
+
+      const token = crypto.randomUUID();
+      const expiresAt = now + ROOM_IDLE_TTL_MS;
+      this.ctx.storage.sql.exec(
+        `INSERT INTO rooms (code, token, created_at, expires_at, peer_count) VALUES (?, ?, ?, ?, 0)`,
+        chosen,
+        token,
+        now,
+        expiresAt
+      );
+      await this.scheduleCleanup();
+
+      return Response.json({
+        code: chosen,
+        token,
+        expiresAt,
+        ttlSeconds: Math.floor(ROOM_IDLE_TTL_MS / 1000),
+      });
+    }
+
+    if (url.pathname === '/verify' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { code?: string };
+      const code = String(body.code ?? '').trim();
+      if (!/^\d{4}$/.test(code)) {
+        return Response.json({ ok: false, reason: 'invalid_format' }, { status: 400 });
+      }
+      const rows = this.ctx.storage.sql
+        .exec<RoomRow>(`SELECT code, token, created_at, expires_at, peer_count FROM rooms WHERE code = ?`, code)
+        .toArray();
+      if (rows.length === 0) {
+        return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
+      }
+      const room = rows[0];
+      if (room.peer_count >= MAX_ROOM_PEERS) {
+        return Response.json({ ok: false, reason: 'full' }, { status: 409 });
+      }
+      const expiresAt = now + ROOM_IDLE_TTL_MS;
+      this.ctx.storage.sql.exec(
+        `UPDATE rooms SET expires_at = ? WHERE code = ?`,
+        expiresAt,
+        code
+      );
+      await this.scheduleCleanup();
+      return Response.json({
+        ok: true,
+        code: room.code,
+        token: room.token,
+        expiresAt,
+        peerCount: room.peer_count,
+      });
+    }
+
+    if (url.pathname === '/heartbeat' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        code?: string;
+        token?: string;
+        peerCount?: number;
+      };
+      const code = String(body.code ?? '');
+      const token = String(body.token ?? '');
+      const peerCount = Math.max(0, Math.min(MAX_ROOM_PEERS, Number(body.peerCount ?? 0)));
+      const expiresAt = now + ROOM_IDLE_TTL_MS;
+      this.ctx.storage.sql.exec(
+        `UPDATE rooms SET peer_count = ?, expires_at = ? WHERE code = ? AND token = ?`,
+        peerCount,
+        expiresAt,
+        code,
+        token
+      );
+      await this.scheduleCleanup();
+      return Response.json({ ok: true, expiresAt });
+    }
+
+    return new Response('Not found', { status: 404 });
+  }
+
+  async alarm(): Promise<void> {
+    this.pruneExpired(Date.now());
+    await this.scheduleCleanup();
+  }
+}
+
+interface PeerAttachment {
+  peerId: string;
+  slot: number;
+  name: string;
+  code: string;
+  token: string;
+}
+
+export interface RoomEnv {
+  ROOM_REGISTRY: DurableObjectNamespace;
+}
+
+/**
+ * Per-room Durable Object managing WebSocket signaling, slot assignment (1..6), and presence.
+ */
+export class RoomSessionDO extends DurableObject<RoomEnv> {
+  private getPeers(): Array<{ ws: WebSocket; meta: PeerAttachment }> {
+    const out: Array<{ ws: WebSocket; meta: PeerAttachment }> = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const meta = ws.deserializeAttachment() as PeerAttachment | null;
+      if (meta) out.push({ ws, meta });
+    }
+    return out;
+  }
+
+  private async syncRegistry(code: string, token: string, peerCount: number): Promise<void> {
+    try {
+      const stub = this.env.ROOM_REGISTRY.get(this.env.ROOM_REGISTRY.idFromName('global-registry'));
+      await stub.fetch('https://registry/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code, token, peerCount }),
+      });
+    } catch {
+      // Best-effort heartbeat
+    }
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+      return new Response('Expected WebSocket', { status: 426 });
+    }
+
+    const code = url.searchParams.get('code') ?? '';
+    const token = url.searchParams.get('token') ?? '';
+    const rawName = (url.searchParams.get('name') ?? 'Friend').trim().slice(0, 24) || 'Friend';
+
+    const peers = this.getPeers();
+    if (peers.length >= MAX_ROOM_PEERS) {
+      return Response.json({ error: 'This room is full (max 6 people).' }, { status: 409 });
+    }
+
+    const usedSlots = new Set(peers.map((p) => p.meta.slot));
+    let slot = 1;
+    while (usedSlots.has(slot) && slot <= MAX_ROOM_PEERS) slot++;
+    if (slot > MAX_ROOM_PEERS) {
+      return Response.json({ error: 'Room full' }, { status: 409 });
+    }
+
+    const peerId = `p${slot}-${crypto.randomUUID().slice(0, 8)}`;
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+
+    const meta: PeerAttachment = { peerId, slot, name: rawName, code, token };
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(meta);
+
+    // Send current peers to newcomer
+    server.send(
+      JSON.stringify({
+        type: 'welcome',
+        peerId,
+        slot,
+        code,
+        peers: peers.map((p) => ({
+          peerId: p.meta.peerId,
+          slot: p.meta.slot,
+          name: p.meta.name,
+        })),
+      })
+    );
+
+    // Announce newcomer to existing peers
+    const joinNotice = JSON.stringify({
+      type: 'peer-joined',
+      peer: { peerId, slot, name: rawName },
+    });
+    for (const p of peers) {
+      try {
+        p.ws.send(joinNotice);
+      } catch {
+        // Ignore stale socket
+      }
+    }
+
+    await this.syncRegistry(code, token, peers.length + 1);
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== 'string') return;
+    const sender = ws.deserializeAttachment() as PeerAttachment | null;
+    if (!sender) return;
+
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(message) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+
+    if (data.type === 'ping') {
+      ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+      await this.syncRegistry(sender.code, sender.token, this.getPeers().length);
+      return;
+    }
+
+    if (data.type === 'rename' && typeof data.name === 'string') {
+      sender.name = data.name.trim().slice(0, 24) || 'Friend';
+      ws.serializeAttachment(sender);
+      const notice = JSON.stringify({
+        type: 'peer-updated',
+        peerId: sender.peerId,
+        name: sender.name,
+      });
+      for (const p of this.getPeers()) {
+        if (p.meta.peerId !== sender.peerId) {
+          try {
+            p.ws.send(notice);
+          } catch {
+            // Ignore
+          }
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'signal' && typeof data.to === 'string') {
+      const target = this.getPeers().find((p) => p.meta.peerId === data.to);
+      if (target) {
+        try {
+          target.ws.send(
+            JSON.stringify({
+              type: 'signal',
+              from: sender.peerId,
+              slot: sender.slot,
+              name: sender.name,
+              payload: data.payload,
+            })
+          );
+        } catch {
+          // Ignore
+        }
+      }
+    }
+  }
+
+  private async handleDisconnect(ws: WebSocket): Promise<void> {
+    const sender = ws.deserializeAttachment() as PeerAttachment | null;
+    try {
+      ws.close();
+    } catch {
+      // Ignore already closed
+    }
+    if (!sender) return;
+
+    const remaining = this.getPeers().filter((p) => p.meta.peerId !== sender.peerId);
+    const leftNotice = JSON.stringify({
+      type: 'peer-left',
+      peerId: sender.peerId,
+      slot: sender.slot,
+    });
+    for (const p of remaining) {
+      try {
+        p.ws.send(leftNotice);
+      } catch {
+        // Ignore
+      }
+    }
+    await this.syncRegistry(sender.code, sender.token, remaining.length);
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    await this.handleDisconnect(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.handleDisconnect(ws);
+  }
+}
