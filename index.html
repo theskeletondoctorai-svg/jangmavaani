@@ -335,17 +335,9 @@
 
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span id="duration" class="mono" style="font-size:13px;color:var(--ink-muted);">00:00</span>
-          <button id="openWatchMobile" type="button" class="btn-glass" title="Watch Together">
-            <svg class="icon"><use href="#i-film"/></svg>
-            <span>Watch</span>
-          </button>
-          <button id="openSoundboardMobile" type="button" class="btn-glass" title="Live Spatial Soundboard">
-            <svg class="icon"><use href="#i-speaker"/></svg>
-            <span>Soundboard</span>
-          </button>
           <button id="roomPaletteBtn" type="button" class="btn-glass" title="Palette">
             <svg class="icon"><use href="#i-palette"/></svg>
-            <span>Palette</span>
+            <span class="btn-label">Palette</span>
           </button>
           <button id="invite" type="button" class="btn-accent">
             <svg class="icon"><use href="#i-plus"/></svg>
@@ -392,34 +384,14 @@
             <div id="reactionFloat" aria-hidden="true"></div>
           </div>
 
-          <div class="call-controls call-controls-desktop">
-            <button id="mic" type="button" class="btn-glass" aria-pressed="false" title="Mute / unmute (M)">
+          <div class="call-controls" role="toolbar" aria-label="Room tools">
+            <button id="mic" type="button" class="btn-glass desktop-only-control" aria-pressed="false" title="Mute / unmute (M)">
               <svg class="icon"><use href="#i-mic"/></svg>
               <span>Mic off</span>
             </button>
-            <button id="cam" type="button" class="btn-glass" aria-pressed="false" title="Camera on / off (V)">
+            <button id="cam" type="button" class="btn-glass desktop-only-control" aria-pressed="false" title="Camera on / off (V)">
               <svg class="icon"><use href="#i-cam"/></svg>
               <span>Camera</span>
-            </button>
-            <button id="share" type="button" class="btn-glass" aria-pressed="false">
-              <svg class="icon"><use href="#i-screen"/></svg>
-              <span>Share</span>
-            </button>
-            <button id="switchCamShortcut" type="button" class="btn-glass">
-              <svg class="icon"><use href="#i-flip"/></svg>
-              <span>Flip</span>
-            </button>
-            <button id="reactionsBtn" type="button" class="btn-glass">
-              <svg class="icon"><use href="#i-smile"/></svg>
-              <span>React</span>
-            </button>
-            <button id="activitiesBtn" type="button" class="btn-glass">
-              <svg class="icon"><use href="#i-grid"/></svg>
-              <span>Activities</span>
-            </button>
-            <button id="openChess" type="button" class="btn-glass">
-              <svg class="icon"><use href="#i-chess"/></svg>
-              <span>Chess</span>
             </button>
             <button id="openWatch" type="button" class="btn-glass">
               <svg class="icon"><use href="#i-film"/></svg>
@@ -429,11 +401,31 @@
               <svg class="icon"><use href="#i-speaker"/></svg>
               <span>Soundboard</span>
             </button>
+            <button id="openChess" type="button" class="btn-glass">
+              <svg class="icon"><use href="#i-chess"/></svg>
+              <span>Chess</span>
+            </button>
+            <button id="activitiesBtn" type="button" class="btn-glass">
+              <svg class="icon"><use href="#i-grid"/></svg>
+              <span>Activities</span>
+            </button>
+            <button id="switchCamShortcut" type="button" class="btn-glass">
+              <svg class="icon"><use href="#i-flip"/></svg>
+              <span>Flip</span>
+            </button>
+            <button id="share" type="button" class="btn-glass" aria-pressed="false">
+              <svg class="icon"><use href="#i-screen"/></svg>
+              <span>Share</span>
+            </button>
+            <button id="reactionsBtn" type="button" class="btn-glass desktop-only-control">
+              <svg class="icon"><use href="#i-smile"/></svg>
+              <span>React</span>
+            </button>
             <button id="settingsBtn" type="button" class="btn-glass">
               <svg class="icon"><use href="#i-sliders"/></svg>
               <span>Settings</span>
             </button>
-            <button id="leave" type="button" class="btn-glass control-leave">
+            <button id="leave" type="button" class="btn-glass control-leave desktop-only-control">
               <svg class="icon"><use href="#i-phone-off"/></svg>
               <span>Leave</span>
             </button>

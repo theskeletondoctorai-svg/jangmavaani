@@ -992,6 +992,16 @@ textarea.dark-input {
   align-content: center;
 }
 
+.video-grid.solo {
+  grid-template-columns: 1fr;
+}
+
+.video-grid.solo .tile {
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+}
+
 .tile {
   position: relative;
   aspect-ratio: 16 / 10;
@@ -1635,8 +1645,92 @@ dialog::backdrop {
     min-height: 48px;
     padding: 0 10px;
   }
-  .call-controls-desktop {
+  .lobby-hero {
+    padding: 16px 16px 24px;
+    gap: 16px;
+  }
+  .hero-title {
+    font-size: 32px;
+  }
+  .hero-sub {
+    font-size: 14px;
+    margin-bottom: 16px;
+  }
+  .preview-stage {
+    aspect-ratio: 16 / 8;
+  }
+  .room-head {
+    gap: 8px;
+  }
+  .room-code-badge {
+    font-size: 20px;
+  }
+  .stage {
+    min-height: 220px;
+    max-height: 54dvh;
+    padding: 8px;
+  }
+  .video-grid {
+    gap: 8px;
+  }
+  .sidebar {
+    height: min(420px, 56dvh);
+  }
+  .desktop-only-control {
+    display: none !important;
+  }
+  .call-controls {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  .call-controls::-webkit-scrollbar {
     display: none;
+  }
+  .call-controls .btn-glass {
+    flex: 0 0 auto;
+    min-height: 48px;
+    padding: 0 14px;
+  }
+  .watch-bar {
+    flex-wrap: wrap;
+  }
+  .watch-url-input {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .watch-controls > div {
+    width: 100%;
+  }
+  .watch-controls .btn-accent,
+  .watch-controls .btn-glass {
+    flex: 1;
+    min-height: 48px;
+  }
+  .sb-spatial-stage {
+    height: 144px;
+  }
+  .sb-pad {
+    min-height: 56px;
+  }
+  .reaction-picker {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(86px + env(safe-area-inset-bottom));
+    z-index: 45;
+  }
+  dialog {
+    width: 100vw;
+    max-width: 100vw;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+    max-height: 90dvh;
+    overscroll-behavior: contain;
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
   }
   .in-room .phone-dock {
     position: fixed;
@@ -1659,7 +1753,7 @@ dialog::backdrop {
     justify-content: center;
     gap: 3px;
     min-height: 48px;
-    min-width: 48px;
+    min-width: 44px;
     padding: 6px 2px;
     border-radius: 8px;
     border: 1px solid var(--hairline);

@@ -353,17 +353,13 @@ export class RoomUI {
       synth.tap();
       void this.getChess().then((c) => c.open());
     });
-    ['openWatch', 'openWatchMobile'].forEach((id) => {
-      document.getElementById(id)?.addEventListener('click', () => {
-        synth.tap();
-        void this.getWatch().then((w) => w.openPanel());
-      });
+    document.getElementById('openWatch')?.addEventListener('click', () => {
+      synth.tap();
+      void this.getWatch().then((w) => w.openPanel());
     });
-    ['openSoundboard', 'openSoundboardMobile'].forEach((id) => {
-      document.getElementById(id)?.addEventListener('click', () => {
-        synth.tap();
-        void this.getSoundboard().then((sb) => sb.open());
-      });
+    document.getElementById('openSoundboard')?.addEventListener('click', () => {
+      synth.tap();
+      void this.getSoundboard().then((sb) => sb.open());
     });
   }
 
