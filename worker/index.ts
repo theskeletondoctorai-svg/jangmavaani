@@ -99,6 +99,14 @@ export default {
       );
     }
 
+    // Google Search Console HTML verification (served directly without SPA fallback/redirect)
+    if (url.pathname === '/google3500b36120049a10.html' && request.method === 'GET') {
+      return new Response('google-site-verification: google3500b36120049a10.html', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+
     // Server-side ICE/TURN configuration proxy (keeps TURN secrets off client bundle)
     if (url.pathname === '/api/ice' && request.method === 'GET') {
       const iceServers = await resolveIceServers(env);
