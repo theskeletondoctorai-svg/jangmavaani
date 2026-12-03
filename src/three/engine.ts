@@ -36,6 +36,8 @@ export class JangamavaniThreeEngine {
   private root = new THREE.Group();
   private dialAssembly = new THREE.Group();
   private coreMesh: THREE.Mesh | null = null;
+  private haloMesh: THREE.Mesh | null = null;
+  private haloMat: THREE.MeshBasicMaterial | null = null;
   private parts: ExplodedPartSpec[] = [];
   private materials: TransceiverMaterials | null = null;
   private studioCleanup: (() => void) | null = null;
@@ -250,6 +252,22 @@ export class JangamavaniThreeEngine {
       1.0,
       new THREE.Vector3(-6, 1.8, 5)
     );
+
+    // 6. Subtle Acoustic Resonance Halo (responds to Hold-to-Power-Up & single clock)
+    const haloGeo = new THREE.TorusGeometry(16.6, 0.12, 12, 84);
+    haloGeo.rotateX(Math.PI / 2);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: '#D4A359',
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+    haloMesh.position.set(0, -1.6, 0);
+    this.root.add(haloMesh);
+    this.haloMesh = haloMesh;
+    this.haloMat = haloMat;
   }
 
   private setupCalloutDom(): void {
@@ -287,6 +305,29 @@ export class JangamavaniThreeEngine {
     window.addEventListener('scroll', this.onScroll, { passive: true });
     window.addEventListener('pointermove', this.onPointerMove, { passive: true });
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+
+    // Clickable beat pills smoothly scroll to that 3D camera beat
+    const beatOffsets: Record<string, number> = {
+      hero: 0,
+      closeup: 0.25,
+      apart: 0.52,
+      around: 0.77,
+      rebuild: 1.0,
+    };
+    document.querySelectorAll<HTMLElement>('[data-beat-dot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scroller = document.getElementById('showcaseTrack');
+        if (!scroller) return;
+        const pct = beatOffsets[btn.dataset.beatDot ?? 'hero'] ?? 0;
+        const trackTop = scroller.getBoundingClientRect().top + window.scrollY;
+        const maxScroll = Math.max(1, scroller.scrollHeight - window.innerHeight);
+        synth.tap();
+        window.scrollTo({
+          top: Math.round(trackTop + maxScroll * pct),
+          behavior: this.reducedMotion ? 'auto' : 'smooth',
+        });
+      });
+    });
   }
 
   private onVisibilityChange = () => {
@@ -377,6 +418,9 @@ export class JangamavaniThreeEngine {
       blueprint: { chassis: '#14263B', dial: '#8DB4D4', bevel: '#38BDF8', pip: '#38BDF8', core: '#5AA8E0', line: '#38BDF8' },
     };
     this.materials.setPalette(map[themeId] ?? map.obsidian);
+    if (this.haloMat) {
+      this.haloMat.color.set((map[themeId] ?? map.obsidian).pip);
+    }
     if (this.reducedMotion || this.paused) {
       this.renderFrame(0.016, true);
     }
@@ -451,12 +495,20 @@ export class JangamavaniThreeEngine {
       }
     }
 
-    // Mechanical motion driven from single clock
-    this.dialAssembly.rotation.y = this.simTime * 0.35 + this.holdPower * 1.4;
+    // Mechanical motion & subtle studio suspension float driven from single clock
+    const floatAmp = this.reducedMotion ? 0 : (1 - shot.explode * 0.7) * 0.42;
+    this.root.position.y = Math.sin(this.simTime * 1.15) * floatAmp;
+    this.dialAssembly.rotation.y = this.simTime * 0.35 + this.holdPower * 1.6;
     if (this.coreMesh) {
       this.coreMesh.rotation.y = -this.simTime * 0.55;
       const pulse = 1 + Math.sin(this.simTime * 3.0) * (0.012 + this.holdPower * 0.035);
       this.coreMesh.scale.set(pulse, 1, pulse);
+    }
+    if (this.haloMesh && this.haloMat) {
+      const hScale = 1 + this.holdPower * 0.22 + Math.sin(this.simTime * 2.2) * 0.025;
+      this.haloMesh.scale.set(hScale, 1, hScale);
+      this.haloMesh.visible = !this.blueprint;
+      this.haloMat.opacity = 0.16 + this.holdPower * 0.46;
     }
 
     // Staggered explode loop: outer parts leave first, return last
@@ -589,6 +641,8 @@ export class JangamavaniThreeEngine {
       p.wireLines.forEach((l) => l.geometry.dispose());
     }
     this.materials?.dispose();
+    this.haloMesh?.geometry.dispose();
+    this.haloMat?.dispose();
     this.studioCleanup?.();
     this.post?.dispose();
     this.renderer?.dispose();

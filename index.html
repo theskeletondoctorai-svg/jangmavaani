@@ -158,7 +158,10 @@
             <div>
               <div class="field-label">
                 <span>Room code</span>
-                <button id="createRoomBtn" type="button" class="text-button">Create 4-digit room</button>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <button id="pasteCodeBtn" type="button" class="text-button">Paste</button>
+                  <button id="createRoomBtn" type="button" class="text-button">Create 4-digit room</button>
+                </div>
               </div>
               <div id="otpGroup" class="otp-group" role="group" aria-label="4-digit room code">
                 <input class="otp-box" data-otp="0" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
@@ -240,12 +243,12 @@
     <!-- 5-BEAT SCROLL SHOWCASE -->
     <section id="showcaseTrack" class="showcase-track" aria-label="Transceiver hardware showcase">
       <div class="sticky-hud-stage">
-        <div class="beat-progress-rail">
-          <span class="beat-dot is-active" data-beat-dot="hero">Overview</span>
-          <span class="beat-dot" data-beat-dot="closeup">Slow-mo</span>
-          <span class="beat-dot" data-beat-dot="apart">Exploded</span>
-          <span class="beat-dot" data-beat-dot="around">Orbit</span>
-          <span class="beat-dot" data-beat-dot="rebuild">Rebuilt</span>
+        <div class="beat-progress-rail" role="navigation" aria-label="3D Showcase beats">
+          <button type="button" class="beat-dot is-active" data-beat-dot="hero">Overview</button>
+          <button type="button" class="beat-dot" data-beat-dot="closeup">Slow-mo</button>
+          <button type="button" class="beat-dot" data-beat-dot="apart">Exploded</button>
+          <button type="button" class="beat-dot" data-beat-dot="around">Orbit</button>
+          <button type="button" class="beat-dot" data-beat-dot="rebuild">Rebuilt</button>
         </div>
 
         <div class="beat-caption-box">
@@ -328,6 +331,7 @@
             <span id="statusPill" class="status-pill" data-status="connecting">
               <span id="statusDot" class="status-dot" data-status="connecting"></span>
               <span id="statusLabel">Connecting</span>
+              <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
             </span>
             <span id="signalChip" class="signal-chip mono" data-level="good">Standby</span>
           </div>

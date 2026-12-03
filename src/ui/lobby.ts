@@ -118,6 +118,24 @@ export class LobbyUI {
       void this.createAndEnterRoom();
     });
 
+    document.getElementById('pasteCodeBtn')?.addEventListener('click', async () => {
+      synth.tap();
+      try {
+        const text = await navigator.clipboard.readText();
+        const urlMatch = text.match(/[?&](?:code|room)=(\d{4})/i);
+        const digits = (urlMatch ? urlMatch[1] : text).replace(/\D/g, '').slice(0, 4);
+        if (digits.length === 4) {
+          this.otp.setCode(digits, Boolean(this.nameInput.value.trim()));
+          this.onToast(`Pasted room ${digits}.`);
+        } else {
+          this.onToast('No 4-digit code found in clipboard.');
+        }
+      } catch {
+        this.otp.focus();
+        this.onToast('Tap the first box and paste your 4-digit code.');
+      }
+    });
+
     this.cancelBtn?.addEventListener('click', () => {
       synth.tap();
       this.rtc.leave();

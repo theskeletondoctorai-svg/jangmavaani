@@ -710,11 +710,14 @@ textarea.dark-input {
 }
 
 .beat-dot {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
   font-size: 12px;
   color: var(--ink-muted);
   padding: 6px 10px;
   border-radius: 6px;
-  transition: color 0.2s, background 0.2s;
+  transition: color 0.2s, background 0.2s, transform 0.12s;
 }
 
 .beat-dot.is-active {
@@ -1589,6 +1592,184 @@ dialog::backdrop {
 .sb-pad small {
   font-size: 11px;
   color: var(--ink-muted);
+}
+
+/* ============================================================================
+ * v3 Motion Graphics & Fluid Tactile Micro-Interactions
+ * ============================================================================ */
+@keyframes heroGlide {
+  from {
+    opacity: 0.72;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+body.is-ready .lobby-hero > div:first-child > .hero-title {
+  animation: heroGlide 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+body.is-ready .lobby-hero > div:first-child > .hero-sub {
+  animation: heroGlide 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+}
+body.is-ready .lobby-hero > div:first-child > .studio-hud-card {
+  animation: heroGlide 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+}
+body.is-ready .hero-right-col > .preview-card {
+  animation: heroGlide 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+}
+
+@keyframes otpPop {
+  0% { transform: scale(0.92); }
+  55% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+@keyframes otpShake {
+  0%, 100% { transform: translateX(0); }
+  22% { transform: translateX(-6px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-3px); }
+}
+
+.otp-box.is-filled {
+  animation: otpPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.otp-group.has-error {
+  animation: otpShake 0.34s ease-out;
+}
+
+@keyframes holdCorePulse {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.38); opacity: 1; }
+}
+
+.hold-verb-btn.is-holding .hold-ring-core {
+  animation: holdCorePulse 0.7s ease-in-out infinite;
+}
+
+@keyframes dialogRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sheetRise {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+dialog[open] {
+  animation: dialogRise 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 720px) {
+  dialog[open] {
+    animation: sheetRise 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@keyframes toastRise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.toast:not(.hidden) {
+  animation: toastRise 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Spatial Soundboard concentric wave & firing pad flash */
+@keyframes sbWave {
+  0% {
+    width: 16px;
+    height: 16px;
+    opacity: 0.85;
+  }
+  100% {
+    width: 140px;
+    height: 140px;
+    opacity: 0;
+  }
+}
+
+.sb-pulse-ring {
+  position: absolute;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  animation: sbWave 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sb-pad.is-firing {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Live acoustic EQ bars inside Status Pill */
+.eq-bars {
+  display: none;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.status-pill[data-status="live"] .eq-bars {
+  display: inline-flex;
+}
+
+.eq-bars i {
+  display: block;
+  width: 2.5px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--good);
+  animation: eqDance 0.9s ease-in-out infinite alternate;
+}
+
+.eq-bars i:nth-child(2) {
+  animation-delay: 0.2s;
+  height: 9px;
+}
+
+.eq-bars i:nth-child(3) {
+  animation-delay: 0.4s;
+  height: 6px;
+}
+
+@keyframes eqDance {
+  0% { transform: scaleY(0.4); }
+  100% { transform: scaleY(1.25); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lobby-hero > div:first-child > .hero-title,
+  .lobby-hero > div:first-child > .hero-sub,
+  .lobby-hero > div:first-child > .studio-hud-card,
+  .hero-right-col > .preview-card {
+    opacity: 1;
+    animation: none !important;
+  }
 }
 
 .toast {

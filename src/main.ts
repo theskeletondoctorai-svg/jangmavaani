@@ -184,6 +184,7 @@ async function bootstrap(): Promise<void> {
   await three.init({ layer: calloutLayer, svg: calloutSvg });
   applyTheme(activePalette, false);
   loaderCurtain.classList.add('is-done');
+  document.body.classList.add('is-ready');
 }
 
 interface BeforeInstallPromptEvent extends Event {

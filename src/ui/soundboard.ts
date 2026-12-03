@@ -183,6 +183,7 @@ export class SpatialSoundboardController {
 
     await synth.unlock();
     this.playSpatialSound(soundId, this.pan, this.depth);
+    this.emitSpatialRipple(this.pan, this.depth, soundId);
     this.logTrigger('You', soundId, this.pan);
 
     if (this.rtc.joined) {
@@ -217,8 +218,26 @@ export class SpatialSoundboardController {
         : 0.25;
 
     this.playSpatialSound(soundId, pan, depth);
+    this.emitSpatialRipple(pan, depth, soundId);
     this.logTrigger(member.name, soundId, pan);
     return true;
+  }
+
+  private emitSpatialRipple(pan: number, depth: number, soundId: SoundId): void {
+    const ring = document.createElement('span');
+    ring.className = 'sb-pulse-ring';
+    ring.style.left = `${(pan + 1) * 50}%`;
+    ring.style.top = `${depth * 100}%`;
+    this.stageEl.appendChild(ring);
+    window.setTimeout(() => ring.remove(), 750);
+
+    const pad = this.gridEl.querySelector<HTMLElement>(`[data-sound-id="${soundId}"]`);
+    if (pad) {
+      pad.classList.remove('is-firing');
+      void pad.offsetWidth;
+      pad.classList.add('is-firing');
+      window.setTimeout(() => pad.classList.remove('is-firing'), 420);
+    }
   }
 
   private logTrigger(who: string, soundId: SoundId, pan: number): void {

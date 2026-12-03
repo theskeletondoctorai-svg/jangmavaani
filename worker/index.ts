@@ -94,7 +94,7 @@ export default {
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
       return withSecurityHeaders(
-        Response.json({ ok: true, version: '2.1-secure-3d', codeDigits: 4 }),
+        Response.json({ ok: true, version: '3.0-motion', codeDigits: 4 }),
         request
       );
     }
