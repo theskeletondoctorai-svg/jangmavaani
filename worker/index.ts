@@ -1,7 +1,7 @@
 import { RateLimiterDO, type RateCheckResult } from './rate-limit';
 import { RoomRegistryDO, RoomSessionDO, isTrivialCode } from './room-do';
 import {
-  buildCorsHeaders,
+  configuredOrigin,
   isAllowedOrigin,
   readBoundedJson,
   withSecurityHeaders,
@@ -11,6 +11,7 @@ export { RateLimiterDO, RoomRegistryDO, RoomSessionDO };
 
 export interface Env {
   ASSETS: Fetcher;
+  PUBLIC_ORIGIN?: string;
   ROOM_REGISTRY: DurableObjectNamespace;
   ROOM_SESSION: DurableObjectNamespace;
   RATE_LIMITER: DurableObjectNamespace;
@@ -39,13 +40,19 @@ function getRateStub(env: Env, ip: string): DurableObjectStub {
   return env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName(`ip:${ip}`));
 }
 
-async function resolveIceServers(env: Env): Promise<Array<Record<string, unknown>>> {
+async function resolveIceServers(
+  env: Env
+): Promise<Array<Record<string, unknown>>> {
   const stunUrl = env.STUN_URL?.trim();
-  const ice: Array<Record<string, unknown>> = stunUrl ? [{ urls: stunUrl }] : [];
+  const ice: Array<Record<string, unknown>> = stunUrl
+    ? [{ urls: stunUrl }]
+    : [];
 
   // Optional server-side Metered TURN proxy using secret METERED_API_KEY
   if (env.METERED_API_KEY) {
-    const domain = (env.METERED_APP_DOMAIN || 'jangamavani.metered.live').replace(/[^a-zA-Z0-9.-]/g, '');
+    const domain = (
+      env.METERED_APP_DOMAIN || 'jangamavani.metered.live'
+    ).replace(/[^a-zA-Z0-9.-]/g, '');
     try {
       const resp = await fetch(
         `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(env.METERED_API_KEY)}`
@@ -77,38 +84,42 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
 
-    if (url.pathname.startsWith('/api/')) {
-      if (!isAllowedOrigin(origin, url)) {
-        return withSecurityHeaders(
-          Response.json({ error: 'Origin not allowed.' }, { status: 403 }),
-          request
+    const publicUrl = configuredOrigin(env.PUBLIC_ORIGIN);
+    const respond = (res: Response) =>
+      withSecurityHeaders(res, request, publicUrl);
+
+    try {
+      if (url.pathname.startsWith('/api/')) {
+      if (!isAllowedOrigin(origin, url, publicUrl)) {
+        return respond(
+          Response.json({ error: 'Origin not allowed.' }, { status: 403 })
         );
       }
       if (request.method === 'OPTIONS') {
-        return withSecurityHeaders(
-          new Response(null, { status: 204, headers: buildCorsHeaders(request) }),
-          request
-        );
+        return respond(new Response(null, { status: 204 }));
       }
     }
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
-      return withSecurityHeaders(
-        Response.json({ ok: true, version: '3.0-motion', codeDigits: 4 }),
-        request
+      return respond(
+        Response.json({ ok: true, version: '3.0-motion', codeDigits: 4 })
       );
     }
 
     // Google Search Console HTML verification files (served directly without SPA fallback/redirect)
     const googleVerifications: Record<string, string> = {
-      '/google3500b36120049a10.html': 'google-site-verification: google3500b36120049a10.html',
-      '/google4bacbec832b5de2b.html': 'google-site-verification: google4bacbec832b5de2b.html',
+      '/google3500b36120049a10.html':
+        'google-site-verification: google3500b36120049a10.html',
+      '/google4bacbec832b5de2b.html':
+        'google-site-verification: google4bacbec832b5de2b.html',
     };
     if (request.method === 'GET' && url.pathname in googleVerifications) {
-      return new Response(googleVerifications[url.pathname], {
-        status: 200,
-        headers: { 'Content-Type': 'text/html; charset=utf-8' },
-      });
+      return respond(
+        new Response(googleVerifications[url.pathname], {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        })
+      );
     }
 
     // Serve /sitemap.xml and /robots.txt explicitly so SPA catch-all never overrides them
@@ -124,15 +135,14 @@ export default {
         '  </url>',
         '</urlset>',
       ].join('\n');
-      return withSecurityHeaders(
+      return respond(
         new Response(xml, {
           status: 200,
           headers: {
             'Content-Type': 'application/xml; charset=utf-8',
             'Cache-Control': 'public, max-age=3600',
           },
-        }),
-        request
+        })
       );
     }
 
@@ -144,39 +154,67 @@ export default {
         '',
         'Sitemap: https://jangamavaani.theskeletondoctorai.workers.dev/sitemap.xml',
       ].join('\n');
-      return withSecurityHeaders(
+      return respond(
         new Response(robots, {
           status: 200,
           headers: {
             'Content-Type': 'text/plain; charset=utf-8',
             'Cache-Control': 'public, max-age=3600',
           },
-        }),
-        request
+        })
       );
     }
 
     // Server-side ICE/TURN configuration proxy (keeps TURN secrets off client bundle)
     if (url.pathname === '/api/ice' && request.method === 'GET') {
       const iceServers = await resolveIceServers(env);
-      return withSecurityHeaders(
-        Response.json({ iceServers }, { headers: { 'Cache-Control': 'no-store' } }),
-        request
+      return respond(
+        Response.json(
+          { iceServers },
+          { headers: { 'Cache-Control': 'no-store' } }
+        )
       );
     }
 
     // Create a collision-safe 4-digit room code (1000-9999, 15-min idle TTL)
     if (url.pathname === '/api/rooms' && request.method === 'POST') {
-      const parsed = await readBoundedJson<Record<string, unknown>>(request, 512);
+      const ip = getClientIp(request);
+      const allocLimiter = env.RATE_LIMITER.get(
+        env.RATE_LIMITER.idFromName(`alloc:${ip}`)
+      );
+      const allocRes = await allocLimiter.fetch(
+        'https://limiter/consume?limit=20',
+        { method: 'POST' }
+      );
+      const allocCheck = (await allocRes.json()) as RateCheckResult;
+      if (allocCheck.blocked) {
+        return respond(
+          Response.json(
+            {
+              error: `Too many rooms created. Try again in ${allocCheck.retryAfterSec}s.`,
+              retryAfterSec: allocCheck.retryAfterSec,
+            },
+            {
+              status: 429,
+              headers: { 'Retry-After': String(allocCheck.retryAfterSec) },
+            }
+          )
+        );
+      }
+      const parsed = await readBoundedJson<Record<string, unknown>>(
+        request,
+        512
+      );
       if (!parsed.ok) {
-        return withSecurityHeaders(
-          Response.json({ error: parsed.error }, { status: parsed.status }),
-          request
+        return respond(
+          Response.json({ error: parsed.error }, { status: parsed.status })
         );
       }
       const registry = getRegistryStub(env);
-      const res = await registry.fetch('https://registry/allocate', { method: 'POST' });
-      return withSecurityHeaders(res, request);
+      const res = await registry.fetch('https://registry/allocate', {
+        method: 'POST',
+      });
+      return respond(res);
     }
 
     // Join / validate a 4-digit room code with per-IP brute-force protection
@@ -187,7 +225,7 @@ export default {
       const preCheckRes = await limiter.fetch('https://limiter/check');
       const preCheck = (await preCheckRes.json()) as RateCheckResult;
       if (preCheck.blocked) {
-        return withSecurityHeaders(
+        return respond(
           Response.json(
             {
               error: `Too many invalid room attempts. Try again in ${preCheck.retryAfterSec}s.`,
@@ -197,44 +235,45 @@ export default {
               status: 429,
               headers: { 'Retry-After': String(preCheck.retryAfterSec) },
             }
-          ),
-          request
+          )
         );
       }
 
       const parsed = await readBoundedJson<{ code?: unknown }>(request, 1024);
       if (!parsed.ok) {
-        return withSecurityHeaders(
-          Response.json({ error: parsed.error }, { status: parsed.status }),
-          request
+        return respond(
+          Response.json({ error: parsed.error }, { status: parsed.status })
         );
       }
       const code = String(parsed.data.code ?? '').trim();
 
       if (!/^\d{4}$/.test(code) || isTrivialCode(code)) {
-        const failRes = await limiter.fetch('https://limiter/fail', { method: 'POST' });
+        const failRes = await limiter.fetch('https://limiter/fail', {
+          method: 'POST',
+        });
         const fail = (await failRes.json()) as RateCheckResult;
         if (fail.blocked) {
-          return withSecurityHeaders(
+          return respond(
             Response.json(
               {
                 error: `Too many invalid room attempts. Try again in ${fail.retryAfterSec}s.`,
                 retryAfterSec: fail.retryAfterSec,
               },
-              { status: 429, headers: { 'Retry-After': String(fail.retryAfterSec) } }
-            ),
-            request
+              {
+                status: 429,
+                headers: { 'Retry-After': String(fail.retryAfterSec) },
+              }
+            )
           );
         }
-        return withSecurityHeaders(
+        return respond(
           Response.json(
             {
               error: 'Enter a valid 4-digit room code (1000–9999).',
               remainingAttempts: fail.remaining,
             },
             { status: 400 }
-          ),
-          request
+          )
         );
       }
 
@@ -246,35 +285,40 @@ export default {
       });
 
       if (verifyRes.status === 404) {
-        const failRes = await limiter.fetch('https://limiter/fail', { method: 'POST' });
+        const failRes = await limiter.fetch('https://limiter/fail', {
+          method: 'POST',
+        });
         const fail = (await failRes.json()) as RateCheckResult;
         if (fail.blocked) {
-          return withSecurityHeaders(
+          return respond(
             Response.json(
               {
                 error: `Too many invalid room attempts. Try again in ${fail.retryAfterSec}s.`,
                 retryAfterSec: fail.retryAfterSec,
               },
-              { status: 429, headers: { 'Retry-After': String(fail.retryAfterSec) } }
-            ),
-            request
+              {
+                status: 429,
+                headers: { 'Retry-After': String(fail.retryAfterSec) },
+              }
+            )
           );
         }
-        return withSecurityHeaders(
+        return respond(
           Response.json(
             {
               error: `Room ${code} was not found or expired after 15 minutes of inactivity.`,
               remainingAttempts: fail.remaining,
             },
             { status: 404 }
-          ),
-          request
+          )
         );
       }
 
       if (!verifyRes.ok) {
-        const err = (await verifyRes.json().catch(() => ({}))) as { reason?: string };
-        return withSecurityHeaders(
+        const err = (await verifyRes.json().catch(() => ({}))) as {
+          reason?: string;
+        };
+        return respond(
           Response.json(
             {
               error:
@@ -283,8 +327,7 @@ export default {
                   : 'Unable to join this room right now.',
             },
             { status: verifyRes.status }
-          ),
-          request
+          )
         );
       }
 
@@ -294,16 +337,15 @@ export default {
         expiresAt: number;
         peerCount: number;
       };
-      return withSecurityHeaders(Response.json(room), request);
+      return respond(Response.json(room));
     }
 
     // WebSocket signaling endpoint for an active 4-digit room
     const wsMatch = url.pathname.match(/^\/api\/rooms\/(\d{4})\/ws$/);
     if (wsMatch) {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
-        return withSecurityHeaders(
-          new Response('Expected WebSocket upgrade', { status: 426 }),
-          request
+        return respond(
+          new Response('Expected WebSocket upgrade', { status: 426 })
         );
       }
       const code = wsMatch[1];
@@ -314,21 +356,31 @@ export default {
         body: JSON.stringify({ code }),
       });
       if (!verifyRes.ok) {
-        return withSecurityHeaders(
-          Response.json({ error: 'Room not found or expired' }, { status: verifyRes.status }),
-          request
+        return respond(
+          Response.json(
+            { error: 'Room not found or expired' },
+            { status: verifyRes.status }
+          )
         );
       }
       const room = (await verifyRes.json()) as { code: string; token: string };
-      const sessionStub = env.ROOM_SESSION.get(env.ROOM_SESSION.idFromName(`room:${room.token}`));
+      const sessionStub = env.ROOM_SESSION.get(
+        env.ROOM_SESSION.idFromName(`room:${room.token}`)
+      );
       const forwardUrl = new URL(request.url);
       forwardUrl.searchParams.set('code', room.code);
       forwardUrl.searchParams.set('token', room.token);
       return sessionStub.fetch(new Request(forwardUrl.toString(), request));
     }
 
-    // Static assets fallback (Vite build in ./dist) with security headers
-    const assetRes = await env.ASSETS.fetch(request);
-    return withSecurityHeaders(assetRes, request);
+      // Static assets fallback (Vite build in ./dist) with security headers
+      const assetRes = await env.ASSETS.fetch(request);
+      return respond(assetRes);
+    } catch (err) {
+      console.error('Worker request failure:', err instanceof Error ? err.name : 'Error');
+      return respond(
+        Response.json({ error: 'Internal service error.' }, { status: 500 })
+      );
+    }
   },
 };

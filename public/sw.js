@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jangamavani-v2-shell';
+const CACHE_NAME = 'jangamavaani-studio-2026-v1';
 const SHELL_URLS = ['/', '/manifest.json', '/icons/icon.svg', '/icons/apple-touch-icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -25,14 +25,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/downloads/')) return;
 
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
+          if (res.ok && res.headers.get('Content-Type')?.includes('text/html')) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
+          }
           return res;
         })
         .catch(() => caches.match('/'))
@@ -44,7 +46,7 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((res) => {
-        if (res.ok && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/'))) {
+        if (res.ok && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/hardware/'))) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
         }

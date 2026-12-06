@@ -8,7 +8,9 @@ import type {
   RoomActivity,
   RoomMember,
 } from '../types';
+import { transition } from './preferences';
 import { synth } from '../audio/synth';
+import { animateRoomTransition, setPortalState } from './motion';
 import type { ChessController } from './chess';
 import type { SpatialSoundboardController } from './soundboard';
 import type { WatchTogetherController } from './watch';
@@ -54,6 +56,8 @@ const PROMPTS = [
 ];
 
 export class RoomUI {
+  private shareCode='';
+  private passFile:File|null=null;
   private rtc: RoomRtcEngine;
   private onToast: (msg: string) => void;
   private onLeaveDone: () => void;
@@ -168,7 +172,7 @@ export class RoomUI {
     });
     document.getElementById('leave')?.addEventListener('click', () => {
       synth.tap();
-      this.leave();
+      transition(()=>this.leave());
     });
     document.getElementById('switchCam')?.addEventListener('click', () => {
       synth.tap();
@@ -190,7 +194,7 @@ export class RoomUI {
     });
     document.getElementById('phoneLeave')?.addEventListener('click', () => {
       synth.tap();
-      this.leave();
+      transition(()=>this.leave());
     });
     document.getElementById('phoneReact')?.addEventListener('click', () => {
       synth.tap();
@@ -266,18 +270,18 @@ export class RoomUI {
       void this.copyText(this.rtc.code, `Code ${this.rtc.code} copied.`);
     });
     document.getElementById('copyCodeInvite')?.addEventListener('click', () => {
-      void this.copyText(this.rtc.code, `4-digit code ${this.rtc.code} copied.`);
+      void this.copyText(this.shareCode, `4-digit code ${this.shareCode} copied.`);
     });
     document.getElementById('copyInvite')?.addEventListener('click', () => {
-      void this.copyText(buildRoomShareUrl(this.rtc.code), 'Direct link copied.');
+      void this.copyText(buildRoomShareUrl(this.shareCode), 'Direct link copied.');
     });
     document.getElementById('shareInvite')?.addEventListener('click', async () => {
-      const url = buildRoomShareUrl(this.rtc.code);
+      const url = buildRoomShareUrl(this.shareCode);
       if (navigator.share) {
         try {
           await navigator.share({
             title: 'Join my Jangamavani room',
-            text: `Join me on Jangamavani — 4-digit room code: ${this.rtc.code}`,
+            text: `Join me on Jangamavani — 4-digit room code: ${this.shareCode}`,
             url,
           });
           return;
@@ -293,6 +297,12 @@ export class RoomUI {
       const hidden = wrap.classList.toggle('hidden');
       const btn = document.getElementById('toggleQrBtn')!;
       btn.textContent = hidden ? 'Show SVG QR code' : 'Hide QR code';
+    });
+
+    document.querySelector('#exportPass')?.addEventListener('click',async()=>{
+      if(!this.passFile)return;
+      try{ const {sharePass}=await import('./qr'); await sharePass(this.passFile); }
+      catch{this.onToast('Could not save this pass. Please try again.');}
     });
 
     // Tabs
@@ -377,6 +387,8 @@ export class RoomUI {
     document.getElementById('siteFooter')?.classList.add('hidden');
     this.roomSection.classList.remove('hidden');
     document.body.classList.add('in-room');
+    setPortalState('live', `LIVE · ROOM ${code}`);
+    animateRoomTransition(this.roomSection);
 
     this.addSystemMessage(`Room ${code} active. Idle rooms expire automatically after 15 minutes.`);
     this.renderLocalTile();
@@ -1085,8 +1097,19 @@ export class RoomUI {
 
   handleDataPacket(member: RoomMember, d: Record<string, unknown>): void {
     if (d.t === 'chat' && typeof d.id === 'string' && typeof d.text === 'string') {
-      this.addMessageCard(d.id, member.name, d.text.slice(0, 1200), false, member.peerId, d.reply as ChatQuote | null);
-      this.rtc.sendTo(member, { t: 'ack', id: d.id });
+      const rawReply = d.reply as Record<string, unknown> | null | undefined;
+      const safeReply: ChatQuote | null =
+        rawReply &&
+        typeof rawReply === 'object' &&
+        typeof rawReply.name === 'string' &&
+        typeof rawReply.text === 'string'
+          ? {
+              name: rawReply.name.slice(0, 24),
+              text: rawReply.text.slice(0, 160),
+            }
+          : null;
+      this.addMessageCard(d.id.slice(0, 64), member.name, d.text.slice(0, 1200), false, member.peerId, safeReply);
+      this.rtc.sendTo(member, { t: 'ack', id: d.id.slice(0, 64) });
       return;
     }
     if (d.t === 'ack' && typeof d.id === 'string') {
@@ -1100,52 +1123,70 @@ export class RoomUI {
     if (d.t === 'messageReact' && typeof d.id === 'string') {
       const msg = this.messages.get(d.id);
       if (msg) {
-        if (d.emoji) msg.reactions.set(member.peerId, String(d.emoji));
-        else msg.reactions.delete(member.peerId);
+        if (typeof d.emoji === 'string' && d.emoji.length > 0) {
+          msg.reactions.set(member.peerId, d.emoji.slice(0, 16));
+        } else {
+          msg.reactions.delete(member.peerId);
+        }
         this.updateMessageUi(msg);
       }
       return;
     }
     if (d.t === 'react' && typeof d.emoji === 'string') {
-      this.spawnFloatingReaction(d.emoji, member.name);
+      const emoji = d.emoji.trim().slice(0, 16);
+      if (emoji) this.spawnFloatingReaction(emoji, member.name);
       return;
     }
     if (d.t === 'photo' && typeof d.id === 'string' && typeof d.data === 'string') {
-      this.addMessageCard(d.id, member.name, '', false, member.peerId, null, { image: d.data });
+      if (
+        d.data.length <= 650_000 &&
+        /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(d.data)
+      ) {
+        this.addMessageCard(d.id.slice(0, 64), member.name, '', false, member.peerId, null, { image: d.data });
+      }
       return;
     }
     if (d.t === 'memo' && typeof d.id === 'string' && typeof d.data === 'string') {
+      if (d.data.length > 500_000) return;
+      const mime = typeof d.mime === 'string' && /^audio\/(webm|mp4|ogg)(;\s*codecs=[a-zA-Z0-9._-]+)?$/.test(d.mime)
+        ? d.mime
+        : 'audio/webm';
       try {
         const raw = atob(d.data);
         const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
-        const blob = new Blob([bytes], { type: String(d.mime ?? 'audio/webm') });
-        this.addMessageCard(d.id, member.name, '', false, member.peerId, null, { audioBlob: blob });
+        const blob = new Blob([bytes], { type: mime });
+        this.addMessageCard(d.id.slice(0, 64), member.name, '', false, member.peerId, null, { audioBlob: blob });
       } catch {
         // Ignore invalid audio payload
       }
       return;
     }
-    if (d.t === 'activityVote' && typeof d.id === 'string' && typeof d.choice === 'number') {
+    if (d.t === 'activityVote' && typeof d.id === 'string' && typeof d.choice === 'number' && Number.isInteger(d.choice)) {
       const act = this.activities.get(d.id);
-      if (act && act.ownerPeerId === this.rtc.myPeerId) {
+      if (act && act.ownerPeerId === this.rtc.myPeerId && d.choice >= 0 && d.choice < act.options.length) {
         act.votes.set(member.peerId, d.choice);
         this.publishActivity(act);
       }
       return;
     }
     if (d.t === 'activity' && typeof d.id === 'string') {
+      const kind = d.kind;
+      if (kind !== 'poll' && kind !== 'riddle' && kind !== 'prompt') return;
       let act = this.activities.get(d.id);
       const rev = Number(d.revision ?? 0);
-      if (act && rev <= act.revision) return;
+      if (!Number.isFinite(rev) || (act && rev <= act.revision)) return;
       if (!act) {
+        const safeOptions = Array.isArray(d.options)
+          ? d.options.slice(0, 4).map((o) => String(o).slice(0, 80))
+          : [];
         act = {
-          id: d.id,
+          id: d.id.slice(0, 64),
           ownerPeerId: member.peerId,
           ownerName: member.name,
-          kind: d.kind as ActivityKind,
-          question: String(d.question ?? ''),
-          options: Array.isArray(d.options) ? d.options.map(String) : [],
-          index: Number(d.index ?? 0),
+          kind,
+          question: String(d.question ?? '').slice(0, 200),
+          options: safeOptions,
+          index: Math.max(0, Math.floor(Number(d.index ?? 0) || 0)),
           revealed: d.revealed === true,
           revision: rev,
           votes: new Map(),
@@ -1156,7 +1197,21 @@ export class RoomUI {
         act.revealed = d.revealed === true;
       }
       if (Array.isArray(d.votes)) {
-        act.votes = new Map(d.votes as Array<[string, number]>);
+        const cleanVotes: Array<[string, number]> = [];
+        for (const entry of d.votes.slice(0, 12)) {
+          if (
+            Array.isArray(entry) &&
+            entry.length === 2 &&
+            typeof entry[0] === 'string' &&
+            typeof entry[1] === 'number' &&
+            Number.isInteger(entry[1]) &&
+            entry[1] >= 0 &&
+            entry[1] < act.options.length
+          ) {
+            cleanVotes.push([entry[0].slice(0, 64), entry[1]]);
+          }
+        }
+        act.votes = new Map(cleanVotes);
       }
       this.renderActivity(act);
       return;
@@ -1175,15 +1230,24 @@ export class RoomUI {
     }
   }
 
-  private openInviteDialog(): void {
-    const code = this.rtc.code;
-    const url = buildRoomShareUrl(code);
-    document.getElementById('inviteCode')!.textContent = code;
-    const qrWrap = document.getElementById('qrWrap')!;
-    (document.getElementById('inviteDialog') as HTMLDialogElement).showModal();
-    void import('./qr').then(({ renderQrSvg }) => {
-      qrWrap.replaceChildren(renderQrSvg(url));
-    });
+  openInviteDialog(code=this.rtc.code): void {
+    if(!/^\d{4}$/.test(code)||code==='2026'||code==='7373')return;
+    this.shareCode=code;this.passFile=null;
+    const url=buildRoomShareUrl(code);
+    const button=document.querySelector<HTMLButtonElement>('#exportPass')!;
+    button.disabled=true;
+    document.getElementById('inviteCode')!.textContent=code;
+    const wrap=document.getElementById('qrWrap')!;
+    wrap.replaceChildren();wrap.classList.remove('hidden');
+    document.getElementById('toggleQrBtn')!.textContent='Hide QR code';
+    const dialog=document.querySelector<HTMLDialogElement>('#inviteDialog')!;
+    transition(()=>{if(!dialog.open)dialog.showModal()});
+    void import('./qr').then(async({renderQrSvg,createPass})=>{
+      if(this.shareCode!==code)return;
+      wrap.replaceChildren(renderQrSvg(url));
+      const file=await createPass(code);
+      if(this.shareCode===code){this.passFile=file;button.disabled=false;}
+    }).catch(()=>this.onToast('Pass export is unavailable in this browser.'));
   }
 
   private async copyText(text: string, message: string): Promise<void> {
@@ -1221,6 +1285,9 @@ export class RoomUI {
     document.getElementById('siteFooter')?.classList.remove('hidden');
     document.body.classList.remove('in-room');
     document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close());
+    setPortalState('idle');
+    const lobbyEl = document.getElementById('lobby');
+    if (lobbyEl) animateRoomTransition(lobbyEl);
     this.onLeaveDone();
   }
 }

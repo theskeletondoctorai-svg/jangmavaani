@@ -5,6 +5,7 @@
 class AudioSynth {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  analyser: AnalyserNode | null = null;
   private enabled = true;
   private lastTick = 0;
 
@@ -22,6 +23,10 @@ class AudioSynth {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return null;
       this.ctx = new AC();
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = .68;
+      this.analyser.connect(this.ctx.destination);
       this.noiseBuffer = null;
     }
     return this.ctx;
@@ -79,7 +84,7 @@ class AudioSynth {
 
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.analyser!);
       src.start(t);
       src.stop(t + 0.032);
 
@@ -92,7 +97,7 @@ class AudioSynth {
       og.gain.setValueAtTime(0.045, t);
       og.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
       osc.connect(og);
-      og.connect(ctx.destination);
+      og.connect(this.analyser!);
       osc.start(t);
       osc.stop(t + 0.022);
     } catch {
@@ -139,7 +144,7 @@ class AudioSynth {
       g.gain.exponentialRampToValueAtTime(0.065, start + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.analyser!);
       osc.start(start);
       osc.stop(start + 0.26);
     });
@@ -160,7 +165,7 @@ class AudioSynth {
     g.gain.exponentialRampToValueAtTime(0.085, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.analyser!);
     osc.start(t);
     osc.stop(t + 0.13);
   }
@@ -179,7 +184,7 @@ class AudioSynth {
     g.gain.exponentialRampToValueAtTime(0.032, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.analyser!);
     osc.start(t);
     osc.stop(t + 0.075);
   }
@@ -205,9 +210,102 @@ class AudioSynth {
     g.gain.setValueAtTime(0.08, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.analyser!);
     osc.start(t);
     osc.stop(t + 0.17);
+  }
+
+  /** Ham-radio "73" (--... ...--) CW Morse beacon for Station 73 Easter egg */
+  beacon73(
+    onSymbol?: (sym: '.' | '-', step: number) => void,
+    onDone?: () => void
+  ): () => void {
+    const pattern: Array<'.' | '-' | ' '> = [
+      '-', '-', '.', '.', '.', ' ', '.', '.', '.', '-', '-',
+    ];
+    const dot = 0.068;
+    const timers: number[] = [];
+    const stops: Array<() => void> = [];
+    let cancelled = false;
+
+    const ctx = this.enabled ? this.getContext() : null;
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+
+    let offset = 0.03;
+    let symIdx = 0;
+    for (const item of pattern) {
+      if (item === ' ') {
+        offset += dot * 2.5;
+        continue;
+      }
+      const dur = item === '-' ? dot * 3 : dot;
+      const startOffset = offset;
+      const currentIdx = symIdx++;
+
+      timers.push(
+        window.setTimeout(() => {
+          if (!cancelled) onSymbol?.(item, currentIdx);
+        }, Math.round(startOffset * 1000))
+      );
+
+      if (this.enabled && ctx) {
+        const start = ctx.currentTime + startOffset;
+        const osc = ctx.createOscillator();
+        const overtone = ctx.createOscillator();
+        const g = ctx.createGain();
+        const g2 = ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(740, start);
+        overtone.type = 'sine';
+        overtone.frequency.setValueAtTime(1480, start);
+
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.linearRampToValueAtTime(0.075, start + 0.007);
+        g.gain.setValueAtTime(0.075, start + Math.max(0.01, dur - 0.008));
+        g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+        g2.gain.setValueAtTime(0.012, start);
+
+        osc.connect(g);
+        overtone.connect(g2);
+        g2.connect(g);
+        g.connect(this.analyser!);
+
+        osc.start(start);
+        overtone.start(start);
+        osc.stop(start + dur + 0.015);
+        overtone.stop(start + dur + 0.015);
+
+        stops.push(() => {
+          try {
+            g.gain.cancelScheduledValues(ctx.currentTime);
+            g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.004);
+            osc.stop(ctx.currentTime + 0.02);
+            overtone.stop(ctx.currentTime + 0.02);
+          } catch {
+            // Ignore already stopped
+          }
+        });
+      }
+
+      offset += dur + dot;
+    }
+
+    timers.push(
+      window.setTimeout(() => {
+        if (!cancelled) onDone?.();
+      }, Math.round((offset + 0.12) * 1000))
+    );
+
+    return () => {
+      if (cancelled) return;
+      cancelled = true;
+      timers.forEach((id) => window.clearTimeout(id));
+      stops.forEach((fn) => fn());
+    };
   }
 }
 

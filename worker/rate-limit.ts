@@ -57,6 +57,27 @@ export class RateLimiterDO extends DurableObject {
       return Response.json(result);
     }
 
+    if (url.pathname === '/consume' && request.method === 'POST') {
+      const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') ?? 20)));
+      if (attempts.length >= limit) {
+        const oldest = attempts[0] ?? now;
+        const retryAfterSec = Math.max(1, Math.ceil((oldest + WINDOW_MS - now) / 1000));
+        return Response.json({
+          blocked: true,
+          remaining: 0,
+          retryAfterSec,
+        } satisfies RateCheckResult);
+      }
+      const next = [...attempts, now];
+      await this.ctx.storage.put('attempts', next);
+      await this.ctx.storage.setAlarm(now + WINDOW_MS + 1000);
+      return Response.json({
+        blocked: false,
+        remaining: Math.max(0, limit - next.length),
+        retryAfterSec: 0,
+      } satisfies RateCheckResult);
+    }
+
     return new Response('Not found', { status: 404 });
   }
 

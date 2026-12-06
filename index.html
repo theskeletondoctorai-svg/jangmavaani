@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-  <meta name="theme-color" content="#090A0D" />
+  <meta name="theme-color" content="#06080B" />
   <meta name="description" content="Jangamavani — private 4-digit rooms for voice, video, chat, and chess. Up to six friends, zero accounts, and 15-minute auto-expiry." />
-  <title>Jangamavani · Private 4-Digit Voice, Video &amp; Chat Rooms</title>
+  <meta name="author" content="ASH" />
+  <title>Jangamavaani Signal Studio · Private 4-Digit Rooms</title>
   <link rel="canonical" href="https://jangamavaani.theskeletondoctorai.workers.dev/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://jangamavaani.theskeletondoctorai.workers.dev/" />
-  <meta property="og:title" content="Jangamavani · Private 4-Digit Voice, Video &amp; Chat Rooms" />
+  <meta property="og:title" content="Jangamavaani Signal Studio · Private 4-Digit Rooms" />
   <meta property="og:description" content="Open a collision-safe 4-digit room in seconds. Peer-to-peer audio, video, chat, polls, and chess for up to six people." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Jangamavani · Private 4-Digit Voice, Video &amp; Chat Rooms" />
+  <meta name="twitter:title" content="Jangamavaani Signal Studio · Private 4-Digit Rooms" />
   <meta name="twitter:description" content="Open a collision-safe 4-digit room in seconds for voice, video, chat, and chess." />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
@@ -29,6 +30,14 @@
         "operatingSystem": "Web, Android, iOS",
         "inLanguage": "en-IN",
         "description": "Private 4-digit room voice, video, chat, and chess app for small circles of up to six people with zero accounts and 15-minute idle expiry.",
+        "author": {
+          "@type": "Person",
+          "name": "ASH"
+        },
+        "creator": {
+          "@type": "Person",
+          "name": "ASH"
+        },
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -93,229 +102,100 @@
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="m16 3 5 5-4 2-3 6-3-3-5-5 6-3zM10 14l-7 7"/></symbol>
       <symbol id="i-film" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3V9z"/></symbol>
       <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+      <symbol id="i-speaker-off" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-    </defs>
+    <symbol id="i-signal" viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-9 2 2h4"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+<symbol id="i-radio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M7.5 7.5a6.5 6.5 0 0 0 0 9m9-9a6.5 6.5 0 0 1 0 9M4 4a11 11 0 0 0 0 16M20 4a11 11 0 0 1 0 16"/></symbol>
+<symbol id="i-loupe" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6m-3-3v6"/></symbol>
+<symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 8a9 9 0 1 1 0 8m0-12v5h5m3 3 4-4"/></symbol>
+<symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16c0-3 6-3 6 0m3-6h5m-5 4h4"/></symbol></defs>
   </svg>
 
-  <div id="loaderCurtain" class="loader-curtain" aria-hidden="true">
-    <div class="loader-ring"></div>
-    <span class="mono" style="font-size:12px;color:var(--ink-muted);">Preparing acoustic studio</span>
-  </div>
+  <!-- Subtle Procedural Film-Grain Overlay (2.5% tactile texture) -->
+  <svg class="film-grain-overlay" aria-hidden="true">
+    <filter id="jv-grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="saturate" values="0" />
+    </filter>
+    <rect width="100%" height="100%" filter="url(#jv-grain)" />
+  </svg>
 
-  <!-- Fixed Full-Screen Procedural 3D Canvas -->
-  <canvas id="bg-canvas" class="fixed inset-0 z-0 w-full h-full pointer-events-none"></canvas>
 
-  <!-- Two-Column Screen-Projected Exploded View Callouts -->
-  <div id="calloutLayer" class="callout-layer" aria-hidden="true">
-    <svg id="calloutSvg" class="callout-svg"></svg>
-  </div>
-
-  <!-- Main Content Shell: overflow-x: clip preserves position: sticky -->
-  <div class="page-shell relative z-10">
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="Jangamavani home">
-        <span class="brand-mark">j</span>
-        <span>
-          jangamavani
-          <small>Private 4-digit rooms</small>
-        </span>
-      </a>
-      <nav class="header-actions" aria-label="Primary controls">
-        <button id="installApp" class="btn-glass" hidden>Install</button>
-        <button id="paletteBtn" class="btn-glass" title="Choose colour palette">
-          <svg class="icon"><use href="#i-palette"/></svg>
-          <span class="btn-label">Palette</span>
-        </button>
-        <button id="blueprintToggle" class="btn-glass" aria-pressed="false" title="Toggle 3D Blueprint (B)">
-          <svg class="icon"><use href="#i-cube"/></svg>
-          <span class="btn-label">Blueprint</span>
-        </button>
-        <button id="lobbySettings" class="btn-glass" title="Devices and settings">
-          <svg class="icon"><use href="#i-sliders"/></svg>
-          <span class="btn-label">Devices</span>
-        </button>
-        <button id="helpBtn" class="btn-glass icon-btn" aria-label="How it works" title="How it works (?)">
-          <svg class="icon"><use href="#i-help"/></svg>
-        </button>
-      </nav>
-    </header>
-
-    <!-- LOBBY HERO -->
-    <main id="lobby" class="lobby-hero">
-      <div>
-        <h1 class="hero-title">Every voice.<br>One 4-digit room.</h1>
-        <p class="hero-sub">
-          Open a private space for up to six friends with a four-digit code, tactile audio, chat, and chess.
-        </p>
-
-        <div class="studio-surface studio-hud-card">
-          <form id="joinForm" style="display:flex;flex-direction:column;gap:16px;">
-            <div>
-              <label class="field-label" for="name"><span>Your name</span></label>
-              <input id="name" class="dark-input" maxlength="24" autocomplete="nickname" placeholder="Name shown in the room" required />
-            </div>
-
-            <div>
-              <div class="field-label">
-                <span>Room code</span>
-                <div style="display:flex;gap:8px;align-items:center;">
-                  <button id="pasteCodeBtn" type="button" class="text-button">Paste</button>
-                  <button id="createRoomBtn" type="button" class="text-button">Create 4-digit room</button>
-                </div>
-              </div>
-              <div id="otpGroup" class="otp-group" role="group" aria-label="4-digit room code">
-                <input class="otp-box" data-otp="0" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
-                <input class="otp-box" data-otp="1" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 2" />
-                <input class="otp-box" data-otp="2" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 3" />
-                <input class="otp-box" data-otp="3" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 4" />
-              </div>
-            </div>
-
-            <button id="join" type="submit" class="btn-accent" style="width:100%;" disabled>Join room</button>
-            <button id="cancelJoin" type="button" class="text-button hidden">Cancel connecting</button>
-          </form>
-
-          <!-- Single Thumb Verb: Hold to Connect -->
-          <button id="holdVerbBtn" type="button" class="hold-verb-btn">
-            <div class="hold-ring-wrap">
-              <svg class="hold-ring-svg" viewBox="0 0 52 52">
-                <circle class="hold-ring-bg" cx="26" cy="26" r="22"></circle>
-                <circle id="holdRingFg" class="hold-ring-fg" cx="26" cy="26" r="22"></circle>
-              </svg>
-              <span class="hold-ring-core"></span>
-            </div>
-            <div class="hold-verb-copy">
-              <strong id="holdVerbTitle">Hold to power up a new room</strong>
-              <small>Generates a 4-digit code and unlocks Web Audio</small>
-            </div>
-          </button>
-
-          <div id="lobbyStatus" class="notice-banner hidden" role="status"></div>
-
-          <div id="lobbyShareBar" class="lobby-share-bar hidden">
+  <canvas id="sonar" aria-hidden="true"></canvas>
+  <div class="page-shell">
+  <header class="instrument-header"><div class="header-inner">
+    <button type="button" id="wordmark" aria-label="Jangamavaani"><svg class="signal-mark" viewBox="0 0 42 36" aria-hidden="true"><path d="M2 15h5l5-9v24l7-28v32l7-27v21l5-13h9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg><strong>JANGAMAVAANI</strong></button>
+    <nav class="section-nav" aria-label="Workspace navigation"><a href="#lobby" class="current">Studio</a><button type="button" id="inspectNav">Hardware</button><a href="#guide">Field guide</a></nav>
+    <div class="edge-hud"><div class="spectrum" id="spectrum" aria-label="Audio spectrum"></div><div><span class="mini">EDGE TELEMETRY</span><b id="edgeStatus">Measuring…</b></div></div>
+    <button id="soundToggle" class="round-tool" aria-pressed="true" aria-label="Toggle interface sound" title="Interface sound (S)"><svg class="icon"><use id="soundIconUse" href="#i-speaker"/></svg></button>
+    <button id="lobbySettings" class="round-tool" aria-label="Studio settings" title="Studio settings"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+    <button id="installApp" class="btn-glass" hidden>Install</button>
+  </div></header>
+  <main id="lobby" class="workspace">
+    <div class="workspace-heading"><div><div class="overline"><i></i> COMMUNICATIONS WORKSPACE</div><h1>Signal Studio<span>.</span></h1><p>Private voice, video, and chat. One four-digit frequency.</p></div>
+    <div id="lobbyStatusPill" data-state="idle"><i></i><span id="lobbyStatusText">System ready</span></div></div>
+    <div class="console-grid">
+    <section class="module session-panel" aria-labelledby="session-title">
+      <div class="module-head"><div class="module-icon"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg></div><span class="mini">CONNECTION CONTROL</span><span class="module-id">MOD / 01</span></div>
+      <h2 id="session-title">Room console</h2>
+      <p class="module-intro">Tune in to a room or start your own.</p>
+      <form id="joinForm"><label class="console-label" for="name">DISPLAY NAME</label><div class="name-field"><svg class="icon" aria-hidden="true"><use href="#i-card"/></svg><input id="name" maxlength="24" autocomplete="nickname" placeholder="Your callsign" required/></div>
+      <div class="code-label"><label class="console-label" for="digitFirst">SYNC CODE</label><button type="button" id="pasteCodeBtn"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Paste</button></div>
+      <div id="otpGroup" role="group" aria-label="Four-digit sync code"><input class="otp-box" data-otp="0" id="digitFirst" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" placeholder="–"/><input class="otp-box" data-otp="1" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 2" placeholder="–"/><input class="otp-box" data-otp="2" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 3" placeholder="–"/><input class="otp-box" data-otp="3" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 4" placeholder="–"/></div>
+      <button id="join" class="connect-button" type="submit"><span><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><b id="joinLabel" style="font-weight:inherit;">Connect to room</b></span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button type="button" id="cancelJoin" class="text-button hidden">Cancel connecting</button></form>
+      <div class="divider-or"><i></i><span>OR</span><i></i></div>
+      <button type="button" id="createRoomBtn" class="generate-button" title="Click to generate a shareable code. Hold to create and enter a room."><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Generate new code</button>
+      <div id="lobbyStatus" role="status" class="notice-banner hidden"></div>
+      <div id="lobbyShareBar" class="lobby-share-bar hidden">
             <div class="lobby-share-top">
               <span class="mono" style="font-size:15px;font-weight:600;color:var(--accent);">
                 Code <span id="lobbyShareCode">----</span>
               </span>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button id="lobbyCopyCode" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">Copy</button>
-                <button id="lobbyCopyLink" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">Link</button>
-                <button id="lobbyShareBtn" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">Share</button>
-                <button id="lobbyToggleQr" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">QR</button>
+                <button id="lobbyCopyCode" type="button" class="btn-glass" style="min-height:48px;padding:0 12px;">Copy</button>
+                <button id="lobbyCopyLink" type="button" class="btn-glass" style="min-height:48px;padding:0 12px;">Link</button>
+                <button id="lobbyShareBtn" type="button" class="btn-glass" style="min-height:48px;padding:0 12px;">Share</button>
+                <button id="lobbyToggleQr" type="button" class="btn-glass" style="min-height:48px;padding:0 12px;">QR</button>
               </div>
             </div>
             <div id="lobbyQrWrap" class="hidden"></div>
-          </div>
-
-          <div id="recentRooms" class="recent-rooms hidden"></div>
-        </div>
-      </div>
-
-      <!-- Open 3D Stage + Pre-Call Check -->
-      <div class="hero-right-col">
-        <div class="studio-surface preview-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:12px;color:var(--ink-muted);">
-            <span>Your preview</span>
-            <span id="previewState">Camera off</span>
-          </div>
-          <div class="preview-stage">
-            <video id="preview" autoplay muted playsinline></video>
-            <div id="previewAvatar" class="preview-avatar">
-              <div class="avatar-orbit"><span id="myInitial">J</span></div>
-              <span id="previewName" style="font-size:13px;font-weight:500;">Studio ready</span>
-              <small style="font-size:12px;color:var(--ink-muted);">Mic and camera start off</small>
-            </div>
-          </div>
-          <div class="preview-controls">
-            <button id="previewMic" type="button" class="btn-glass" aria-pressed="false">
-              <svg class="icon"><use href="#i-mic"/></svg>
-              <span>Mic off</span>
-            </button>
-            <button id="previewCam" type="button" class="btn-glass" aria-pressed="false">
-              <svg class="icon"><use href="#i-cam"/></svg>
-              <span>Cam off</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </main>
-
-    <!-- 5-BEAT SCROLL SHOWCASE -->
-    <section id="showcaseTrack" class="showcase-track" aria-label="Transceiver hardware showcase">
-      <div class="sticky-hud-stage">
-        <div class="beat-progress-rail" role="navigation" aria-label="3D Showcase beats">
-          <button type="button" class="beat-dot is-active" data-beat-dot="hero">Overview</button>
-          <button type="button" class="beat-dot" data-beat-dot="closeup">Slow-mo</button>
-          <button type="button" class="beat-dot" data-beat-dot="apart">Exploded</button>
-          <button type="button" class="beat-dot" data-beat-dot="around">Orbit</button>
-          <button type="button" class="beat-dot" data-beat-dot="rebuild">Rebuilt</button>
-        </div>
-
-        <div class="beat-caption-box">
-          <article class="studio-surface beat-panel is-active" data-reveal data-reveal-start="0" data-reveal-end="0.18">
-            <small>Beat 1 · Precision chassis</small>
-            <h2>Machined in real millimetres.</h2>
-            <p>Signed-distance geometry traced via marching squares and extruded with 0.05 mm polished bevels.</p>
-          </article>
-          <article class="studio-surface beat-panel" data-reveal data-reveal-start="0.18" data-reveal-end="0.40">
-            <small>Beat 2 · 1/12× slow motion</small>
-            <h2>Brushed optical finishes.</h2>
-            <p>The single simulation clock slows to 1/12 speed across the 28-tooth dial and copper core.</p>
-          </article>
-          <article class="studio-surface beat-panel" data-reveal data-reveal-start="0.40" data-reveal-end="0.68">
-            <small>Beat 3 · Staggered assembly</small>
-            <h2>Five layered components.</h2>
-            <p>The outer optical lens separates first and returns last, exposing the iridescent acoustic resonator.</p>
-          </article>
-          <article class="studio-surface beat-panel" data-reveal data-reveal-start="0.68" data-reveal-end="0.88">
-            <small>Beat 4 · Photo studio lighting</small>
-            <h2>Environment-only glass.</h2>
-            <p>Direct lights are stripped so the dome reflects only the offscreen softbox and edge strips.</p>
-          </article>
-          <article class="studio-surface beat-panel" data-reveal data-reveal-start="0.88" data-reveal-end="1.0">
-            <small>Beat 5 · Ready to connect</small>
-            <h2>Built for a small circle.</h2>
-            <p>Scroll back up or hold the power ring to open a fresh 4-digit room.</p>
-          </article>
-        </div>
-      </div>
+          </div><div id="recentRooms" class="recent-rooms hidden"></div>
     </section>
-
-    <!-- CRAWLABLE HOW IT WORKS & FAQ (SEO / GEO) -->
-    <section id="guide" class="geo-guide-section" aria-label="How Jangamavani works and FAQ">
-      <article class="studio-surface geo-card">
-        <h2>How Jangamavani works</h2>
-        <ol>
-          <li><strong>Pick your name &amp; create a 4-digit room:</strong> Our Cloudflare Worker allocates a collision-safe code between 1000 and 9999 with automatic 15-minute idle expiry.</li>
-          <li><strong>Share one link or QR code:</strong> Friends tap your <code>?code=XXXX</code> link, scan the SVG QR, or type the 4 digits into the auto-advancing keypad.</li>
-          <li><strong>Talk, share &amp; play:</strong> Up to six people join peer-to-peer WebRTC voice and video with adaptive mobile quality, chat, voice notes, polls, and chess.</li>
-        </ol>
-      </article>
-
-      <article class="studio-surface geo-card">
-        <h2>Frequently asked questions</h2>
-        <div class="faq-list">
-          <details open>
-            <summary>How long does a 4-digit room stay active?</summary>
-            <p>Rooms remain active while friends are connected and expire automatically after 15 minutes of inactivity so codes stay fresh.</p>
-          </details>
-          <details>
-            <summary>Are rooms protected from guessing?</summary>
-            <p>Yes. Trivial patterns like 0000, 1111, or 1234 are excluded, and invalid join attempts are rate-limited to 5 tries per minute per IP.</p>
-          </details>
-          <details>
-            <summary>Does it work on mobile 4G/5G connections?</summary>
-            <p>Yes. Jangamavani includes automatic exponential-backoff reconnect, adaptive video quality downscaling, an audio-only switch, and PWA home-screen support.</p>
-          </details>
-        </div>
-      </article>
-    </section>
-
-    <footer id="siteFooter" class="site-footer">
-      <span>Jangamavani · Private 4-digit voice, video &amp; chess rooms</span>
-      <a href="/llms.txt" style="color:var(--ink-muted);text-decoration:none;">llms.txt</a>
-    </footer>
-
+    <div id="hardwareHome"><section id="hardware" class="module hardware-panel" aria-label="Interactive acoustic transceiver">
+    <div class="hardware-head"><div><div class="overline"><i></i> HARDWARE VIEWPORT</div><h2>Acoustic transceiver</h2></div><button type="button" id="txBadge" class="model-id" title="TX–04">TX–04</button></div>
+    <div id="viewport"><div class="registration reg-tl">+</div><div class="registration reg-tr">+</div><div class="registration reg-bl">+</div><div class="registration reg-br">+</div>
+    <div class="drawing-axis axis-x"></div><div class="drawing-axis axis-y"></div><div class="technical-orbit"></div><div class="device-shadow"></div>
+    <div id="hardwareArt"><canvas id="bg-canvas" aria-hidden="true"></canvas><div id="posterWire"></div></div>
+    <button id="dialHit" role="slider" aria-label="Tune selected code digit" aria-valuemin="0" aria-valuemax="9" aria-valuenow="0"></button>
+    <div id="lens" hidden><span id="lensData"></span></div>
+    <div class="callout c-bezel"><span>01 / BEZEL</span><i></i></div><div class="callout c-core"><i></i><span>02 / CORE</span></div>
+    <div class="viewport-scale"><span>0</span><i></i><span>40 MM</span></div>
+    </div>
+    <div class="instrument-tools"><div class="finish-group" role="group" aria-label="Chassis finish"><span class="mini">FINISH</span>
+    <button data-finish="titanium" aria-pressed="true" aria-label="Titanium finish" title="Titanium"></button><button data-finish="carbon" aria-pressed="false" aria-label="Carbon finish" title="Carbon"></button><button data-finish="gold" aria-pressed="false" aria-label="Gold finish" title="Gold"></button><span id="finishName">Titanium</span></div>
+    <div class="view-tools"><button id="loupeToggle" title="X-ray loupe (hold Shift)" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-loupe"/></svg><span>Loupe</span></button><button id="blueprintToggle" title="Blueprint (B)" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Blueprint</span></button></div></div>
+    <div class="hardware-foot"><span><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> Drag to tune <b>·</b> Flick to generate</span><span class="position-readout">DETENT <b id="detent">00</b> / 09</span></div>
+    </section></div></div>
+    <div class="lab-dock-grid"><section class="device-strip"><div class="device-label"><span class="module-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span><div><h2>Device check</h2><p>Set up before you connect.</p></div></div>
+    <div class="device-tools"><button id="previewMic" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg><span>Mic off</span><i></i></button><button id="previewCam" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cam"/></svg><span>Camera off</span><i></i></button><button id="micTestQuick" type="button"><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg><span>Test mic</span></button></div></section>
+    <button class="lab-launch" type="button" data-open-lab>
+      <span class="lab-dock-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="lab-launch-copy"><strong>Signal Lab</strong><small>Rhythm relay &amp; echo scope</small></span>
+      <span class="lab-launch-arrow" aria-hidden="true">↗</span>
+    </button></div>
+    <div class="preview-float" hidden><video id="preview" autoplay muted playsinline></video><span id="previewState"></span><span id="previewAvatar" hidden><span id="myInitial"></span><span id="previewName"></span></span></div>
+    <div class="studio-baseline"><span><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Peer-to-peer encryption</span><a href="#guide">Open field guide <b>↘</b></a></div>
+  </main>
+  <section id="guide" class="field-guide"><div class="guide-title"><div class="overline"><i></i> FIELD GUIDE</div><h2>Operator notes</h2></div>
+    <div class="guide-rows"><details open><summary>How do I connect?<b>+</b></summary><p>Enter a callsign and the four digits from your host. To host, generate a code, connect, and share the link or Sync Pass. Each room supports up to six people.</p></details>
+    <details><summary>How does the transceiver work?<b>+</b></summary><p>Select a digit, then turn the knurled bezel. Each click advances one digit. Flick the bezel to generate a room code, or use the arrow keys on the dial. Hold Shift over the instrument to inspect the internal geometry.</p><button type="button" id="inspectButton" class="guide-button">Inspect assembly ↗</button></details>
+    <details><summary>What happens to my room?<b>+</b></summary><p>Voice, video, and chat travel between peers using WebRTC. Rooms expire after 15 minutes of inactivity. Microphone and camera controls start off.</p></details>
+    <details><summary>How do I send a ping?<b>+</b></summary><p>With a peer connected, tap an empty part of the call stage or choose Tap to ping. A cyan ripple appears on the other device.</p></details>
+    <details><summary>Who built Signal Studio?<b>+</b></summary><p>Designed and engineered by <strong>ASH</strong> using Vite, TypeScript, WebGL2, Web Audio, WebRTC, and Cloudflare Durable Objects.</p></details></div>
+    </section><footer id="siteFooter" class="studio-footer"><span>CREATED BY ASH // JANGAMAVAANI</span><span>TX–04 / SIGNAL STUDIO</span></footer>
     <!-- ACTIVE ROOM HUD -->
     <section id="room" class="room-shell hidden" aria-label="Active call room">
       <div class="room-head">
@@ -339,9 +219,10 @@
 
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span id="duration" class="mono" style="font-size:13px;color:var(--ink-muted);">00:00</span>
-          <button id="roomPaletteBtn" type="button" class="btn-glass" title="Palette">
+          <button id="roomLab" data-open-lab type="button" class="btn-glass"><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg> Signal Lab</button>
+          <button id="roomPaletteBtn" type="button" class="btn-glass" title="Hardware finish">
             <svg class="icon"><use href="#i-palette"/></svg>
-            <span class="btn-label">Palette</span>
+            <span class="btn-label">Finish</span>
           </button>
           <button id="invite" type="button" class="btn-accent">
             <svg class="icon"><use href="#i-plus"/></svg>
@@ -350,7 +231,7 @@
         </div>
       </div>
 
-      <div id="callNotice" class="notice-banner hidden" role="status" style="margin-bottom:12px;"></div>
+      <details id="liveMonitor"><summary>Transceiver monitor</summary><div id="liveHardware"></div></details><div id="callNotice" class="notice-banner hidden" role="status" style="margin-bottom:12px;"></div>
 
       <div class="room-layout">
         <div class="call-main">
@@ -379,11 +260,11 @@
               </div>
             </div>
 
-            <div id="grid" class="video-grid"></div>
+            <button type="button" id="pingButton" class="ping-button" title="Send a peer-to-peer ping"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg> Tap to ping</button><div id="grid" class="video-grid"></div>
             <div id="roomEmpty" class="empty-room">
-              <h2 style="margin:0 0 8px;font-size:18px;font-family:Georgia,serif;font-weight:500;">Good company is one invite away</h2>
+              <h2 style="margin:0 0 8px;font-size:20px;font-weight:700;letter-spacing:-0.03em;">Good company is one invite away</h2>
               <p style="margin:0 0 16px;font-size:13px;color:var(--ink-2);">Share the 4-digit code or direct link to invite up to five friends.</p>
-              <button id="emptyInvite" type="button" class="btn-accent">Share invite</button>
+              <button id="emptyInvite" type="button" class="btn-accent btn-magnetic">Share invite</button>
             </div>
             <div id="reactionFloat" aria-hidden="true"></div>
           </div>
@@ -527,47 +408,32 @@
     </section>
   </div>
 
-  <div id="toast" class="toast hidden" role="status"></div>
+  <button id="overclockBadge" hidden type="button" aria-label="Close overclock diagnostics"><strong>OVERCLOCK</strong><span id="diagnostics"></span><span>×</span></button><div id="toast" class="toast hidden" role="status"></div>
 
   <!-- COLOR PALETTES DIALOG -->
-  <dialog id="paletteDialog">
-    <div class="dialog-head">
-      <div>
-        <small style="color:var(--accent);font-size:12px;">Appearance</small>
-        <h2>Colour palettes</h2>
-      </div>
-      <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="theme-grid">
-      <button type="button" class="theme-card" data-palette="obsidian" aria-pressed="true">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#090A0D 62%,#D4A359 62%);"></span>
-        <strong>Obsidian Gold</strong>
-        <small>Studio obsidian &amp; brushed gold</small>
-      </button>
-      <button type="button" class="theme-card" data-palette="noir" aria-pressed="false">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#0C1212 62%,#D4A359 62%);"></span>
-        <strong>Noir Brass</strong>
-        <small>Charcoal teal &amp; warm brass</small>
-      </button>
-      <button type="button" class="theme-card" data-palette="ocean" aria-pressed="false">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#0A1424 62%,#38BDF8 62%);"></span>
-        <strong>Deep Ocean</strong>
-        <small>Midnight cobalt &amp; cyan</small>
-      </button>
-      <button type="button" class="theme-card" data-palette="forest" aria-pressed="false">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#0C1811 62%,#10B981 62%);"></span>
-        <strong>Hideaway</strong>
-        <small>Pine slate &amp; emerald</small>
-      </button>
-      <button type="button" class="theme-card" data-palette="paper" aria-pressed="false">
-        <span class="theme-swatch" style="background:linear-gradient(115deg,#F2ECDF 62%,#8B571A 62%);"></span>
-        <strong>Case File</strong>
-        <small>Warm parchment &amp; bronze</small>
-      </button>
-    </div>
-    <p style="font-size:12px;color:var(--ink-muted);margin:12px 0 0;">Saved on this device and synced with the 3D dial optics.</p>
+  <dialog id="signalLab" aria-labelledby="labTitle">
+    <header class="lab-heading"><div><h2 id="labTitle">Signal Lab</h2><span id="labPeers"></span></div><button class="btn-glass icon-btn close-dialog" type="button" aria-label="Close Signal Lab"><svg class="icon"><use href="#i-x"/></svg></button></header>
+    <div class="lab-mode" role="group" aria-label="Instrument"><button id="rhythmMode" aria-pressed="true" aria-controls="rhythmPanel">Rhythm relay</button><button id="echoMode" aria-pressed="false" aria-controls="echoPanel">Echo scope</button></div>
+    <section id="rhythmPanel" aria-label="Rhythm sequencer">
+      <div class="lab-display"><div class="lab-screen-head"><span>STEREO SCORE</span><output id="labTransport">READY</output></div><canvas id="rhythmTrace" aria-label="Left and right channel score preview"></canvas></div>
+      <div class="lab-row-head"><p>Tap a pad to cycle its note or rest.</p><label><span class="sr-only">Rhythm preset</span><select id="labPreset"><option value="beacon">Beacon</option><option value="orbit">Orbit</option><option value="drift">Drift</option><option value="custom" disabled>Custom</option></select></label></div>
+      <div id="labPads" class="lab-pads" role="group" aria-label="Eight rhythm steps"></div>
+      <div class="lab-sliders"><label>Tempo <output id="bpmValue" for="labBpm"></output><input id="labBpm" type="range" min="72" max="160" step="1"></label>
+      <label>Stereo width <output id="widthValue" for="labWidth"></output><input id="labWidth" type="range" min="0" max="100" step="1"></label></div>
+      <div id="labInbox" class="lab-inbox" hidden><span id="labSender"></span><button id="labLoad" type="button">Load &amp; play</button></div>
+      <div class="lab-actions"><button id="labPlay" type="button" class="btn-accent">Play rhythm</button><button id="labSend" type="button" class="btn-glass">Send to room</button></div>
+      <p id="labMessage" class="lab-help" role="status"></p>
+    </section>
+    <section id="echoPanel" aria-label="Peer echo scope" hidden>
+      <div class="echo-layout"><div class="lab-display echo-display"><div class="lab-screen-head"><span>ROUND TRIP</span><span>ms</span></div><canvas id="echoTrace" aria-label="Peer returns plotted by round-trip time"></canvas></div>
+      <div class="echo-readings"><h3>Peer returns</h3><p id="echoHint"></p><ul id="echoList" aria-label="Measured round-trip times"></ul></div></div>
+      <div class="lab-actions"><button id="labSweep" type="button" class="btn-accent">Preview pulse</button></div>
+      <p class="lab-help" id="echoStatus" role="status"></p>
+    </section>
   </dialog>
-
+  <dialog id="engineering"><div class="dialog-head"><h2>Assembly inspector</h2><button class="btn-glass close-dialog" aria-label="Close inspector">×</button></div><div class="assembly-scroll"><div class="assembly-track"><div class="assembly-sticky"><div id="engineeringDock"></div><label class="cue-control"><span id="cueLabel">Overview</span><input id="cueRange" type="range" min="0" max="100" value="0" aria-label="Assembly inspection cue"/></label><p class="inspect-note">Scroll to inspect the five assembly positions.</p></div></div></div></dialog>
+  <dialog id="paletteDialog"><div class="dialog-head"><h2>Hardware finish</h2><button class="btn-glass close-dialog" aria-label="Close">×</button></div>
+  <div class="finish-options"><button data-choice="titanium">Titanium</button><button data-choice="carbon">Carbon</button><button data-choice="gold">Gold</button></div></dialog>
   <!-- INVITE & SVG QR DIALOG -->
   <dialog id="inviteDialog">
     <div class="dialog-head">
@@ -586,7 +452,7 @@
     </div>
     <div id="qrWrap" style="display:flex;justify-content:center;margin-bottom:12px;"></div>
     <div style="display:grid;gap:8px;">
-      <button id="copyCodeInvite" type="button" class="btn-glass">Copy 4-digit code</button>
+      <button type="button" class="btn-accent" id="exportPass">Download / Share Pass</button><button id="copyCodeInvite" type="button" class="btn-glass">Copy 4-digit code</button>
       <button id="copyInvite" type="button" class="btn-accent">Copy direct link</button>
       <button id="shareInvite" type="button" class="btn-glass">Share via apps</button>
     </div>
@@ -640,6 +506,7 @@
         <input id="mirror" type="checkbox" checked /> Mirror self camera preview
       </label>
       <button id="retry" type="button" class="btn-glass">Reconnect peers</button>
+      <button id="settingsPaletteBtn" type="button" class="btn-glass">Hardware finish</button>
     </div>
   </dialog>
 
@@ -752,11 +619,12 @@
       <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <ol style="padding-left:20px;line-height:1.8;font-size:14px;">
-      <li>Create a collision-safe 4-digit room or hold the power ring.</li>
+      <li>Generate a four-digit code, or hold Generate new code to create and enter a room.</li>
       <li>Share the 4-digit code, direct link, or QR code with up to five friends.</li>
       <li>Talk, share photos or voice notes, run polls, or play chess peer-to-peer.</li>
     </ol>
-    <p style="font-size:12px;color:var(--ink-muted);">Shortcuts: <code>M</code> mute, <code>V</code> camera, <code>B</code> blueprint, <code>?</code> guide.</p>
+    <p style="font-size:12px;color:var(--ink-muted);">Shortcuts: <code>M</code> mute, <code>V</code> camera, <code>B</code> blueprint, <code>S</code> sound, <code>?</code> guide.</p>
+    <p class="mono" style="font-size:11px;color:var(--ink-muted);margin-top:8px;">CREATED BY ASH // SIGNAL STUDIO</p>
   </dialog>
 
   <dialog id="screenHelp">

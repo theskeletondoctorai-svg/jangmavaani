@@ -1,8 +1,10 @@
 import { synth } from '../audio/synth';
+import { springOtpBox } from './motion';
 
 export interface OtpController {
   getCode(): string;
   setCode(code: string, triggerComplete?: boolean): void;
+  tune(slot: number, digit: number): void;
   clear(): void;
   focus(): void;
   setError(isError: boolean): void;
@@ -47,6 +49,7 @@ export function createOtpInput(
     if (digits.length >= 4) {
       for (let i = 0; i < 4; i++) {
         inputs[i].value = digits[i] ?? '';
+        if (inputs[i].value) springOtpBox(inputs[i]);
       }
       inputs[3].focus();
       inputs[3].select();
@@ -59,6 +62,7 @@ export function createOtpInput(
     for (const ch of digits) {
       if (cursor >= inputs.length) break;
       inputs[cursor].value = ch;
+      springOtpBox(inputs[cursor]);
       cursor++;
     }
     const nextIdx = Math.min(cursor, inputs.length - 1);
@@ -81,6 +85,7 @@ export function createOtpInput(
       }
       inp.value = cleaned;
       if (cleaned.length === 1) {
+        springOtpBox(inp);
         synth.tap(8);
         if (idx < inputs.length - 1) {
           inputs[idx + 1].focus();
@@ -128,9 +133,15 @@ export function createOtpInput(
       const digits = code.replace(/\D/g, '').slice(0, 4);
       inputs.forEach((inp, i) => {
         inp.value = digits[i] ?? '';
+        if (inp.value) springOtpBox(inp);
       });
       container.classList.remove('has-error');
       emit(triggerComplete);
+      container.dispatchEvent(new Event("studio:digits"));
+    },
+    tune(slot, digit) {
+      inputs[slot].value = String(digit);
+      emit(false);
     },
     clear() {
       inputs.forEach((inp) => {

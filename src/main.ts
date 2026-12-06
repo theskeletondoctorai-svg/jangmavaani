@@ -1,194 +1,165 @@
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/jetbrains-mono';
 import './styles/main.css';
+import './styles/studio.css';
 import { synth } from './audio/synth';
+import { LabLink } from './net/lab';
 import { RoomRtcEngine } from './net/rtc';
-import { JangamavaniThreeEngine } from './three/engine';
-import { wireHoldVerb } from './three/hold-verb';
 import { LobbyUI } from './ui/lobby';
 import { RoomUI } from './ui/room';
+import { sonar } from './ui/sonar';
+import { setupStudio } from './ui/studio';
+import { initWeightedScroll } from './ui/motion';
 
-function showToast(message: string): void {
+function toast(message: string) {
   const el = document.getElementById('toast')!;
   el.textContent = message;
   el.classList.remove('hidden');
-  window.setTimeout(() => {
+  setTimeout(() => {
     if (el.textContent === message) el.classList.add('hidden');
-  }, 3500);
+  }, 2800);
 }
-
-async function bootstrap(): Promise<void> {
-  const canvas = document.getElementById('bg-canvas') as HTMLCanvasElement;
-  const loaderCurtain = document.getElementById('loaderCurtain')!;
-  const calloutLayer = document.getElementById('calloutLayer')!;
-  const calloutSvg = document.getElementById('calloutSvg') as unknown as SVGSVGElement;
-
-  const three = new JangamavaniThreeEngine(canvas);
-
-  let lobbyUi!: LobbyUI;
-  let roomUi!: RoomUI;
-
-  const rtc = new RoomRtcEngine({
-    onStatusChange: (status, label) => roomUi.setStatus(status, label),
-    onMembersChange: () => roomUi.renderPeople(),
-    onRemoteStream: (member, stream) => roomUi.attachRemoteStream(member, stream),
-    onSpeakingChange: (id, speaking) => roomUi.setSpeaking(id, speaking),
-    onDataPacket: (member, pkt) => roomUi.handleDataPacket(member, pkt),
-    onSystemMessage: (txt) => roomUi.addSystemMessage(txt),
-    onNotice: (txt) => roomUi.setNotice(txt),
-    onPreviewUpdate: () => lobbyUi.syncPreview(),
-    onControlsSync: () => {
-      lobbyUi.syncPreview();
-      roomUi.syncControls();
-    },
-  });
-
-  roomUi = new RoomUI(rtc, showToast, () => {
-    three.setActiveCall(false);
-    three.setPaused(false);
-    lobbyUi.renderRecentRooms();
-  });
-
-  lobbyUi = new LobbyUI(rtc, roomUi, showToast, () => {
-    three.setActiveCall(true);
-    three.setPaused(true);
-  });
-
-  // Wire Hold-to-Connect one-thumb verb
-  const holdBtn = document.getElementById('holdVerbBtn');
-  if (holdBtn) {
-    wireHoldVerb(
-      holdBtn,
-      document.getElementById('holdRingFg') as unknown as SVGCircleElement | null,
-      document.getElementById('holdVerbTitle'),
-      {
-        onProgress: (p) => three.setHoldPower(p),
-        onTiltData: (nx, ny) => three.setTilt(nx, ny),
-        onComplete: () => {
-          void lobbyUi.createAndEnterRoom();
-        },
-      }
-    );
-  }
-
-  // Palette switcher (Obsidian Gold default)
-  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  const themeColors: Record<string, string> = {
-    obsidian: '#090A0D',
-    noir: '#0C1212',
-    ocean: '#0A1424',
-    forest: '#0C1811',
-    paper: '#F2ECDF',
-    blueprint: '#07111D',
-  };
-  let activePalette = 'obsidian';
-  try {
-    const saved = localStorage.getItem('jv.theme');
-    if (saved && saved in themeColors && saved !== 'blueprint') {
-      activePalette = saved;
-    }
-  } catch {}
-
-  const applyTheme = (themeId: string, persist = true) => {
-    document.documentElement.dataset.theme = themeId;
-    if (themeMeta) themeMeta.content = themeColors[themeId] ?? '#090A0D';
-    three.setPalette(themeId);
-    document.querySelectorAll<HTMLElement>('[data-palette]').forEach((b) => {
-      b.setAttribute('aria-pressed', String(b.dataset.palette === themeId));
-    });
-    if (persist && themeId !== 'blueprint') {
-      activePalette = themeId;
-      try {
-        localStorage.setItem('jv.theme', themeId);
-      } catch {}
-    }
-  };
-
-  ['paletteBtn', 'roomPaletteBtn'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('click', () => {
-      synth.tap();
-      (document.getElementById('paletteDialog') as HTMLDialogElement).showModal();
-    });
-  });
-
-  document.querySelectorAll<HTMLElement>('[data-palette]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      synth.tap();
-      const id = btn.dataset.palette ?? 'obsidian';
-      if (three.isBlueprint()) {
-        three.setBlueprint(false);
-        document.getElementById('blueprintToggle')?.setAttribute('aria-pressed', 'false');
-      }
-      applyTheme(id, true);
-    });
-  });
-
-  const toggleBlueprint = () => {
-    synth.tap();
-    const next = !three.isBlueprint();
-    three.setBlueprint(next);
-    document.getElementById('blueprintToggle')?.setAttribute('aria-pressed', String(next));
-    applyTheme(next ? 'blueprint' : activePalette, false);
-  };
-  document.getElementById('blueprintToggle')?.addEventListener('click', toggleBlueprint);
-
-  // Keyboard shortcuts (when not typing in inputs/modals)
-  document.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '')) return;
-    if (e.key === 'Escape') {
-      document.getElementById('reactionPicker')?.classList.add('hidden');
+let studio: ReturnType<typeof setupStudio>;
+let lobby: LobbyUI;
+const pings = new Map<string, number>();
+const rtc: RoomRtcEngine = new RoomRtcEngine({
+  onStatusChange: (s, l) => room.setStatus(s, l),
+  onMembersChange: () => {
+    room.renderPeople();
+    labLink.changed();
+  },
+  onRemoteStream: (m, s) => room.attachRemoteStream(m, s),
+  onSpeakingChange: (i, s) => room.setSpeaking(i, s),
+  onDataPacket: (m, p) => {
+    if (labLink.handle(m, p)) return;
+    if (p.t !== 'tap-ping') {
+      room.handleDataPacket(m, p);
       return;
     }
-    if (document.querySelector('dialog[open]')) return;
-    const key = e.key.toLowerCase();
-    if (key === 'b' && !rtc.joined) {
-      toggleBlueprint();
-    } else if (key === '?' || (key === '/' && e.shiftKey)) {
-      (document.getElementById('helpDialog') as HTMLDialogElement).showModal();
-    } else if (rtc.joined) {
-      if (key === 'm') void rtc.setMicrophone(!rtc.micOn);
-      else if (key === 'v') void rtc.setCamera(!rtc.camOn);
-    }
+    const now = performance.now();
+    if (
+      !rtc.joined ||
+      typeof p.x !== 'number' ||
+      typeof p.y !== 'number' ||
+      !Number.isFinite(p.x) ||
+      !Number.isFinite(p.y) ||
+      p.x < 0 ||
+      p.x > 1 ||
+      p.y < 0 ||
+      p.y > 1 ||
+      now - (pings.get(m.peerId) ?? -Infinity) < 350
+    )
+      return;
+    pings.set(m.peerId, now);
+    studio.ping(m.name, p.x, p.y);
+  },
+  onSystemMessage: (t) => room.addSystemMessage(t),
+  onNotice: (t) => (rtc.joined ? room.setNotice(t) : toast(t)),
+  onPreviewUpdate: () => lobby.syncPreview(),
+  onControlsSync: () => {
+    lobby.syncPreview();
+    room.syncControls();
+  },
+});
+const labLink = new LabLink(rtc, toast);
+let lab:
+  | Promise<ReturnType<typeof import('./ui/signal-lab').setupSignalLab>>
+  | undefined;
+document
+  .querySelectorAll<HTMLButtonElement>('[data-open-lab]')
+  .forEach((button) => {
+    button.onclick = async () => {
+      try {
+        lab ??= import('./ui/signal-lab').then(({ setupSignalLab }) =>
+          setupSignalLab(labLink)
+        );
+        (await lab).open();
+      } catch {
+        lab = undefined;
+        toast('Could not open Signal Lab. Please try again.');
+      }
+    };
   });
-
-  // Unlock Web Audio on first tap
-  document.addEventListener(
-    'pointerdown',
-    () => {
-      void synth.unlock();
-    },
-    { once: true, passive: true }
-  );
-
-  window.addEventListener('online', () => rtc.onOnline());
-  window.addEventListener('offline', () => rtc.onOffline());
-  window.addEventListener('pagehide', () => rtc.leave());
-
-  const installBtn = document.getElementById('installApp') as HTMLButtonElement | null;
-  let deferredInstall: BeforeInstallPromptEvent | null = null;
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredInstall = e as BeforeInstallPromptEvent;
-    if (installBtn) installBtn.hidden = false;
-  });
-  installBtn?.addEventListener('click', async () => {
-    if (!deferredInstall) return;
-    await deferredInstall.prompt();
-    installBtn.hidden = true;
-    deferredInstall = null;
-  });
-
-  if ('serviceWorker' in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+const room = new RoomUI(rtc, toast, () => {
+  labLink.reset();
+  studio.setLive(false);
+  pings.clear();
+  lobby.renderRecentRooms();
+});
+lobby = new LobbyUI(rtc, room, toast, () => studio.setLive(true));
+studio = setupStudio(lobby, rtc, toast);
+let lastPing = -Infinity;
+const ping = (e: MouseEvent) => {
+  if (!rtc.joined || performance.now() - lastPing < 400) return;
+  const x = e.detail ? e.clientX / innerWidth : 0.5,
+    y = e.detail ? e.clientY / innerHeight : 0.5;
+  const delivered = rtc.broadcast({ t: 'tap-ping', x, y });
+  if (!delivered) {
+    toast('A peer needs to connect before you can ping.');
+    return;
   }
-
-  await three.init({ layer: calloutLayer, svg: calloutSvg });
-  applyTheme(activePalette, false);
-  loaderCurtain.classList.add('is-done');
-  document.body.classList.add('is-ready');
-}
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt(): Promise<void>;
-}
-
-void bootstrap();
+  lastPing = performance.now();
+  sonar(x * innerWidth, y * innerHeight);
+  toast('Ping sent');
+};
+document.getElementById('pingButton')!.addEventListener('click', ping);
+document.getElementById('stage')!.addEventListener('click', (e) => {
+  if (
+    !(e.target as HTMLElement).closest(
+      'button,input,a,video[controls],audio[controls],#watchTheater,[role="button"]'
+    )
+  )
+    ping(e);
+});
+const sound = document.getElementById('soundToggle')!;
+const soundUI = () => {
+  sound.setAttribute('aria-pressed', String(synth.isEnabled()));
+  document
+    .getElementById('soundIconUse')!
+    .setAttribute('href', synth.isEnabled() ? '#i-speaker' : '#i-speaker-off');
+};
+soundUI();
+sound.onclick = () => {
+  const box = document.querySelector<HTMLInputElement>('#sounds')!;
+  box.checked = !synth.isEnabled();
+  box.dispatchEvent(new Event('change'));
+  soundUI();
+};
+document.addEventListener('pointerdown', () => void synth.unlock(), {
+  once: true,
+  passive: true,
+});
+document.addEventListener('keydown', (e) => {
+  if (
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    /INPUT|TEXTAREA|SELECT/.test((e.target as Element).tagName) ||
+    document.querySelector('dialog[open]')
+  )
+    return;
+  if (e.key.toLowerCase() === 'b' && !rtc.joined) studio.toggleBlueprint();
+  if (e.key.toLowerCase() === 's' && !rtc.joined) sound.click();
+  if (e.key === '?')
+    document.querySelector<HTMLDialogElement>('#helpDialog')!.showModal();
+  if (rtc.joined && e.key === 'm') void rtc.setMicrophone(!rtc.micOn);
+  if (rtc.joined && e.key === 'v') void rtc.setCamera(!rtc.camOn);
+});
+window.addEventListener('online', () => rtc.onOnline());
+window.addEventListener('offline', () => rtc.onOffline());
+window.addEventListener('pagehide', () => rtc.leave());
+let install: (Event & { prompt(): Promise<void> }) | null = null;
+const installBtn = document.querySelector<HTMLButtonElement>('#installApp')!;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  install = e as typeof install & Event & { prompt(): Promise<void> };
+  installBtn.hidden = false;
+});
+installBtn.onclick = async () => {
+  await install?.prompt();
+  install = null;
+  installBtn.hidden = true;
+};
+if ('serviceWorker' in navigator && window.isSecureContext)
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+void initWeightedScroll();

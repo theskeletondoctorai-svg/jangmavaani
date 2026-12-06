@@ -282,13 +282,15 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (typeof message !== 'string') return;
+    if (typeof message !== 'string' || message.length > 32_768) return;
     const sender = ws.deserializeAttachment() as PeerAttachment | null;
     if (!sender) return;
 
     let data: Record<string, unknown>;
     try {
-      data = JSON.parse(message) as Record<string, unknown>;
+      const parsed = JSON.parse(message) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+      data = parsed as Record<string, unknown>;
     } catch {
       return;
     }

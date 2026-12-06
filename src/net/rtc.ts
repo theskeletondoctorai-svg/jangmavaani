@@ -57,7 +57,7 @@ export class RoomRtcEngine {
 
   private audioCtx: AudioContext | null = null;
   private osc: OscillatorNode | null = null;
-  private localAnalyser: AnalyserNode | null = null;
+  localAnalyser: AnalyserNode | null = null;
   private localSource: MediaStreamAudioSourceNode | null = null;
   private micSeq = 0;
   private camSeq = 0;
@@ -790,10 +790,18 @@ export class RoomRtcEngine {
       this.cb.onMembersChange();
     };
     dc.onmessage = (ev) => {
-      if (gen !== this.generation || m.dc !== dc || typeof ev.data !== 'string') return;
+      if (
+        gen !== this.generation ||
+        m.dc !== dc ||
+        typeof ev.data !== 'string' ||
+        ev.data.length > 750_000
+      )
+        return;
       let d: Record<string, unknown>;
       try {
-        d = JSON.parse(ev.data) as Record<string, unknown>;
+        const parsed = JSON.parse(ev.data) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+        d = parsed as Record<string, unknown>;
       } catch {
         return;
       }

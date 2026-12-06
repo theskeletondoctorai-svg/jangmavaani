@@ -79,11 +79,15 @@ export class JangamavaniThreeEngine {
     this.scene.add(this.root);
   }
 
-  async init(calloutRefs?: CalloutDomRefs): Promise<boolean> {
+  async init(
+    calloutRefs?: CalloutDomRefs,
+    onProgress?: (pct: number, stage: string) => void
+  ): Promise<boolean> {
     this.calloutRefs = calloutRefs ?? null;
     this.revealEls = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
 
     try {
+      onProgress?.(15, 'Initializing WebGL studio');
       const renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
         antialias: true,
@@ -103,21 +107,25 @@ export class JangamavaniThreeEngine {
       renderer.setSize(window.innerWidth, window.innerHeight, false);
 
       // PMREM Photo Studio (no direct scene lights -> glass has zero fake hot spots)
+      onProgress?.(38, 'Baking PMREM environment');
       const studio = buildStudioEnvironment(renderer);
       this.scene.environment = studio.envTexture;
       this.studioCleanup = studio.dispose;
 
+      onProgress?.(62, 'Machining transceiver geometry');
       this.buildDeviceModel();
       this.setupCalloutDom();
       this.bindEvents();
 
       // Code-split post-processing so low-power / reduced-motion devices skip the extra passes
+      onProgress?.(80, 'Configuring ACES HDR pipeline');
       if (!this.lowPower) {
         const { createPostPipeline } = await import('./post');
         this.post = createPostPipeline(renderer, this.scene, this.camera, this.reducedMotion);
       }
 
       // Pre-compile shaders behind initial loader curtain
+      onProgress?.(92, 'Precompiling studio shaders');
       await renderer.compileAsync(this.scene, this.camera);
 
       this.updateScrollFromDom();
@@ -126,8 +134,10 @@ export class JangamavaniThreeEngine {
       if (!this.reducedMotion && !document.hidden) {
         this.startLoop();
       }
+      onProgress?.(100, 'Studio ready');
       return true;
     } catch {
+      onProgress?.(100, 'Studio ready');
       return false;
     }
   }
@@ -592,15 +602,23 @@ export class JangamavaniThreeEngine {
 
     const proj = new THREE.Vector3();
     const layoutColumn = (list: ExplodedPartSpec[], side: 'left' | 'right') => {
-      const topStart = isCompact ? h * 0.16 : h * 0.24;
-      const stepY = isCompact ? 64 : 84;
-      list.forEach((p, idx) => {
+      const projected = list
+        .map((p) => {
+          proj.copy(p.anchorLocal).applyMatrix4(p.obj.matrixWorld).project(this.camera);
+          return {
+            part: p,
+            sx: (proj.x * 0.5 + 0.5) * w,
+            sy: (-proj.y * 0.5 + 0.5) * h,
+          };
+        })
+        // Top-most 3D part maps to top-most card so leader lines never cross
+        .sort((a, b) => a.sy - b.sy);
+
+      const topStart = isCompact ? h * 0.22 : h * 0.28;
+      const stepY = isCompact ? 68 : 88;
+      projected.forEach(({ part: p, sx, sy }, idx) => {
         const node = this.calloutNodes.get(p.id);
         if (!node) return;
-
-        proj.copy(p.anchorLocal).applyMatrix4(p.obj.matrixWorld).project(this.camera);
-        const sx = (proj.x * 0.5 + 0.5) * w;
-        const sy = (-proj.y * 0.5 + 0.5) * h;
 
         const cardY = topStart + idx * stepY;
         const cardX = side === 'left' ? leftX : rightX;
@@ -613,7 +631,7 @@ export class JangamavaniThreeEngine {
           node.card.style.left = 'auto';
         }
 
-        const anchorCardX = side === 'left' ? cardX + (isCompact ? 116 : 196) : cardX - (isCompact ? 116 : 196);
+        const anchorCardX = side === 'left' ? cardX + (isCompact ? 136 : 196) : cardX - (isCompact ? 136 : 196);
         const anchorCardY = cardY + 20;
         const midX = (anchorCardX + sx) * 0.5;
         node.line.setAttribute(

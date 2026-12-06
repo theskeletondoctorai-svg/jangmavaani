@@ -8,6 +8,8 @@ import {
 import type { RoomRtcEngine } from '../net/rtc';
 import type { RecentRoom, VideoQuality } from '../types';
 import { synth } from '../audio/synth';
+import { transition } from './preferences';
+import { setPortalState } from './motion';
 import { createOtpInput, type OtpController } from './otp-input';
 import type { RoomUI } from './room';
 
@@ -21,8 +23,12 @@ export class LobbyUI {
 
   private nameInput = document.getElementById('name') as HTMLInputElement;
   private joinBtn = document.getElementById('join') as HTMLButtonElement;
-  private createBtn = document.getElementById('createRoomBtn') as HTMLButtonElement;
-  private cancelBtn = document.getElementById('cancelJoin') as HTMLButtonElement;
+  private createBtn = document.getElementById(
+    'createRoomBtn'
+  ) as HTMLButtonElement;
+  private cancelBtn = document.getElementById(
+    'cancelJoin'
+  ) as HTMLButtonElement;
   private statusEl = document.getElementById('lobbyStatus')!;
   private recentWrap = document.getElementById('recentRooms')!;
   private previewVideo = document.getElementById('preview') as HTMLVideoElement;
@@ -32,10 +38,13 @@ export class LobbyUI {
   private myInitial = document.getElementById('myInitial')!;
   private lobbyShareBar = document.getElementById('lobbyShareBar')!;
   private lobbyShareCode = document.getElementById('lobbyShareCode')!;
-  private lobbyQrWrap = document.getElementById('lobbyQrWrap')!;
 
   private otp: OtpController;
   private cooldownTimer: number | null = null;
+  testAnalyser: AnalyserNode | null = null;
+  private testPending = false;
+  private testSource: MediaStreamAudioSourceNode | null = null;
+  private busy = false;
   private testStream: MediaStream | null = null;
   private testTimer: number | null = null;
   private testRaf = 0;
@@ -54,14 +63,30 @@ export class LobbyUI {
     const otpContainer = document.getElementById('otpGroup')!;
     this.otp = createOtpInput(otpContainer, {
       onChange: (code) => {
-        this.joinBtn.disabled = code.length !== 4;
+        if (code !== this.lobbyShareCode.textContent)
+          this.lobbyShareBar.classList.add('hidden');
+        if (code === '2026') {
+          this.otp.clear();
+          document.dispatchEvent(new Event('studio:overclock'));
+          return;
+        }
+        if (code === '7373') {
+          this.otp.clear();
+          document.dispatchEvent(new Event('studio:beacon73'));
+          return;
+        }
+        this.joinBtn.disabled = this.busy;
       },
       onComplete: (code) => {
+        if (code === '2026' || code === '7373') return;
         if (this.nameInput.value.trim()) {
           void this.joinRoom(code);
         } else {
           this.nameInput.focus();
-          this.showStatus('Enter your name, then tap Join Room.', 'info');
+          this.showStatus(
+            'Enter your display name, then tap Connect to room.',
+            'info'
+          );
         }
       },
     });
@@ -71,10 +96,21 @@ export class LobbyUI {
     this.renderRecentRooms();
 
     const deepCode = parseDeepLinkCode();
-    if (deepCode) {
+    if (deepCode === '2026') {
+      queueMicrotask(() =>
+        document.dispatchEvent(new Event('studio:overclock'))
+      );
+    } else if (deepCode === '7373') {
+      queueMicrotask(() =>
+        document.dispatchEvent(new Event('studio:beacon73'))
+      );
+    } else if (deepCode) {
       this.otp.setCode(deepCode, false);
       this.showLobbySharePreview(deepCode);
-      this.showStatus(`Room ${deepCode} ready from invite link. Enter your name to join.`, 'info');
+      this.showStatus(
+        `Room ${deepCode} ready from invite link. Enter your name to join.`,
+        'info'
+      );
     }
     this.syncPreview();
   }
@@ -83,17 +119,23 @@ export class LobbyUI {
     try {
       this.nameInput.value = localStorage.getItem('jv.name') ?? '';
       const sounds = localStorage.getItem('jv.sounds') !== 'off';
-      const soundsBox = document.getElementById('sounds') as HTMLInputElement | null;
+      const soundsBox = document.getElementById(
+        'sounds'
+      ) as HTMLInputElement | null;
       if (soundsBox) soundsBox.checked = sounds;
       synth.setEnabled(sounds);
 
       const autoQ = localStorage.getItem('jv.autoQuality') !== 'off';
-      const autoQBox = document.getElementById('autoQuality') as HTMLInputElement | null;
+      const autoQBox = document.getElementById(
+        'autoQuality'
+      ) as HTMLInputElement | null;
       if (autoQBox) autoQBox.checked = autoQ;
       this.rtc.autoQuality = autoQ;
 
       const relay = localStorage.getItem('jv.relayOnly') === 'on';
-      const relayBox = document.getElementById('relayOnly') as HTMLInputElement | null;
+      const relayBox = document.getElementById(
+        'relayOnly'
+      ) as HTMLInputElement | null;
       if (relayBox) relayBox.checked = relay;
       this.rtc.relayOnly = relay;
     } catch {
@@ -115,26 +157,30 @@ export class LobbyUI {
 
     this.createBtn?.addEventListener('click', () => {
       synth.tap();
-      void this.createAndEnterRoom();
+      void this.generateCode();
     });
 
-    document.getElementById('pasteCodeBtn')?.addEventListener('click', async () => {
-      synth.tap();
-      try {
-        const text = await navigator.clipboard.readText();
-        const urlMatch = text.match(/[?&](?:code|room)=(\d{4})/i);
-        const digits = (urlMatch ? urlMatch[1] : text).replace(/\D/g, '').slice(0, 4);
-        if (digits.length === 4) {
-          this.otp.setCode(digits, Boolean(this.nameInput.value.trim()));
-          this.onToast(`Pasted room ${digits}.`);
-        } else {
-          this.onToast('No 4-digit code found in clipboard.');
+    document
+      .getElementById('pasteCodeBtn')
+      ?.addEventListener('click', async () => {
+        synth.tap();
+        try {
+          const text = await navigator.clipboard.readText();
+          const urlMatch = text.match(/[?&](?:code|room)=(\d{4})/i);
+          const digits = (urlMatch ? urlMatch[1] : text)
+            .replace(/\D/g, '')
+            .slice(0, 4);
+          if (digits.length === 4) {
+            this.otp.setCode(digits, Boolean(this.nameInput.value.trim()));
+            this.onToast(`Pasted room ${digits}.`);
+          } else {
+            this.onToast('No 4-digit code found in clipboard.');
+          }
+        } catch {
+          this.otp.focus();
+          this.onToast('Tap the first box and paste your 4-digit code.');
         }
-      } catch {
-        this.otp.focus();
-        this.onToast('Tap the first box and paste your 4-digit code.');
-      }
-    });
+      });
 
     this.cancelBtn?.addEventListener('click', () => {
       synth.tap();
@@ -159,36 +205,41 @@ export class LobbyUI {
     });
     document.getElementById('lobbyCopyLink')?.addEventListener('click', () => {
       const code = this.otp.getCode();
-      if (code.length === 4) void this.copyText(buildRoomShareUrl(code), 'Direct link copied.');
+      if (code.length === 4)
+        void this.copyText(buildRoomShareUrl(code), 'Direct link copied.');
     });
-    document.getElementById('lobbyShareBtn')?.addEventListener('click', async () => {
-      const code = this.otp.getCode();
-      if (code.length !== 4) return;
-      const url = buildRoomShareUrl(code);
-      if (navigator.share) {
-        try {
-          await navigator.share({
-            title: 'Join my Jangamavani room',
-            text: `Join room ${code} on Jangamavani`,
-            url,
-          });
-          return;
-        } catch (e) {
-          if (e instanceof Error && e.name === 'AbortError') return;
+    document
+      .getElementById('lobbyShareBtn')
+      ?.addEventListener('click', async () => {
+        const code = this.otp.getCode();
+        if (code.length !== 4) return;
+        const url = buildRoomShareUrl(code);
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: 'Join my Jangamavani room',
+              text: `Join room ${code} on Jangamavani`,
+              url,
+            });
+            return;
+          } catch (e) {
+            if (e instanceof Error && e.name === 'AbortError') return;
+          }
         }
-      }
-      void this.copyText(url, 'Invite link copied.');
-    });
+        void this.copyText(url, 'Invite link copied.');
+      });
     document.getElementById('lobbyToggleQr')?.addEventListener('click', () => {
       synth.tap();
-      this.lobbyQrWrap.classList.toggle('hidden');
+      this.roomUi.openInviteDialog(this.otp.getCode());
     });
 
     // Settings & Dialogs
     ['lobbySettings', 'settingsBtn'].forEach((id) => {
       document.getElementById(id)?.addEventListener('click', () => {
         synth.tap();
-        (document.getElementById('settingsDialog') as HTMLDialogElement).showModal();
+        (
+          document.getElementById('settingsDialog') as HTMLDialogElement
+        ).showModal();
       });
     });
     document.getElementById('helpBtn')?.addEventListener('click', () => {
@@ -197,72 +248,149 @@ export class LobbyUI {
     });
     document.querySelectorAll('.close-dialog').forEach((btn) => {
       btn.addEventListener('click', () => {
-        (btn.closest('dialog') as HTMLDialogElement | null)?.close();
+        const dialog = btn.closest('dialog');
+        if (dialog?.id === 'inviteDialog') transition(() => dialog.close());
+        else dialog?.close();
       });
     });
     document.querySelectorAll('dialog').forEach((d) => {
       d.addEventListener('click', (e) => {
-        if (e.target === d) d.close();
+        if (e.target === d) {
+          if (d.id === 'inviteDialog') transition(() => d.close());
+          else d.close();
+        }
       });
     });
 
+    const invite = document.querySelector<HTMLDialogElement>('#inviteDialog')!;
+    invite.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      transition(() => invite.close());
+    });
+
     // Device & Quality Settings
-    document.getElementById('refreshDevices')?.addEventListener('click', () => void this.enumerateDevices());
-    document.getElementById('micTest')?.addEventListener('click', () => void this.toggleMicTest());
-    (document.getElementById('micDevice') as HTMLSelectElement)?.addEventListener('change', (e) => {
+    document
+      .getElementById('refreshDevices')
+      ?.addEventListener('click', () => void this.enumerateDevices());
+    document
+      .getElementById('micTestQuick')
+      ?.addEventListener('click', () => void this.toggleMicTest());
+    document
+      .getElementById('micTest')
+      ?.addEventListener('click', () => void this.toggleMicTest());
+    (
+      document.getElementById('micDevice') as HTMLSelectElement
+    )?.addEventListener('change', (e) => {
       this.rtc.micDevice = (e.target as HTMLSelectElement).value;
       if (this.rtc.micOn) void this.rtc.setMicrophone(true, true);
     });
-    (document.getElementById('camDevice') as HTMLSelectElement)?.addEventListener('change', (e) => {
+    (
+      document.getElementById('camDevice') as HTMLSelectElement
+    )?.addEventListener('change', (e) => {
       this.rtc.camDevice = (e.target as HTMLSelectElement).value;
-      if (this.rtc.camOn && !this.rtc.sharing) void this.rtc.setCamera(true, true);
+      if (this.rtc.camOn && !this.rtc.sharing)
+        void this.rtc.setCamera(true, true);
     });
-    (document.getElementById('quality') as HTMLSelectElement)?.addEventListener('change', (e) => {
-      this.rtc.quality = (e.target as HTMLSelectElement).value as VideoQuality;
-      if (this.rtc.camOn && !this.rtc.sharing) void this.rtc.setCamera(true, true);
-    });
-    (document.getElementById('autoQuality') as HTMLInputElement)?.addEventListener('change', (e) => {
+    (document.getElementById('quality') as HTMLSelectElement)?.addEventListener(
+      'change',
+      (e) => {
+        this.rtc.quality = (e.target as HTMLSelectElement)
+          .value as VideoQuality;
+        if (this.rtc.camOn && !this.rtc.sharing)
+          void this.rtc.setCamera(true, true);
+      }
+    );
+    (
+      document.getElementById('autoQuality') as HTMLInputElement
+    )?.addEventListener('change', (e) => {
       this.rtc.autoQuality = (e.target as HTMLInputElement).checked;
       try {
-        localStorage.setItem('jv.autoQuality', this.rtc.autoQuality ? 'on' : 'off');
+        localStorage.setItem(
+          'jv.autoQuality',
+          this.rtc.autoQuality ? 'on' : 'off'
+        );
       } catch {}
     });
-    document.getElementById('audioOnly')?.addEventListener('click', async () => {
-      if (this.rtc.sharing) await this.rtc.stopSharing();
-      await this.rtc.setCamera(false);
-      this.onToast('Switched to audio-only mode.');
-    });
-    (document.getElementById('relayOnly') as HTMLInputElement)?.addEventListener('change', (e) => {
+    document
+      .getElementById('audioOnly')
+      ?.addEventListener('click', async () => {
+        if (this.rtc.sharing) await this.rtc.stopSharing();
+        await this.rtc.setCamera(false);
+        this.onToast('Switched to audio-only mode.');
+      });
+    (
+      document.getElementById('relayOnly') as HTMLInputElement
+    )?.addEventListener('change', (e) => {
       this.rtc.relayOnly = (e.target as HTMLInputElement).checked;
       try {
         localStorage.setItem('jv.relayOnly', this.rtc.relayOnly ? 'on' : 'off');
       } catch {}
     });
-    (document.getElementById('sounds') as HTMLInputElement)?.addEventListener('change', (e) => {
-      const on = (e.target as HTMLInputElement).checked;
-      synth.setEnabled(on);
-      try {
-        localStorage.setItem('jv.sounds', on ? 'on' : 'off');
-      } catch {}
-      if (on) {
-        void synth.unlock().then(() => synth.pop());
+    (document.getElementById('sounds') as HTMLInputElement)?.addEventListener(
+      'change',
+      (e) => {
+        const on = (e.target as HTMLInputElement).checked;
+        synth.setEnabled(on);
+        const soundBtn = document.getElementById('soundToggle');
+        const soundIcon = document.getElementById('soundIconUse');
+        soundBtn?.setAttribute('aria-pressed', String(on));
+        soundIcon?.setAttribute('href', on ? '#i-speaker' : '#i-speaker-off');
+        try {
+          localStorage.setItem('jv.sounds', on ? 'on' : 'off');
+        } catch {}
+        if (on) {
+          void synth.unlock().then(() => synth.pop());
+        }
       }
-    });
+    );
     document.getElementById('testPop')?.addEventListener('click', () => {
       void synth.unlock().then(() => synth.pop());
     });
-    (document.getElementById('mirror') as HTMLInputElement)?.addEventListener('change', () => {
-      this.syncPreview();
-      if (this.rtc.joined) this.roomUi.renderLocalTile();
-    });
+    (document.getElementById('mirror') as HTMLInputElement)?.addEventListener(
+      'change',
+      () => {
+        this.syncPreview();
+        if (this.rtc.joined) this.roomUi.renderLocalTile();
+      }
+    );
     document.getElementById('retry')?.addEventListener('click', () => {
       this.rtc.reconnectAllPeers();
       this.onToast('Retrying WebRTC peer connections…');
     });
   }
 
+  tuneDigit(slot: number, digit: number) {
+    if (!this.busy) this.otp.tune(slot, digit);
+  }
+
+  async generateCode(): Promise<void> {
+    if (this.busy || this.rtc.joined || this.rtc.joining) return;
+    this.setBusy(true, 'Generating…');
+    try {
+      const created = await createFourDigitRoom();
+      this.otp.setCode(created.code, false);
+      this.showLobbySharePreview(created.code);
+      this.showStatus(
+        this.nameInput.value.trim()
+          ? 'Your code is ready. Tap Connect to room to enter.'
+          : 'Your code is ready. Enter a display name and tap Connect to room.',
+        'info'
+      );
+      for (const delay of [0, 70, 140])
+        setTimeout(() => synth.tick(1 + delay / 500), delay);
+      this.onToast('Room ' + created.code + ' is ready to share.');
+    } catch (e) {
+      this.showStatus(
+        e instanceof Error ? e.message : 'Could not generate a code.',
+        'error'
+      );
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
   async createAndEnterRoom(): Promise<void> {
-    if (this.rtc.joined || this.rtc.joining) return;
+    if (this.busy || this.rtc.joined || this.rtc.joining) return;
     const name = this.getOrPromptName();
     if (!name) return;
 
@@ -276,13 +404,27 @@ export class LobbyUI {
     } catch (e) {
       synth.error();
       this.setBusy(false);
-      this.showStatus(e instanceof Error ? e.message : 'Could not create room.', 'error');
+      this.showStatus(
+        e instanceof Error ? e.message : 'Could not create room.',
+        'error'
+      );
     }
   }
 
   async joinRoom(codeInput: string): Promise<void> {
-    if (this.rtc.joined || this.rtc.joining) return;
+    if (this.busy || this.rtc.joined || this.rtc.joining) return;
     const code = codeInput.replace(/\D/g, '');
+    if (code === '2026') {
+      this.otp.clear();
+      document.dispatchEvent(new Event('studio:overclock'));
+      return;
+    }
+    if (code === '7373') {
+      this.otp.clear();
+      document.dispatchEvent(new Event('studio:beacon73'));
+      return;
+    }
+    if (this.cooldownTimer) return;
     if (code.length !== 4) {
       this.otp.setError(true);
       synth.error();
@@ -305,12 +447,18 @@ export class LobbyUI {
       if (e instanceof ApiRateLimitError) {
         this.startRateLimitCountdown(e.retryAfterSec);
       } else {
-        this.showStatus(e instanceof Error ? e.message : 'Room not found.', 'error');
+        this.showStatus(
+          e instanceof Error ? e.message : 'Room not found.',
+          'error'
+        );
       }
     }
   }
 
-  private async connectToVerifiedRoom(code: string, name: string): Promise<void> {
+  private async connectToVerifiedRoom(
+    code: string,
+    name: string
+  ): Promise<void> {
     try {
       localStorage.setItem('jv.name', name);
     } catch {}
@@ -320,8 +468,10 @@ export class LobbyUI {
     this.setBusy(false);
     this.showStatus('');
     synth.lockIn();
-    this.roomUi.enterRoom(code);
-    this.onEnterRoom();
+    transition(() => {
+      this.roomUi.enterRoom(code);
+      this.onEnterRoom();
+    });
   }
 
   private getOrPromptName(): string | null {
@@ -338,16 +488,18 @@ export class LobbyUI {
   private showLobbySharePreview(code: string): void {
     this.lobbyShareCode.textContent = code;
     this.lobbyShareBar.classList.remove('hidden');
-    void import('./qr').then(({ renderQrSvg }) => {
-      this.lobbyQrWrap.replaceChildren(renderQrSvg(buildRoomShareUrl(code)));
-    });
   }
 
   private setBusy(busy: boolean, label = 'Join room'): void {
-    this.joinBtn.disabled = busy || this.otp.getCode().length !== 4;
+    this.busy = busy;
+    this.joinBtn.disabled = busy;
     this.createBtn.disabled = busy;
-    this.joinBtn.textContent = busy ? label : 'Join room';
-    this.cancelBtn.classList.toggle('hidden', !busy);
+    const labelEl = document.getElementById('joinLabel');
+    if (labelEl) {
+      labelEl.textContent = busy ? label : 'Connect to room';
+    }
+    this.cancelBtn.classList.toggle('hidden', !busy || !this.rtc.joining);
+    setPortalState(busy ? 'connecting' : 'idle');
   }
 
   private showStatus(msg: string, tone: 'info' | 'error' = 'info'): void {
@@ -379,7 +531,10 @@ export class LobbyUI {
   private saveRecentRoom(code: string): void {
     try {
       const existing = this.loadRecentRooms().filter((r) => r.code !== code);
-      const next: RecentRoom[] = [{ code, lastJoined: Date.now() }, ...existing].slice(0, 5);
+      const next: RecentRoom[] = [
+        { code, lastJoined: Date.now() },
+        ...existing,
+      ].slice(0, 5);
       localStorage.setItem(RECENT_KEY, JSON.stringify(next));
       this.renderRecentRooms();
     } catch {}
@@ -390,7 +545,9 @@ export class LobbyUI {
       const raw = localStorage.getItem(RECENT_KEY);
       if (!raw) return [];
       const parsed = JSON.parse(raw) as RecentRoom[];
-      return Array.isArray(parsed) ? parsed.filter((r) => /^\d{4}$/.test(r.code)) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((r) => /^\d{4}$/.test(r.code))
+        : [];
     } catch {
       return [];
     }
@@ -435,19 +592,33 @@ export class LobbyUI {
 
   syncPreview(): void {
     const track = this.rtc.sharing ? this.rtc.displayTrack : this.rtc.camTrack;
+    const floating = this.previewVideo.closest<HTMLElement>('.preview-float');
+    if (floating) floating.hidden = !track || this.rtc.joined;
     this.previewVideo.srcObject = track ? new MediaStream([track]) : null;
     this.previewAvatar.classList.toggle('hidden', Boolean(track));
-    const mirror = (document.getElementById('mirror') as HTMLInputElement | null)?.checked ?? true;
+    const mirror =
+      (document.getElementById('mirror') as HTMLInputElement | null)?.checked ??
+      true;
     this.previewVideo.style.transform =
-      mirror && !this.rtc.sharing && this.rtc.facing !== 'environment' ? 'scaleX(-1)' : 'none';
-    this.previewState.textContent = this.rtc.camOn ? 'Camera ready' : 'Camera off';
+      mirror && !this.rtc.sharing && this.rtc.facing !== 'environment'
+        ? 'scaleX(-1)'
+        : 'none';
+    this.previewState.textContent = this.rtc.camOn
+      ? 'Camera ready'
+      : 'Camera off';
 
     const pMic = document.getElementById('previewMic');
     const pCam = document.getElementById('previewCam');
     pMic?.setAttribute('aria-pressed', String(this.rtc.micOn));
-    if (pMic?.querySelector('span')) pMic.querySelector('span')!.textContent = this.rtc.micOn ? 'Mic ready' : 'Mic off';
+    if (pMic?.querySelector('span'))
+      pMic.querySelector('span')!.textContent = this.rtc.micOn
+        ? 'Mic ready'
+        : 'Mic off';
     pCam?.setAttribute('aria-pressed', String(this.rtc.camOn));
-    if (pCam?.querySelector('span')) pCam.querySelector('span')!.textContent = this.rtc.camOn ? 'Cam ready' : 'Cam off';
+    if (pCam?.querySelector('span'))
+      pCam.querySelector('span')!.textContent = this.rtc.camOn
+        ? 'Cam ready'
+        : 'Cam off';
 
     if (this.rtc.joined) {
       this.roomUi.renderLocalTile();
@@ -468,14 +639,19 @@ export class LobbyUI {
       camSel.replaceChildren(new Option('System default', ''));
       devs
         .filter((d) => d.kind === 'audioinput')
-        .forEach((d, i) => micSel.add(new Option(d.label || `Microphone ${i + 1}`, d.deviceId)));
+        .forEach((d, i) =>
+          micSel.add(new Option(d.label || `Microphone ${i + 1}`, d.deviceId))
+        );
       devs
         .filter((d) => d.kind === 'videoinput')
-        .forEach((d, i) => camSel.add(new Option(d.label || `Camera ${i + 1}`, d.deviceId)));
+        .forEach((d, i) =>
+          camSel.add(new Option(d.label || `Camera ${i + 1}`, d.deviceId))
+        );
       micSel.value = this.rtc.micDevice;
       camSel.value = this.rtc.camDevice;
     } catch {
-      document.getElementById('micTestStatus')!.textContent = 'Allow microphone access to list devices.';
+      document.getElementById('micTestStatus')!.textContent =
+        'Allow microphone access to list devices.';
     }
   }
 
@@ -487,6 +663,12 @@ export class LobbyUI {
     if (this.testStream) {
       this.testStream.getTracks().forEach((t) => t.stop());
       this.testStream = null;
+      this.testSource?.disconnect();
+      this.testSource = null;
+      this.testAnalyser = null;
+      document
+        .getElementById('micTestQuick')!
+        .querySelector('span')!.textContent = 'Test mic';
       if (this.testTimer) window.clearTimeout(this.testTimer);
       window.cancelAnimationFrame(this.testRaf);
       meter.style.width = '0';
@@ -495,14 +677,22 @@ export class LobbyUI {
       return;
     }
 
+    if (this.testPending) return;
+    this.testPending = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       this.testStream = stream;
       const ctx = synth.getContext()!;
       await synth.unlock();
       const src = ctx.createMediaStreamSource(stream);
+      this.testSource = src;
       const an = ctx.createAnalyser();
+      an.fftSize = 256;
+      this.testAnalyser = an;
       src.connect(an);
+      document
+        .getElementById('micTestQuick')!
+        .querySelector('span')!.textContent = 'Stop test';
       const buf = new Uint8Array(an.fftSize);
       btn.textContent = 'Stop test';
       status.textContent = 'Speak now (local only)…';
@@ -522,7 +712,15 @@ export class LobbyUI {
         if (this.testStream) void this.toggleMicTest();
       }, 8000);
     } catch {
-      status.textContent = 'Microphone permission denied.';
+      status.textContent = 'Microphone unavailable. Check device permissions.';
+      this.testStream?.getTracks().forEach((track) => track.stop());
+      this.testStream = null;
+      this.testSource?.disconnect();
+      this.testSource = null;
+      this.testAnalyser = null;
+      this.onToast(status.textContent);
+    } finally {
+      this.testPending = false;
     }
   }
 

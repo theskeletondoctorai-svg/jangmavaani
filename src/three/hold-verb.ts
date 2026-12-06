@@ -42,7 +42,7 @@ export function wireHoldVerb(
   };
 
   const requestDeviceTilt = async () => {
-    if (tiltListening) return;
+    if (tiltListening || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const DOE = window.DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
     };
@@ -81,6 +81,8 @@ export function wireHoldVerb(
       renderRing(power);
       if (power >= 1) {
         holding = false;
+        power = 0;
+        cb.onProgress(0);
         synth.lockIn();
         cb.onComplete();
         return;

@@ -139,7 +139,7 @@ export function createTransceiverMaterials(): TransceiverMaterials {
   });
 
   const pipPolished = new THREE.MeshPhysicalMaterial({
-    color: '#F1D69B',
+    color: '#E6BC75',
     metalness: 1,
     roughness: 0.05,
     emissive: '#D4A359',
