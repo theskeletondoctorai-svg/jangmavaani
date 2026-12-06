@@ -205,13 +205,18 @@ let cmdSelectedIdx = 0;
 function availableCommands(): QuickCommand[] {
   const list: QuickCommand[] = [
     {
-      label: 'Deutsch Lab · Der/Die/Das & Voice',
-      hint: rtc.joined ? 'Synced room German practice' : 'Solo German practice mode',
+      label: 'Deutsch Lab · Day 1 German & Voice',
+      hint: rtc.joined ? 'Start from zero with room peers' : 'Day 1 survival phrases + phonetics',
+      run: async () => (await getGerman()).open('pronounce'),
+    },
+    {
+      label: 'Deutsch Lab · Der/Die/Das Blitz',
+      hint: 'Article matching with gender rule clues',
       run: async () => (await getGerman()).open('blitz'),
     },
     {
-      label: 'Deutsch Lab · Live Speaking Prompts',
-      hint: 'Shared topic cards + vocab chips',
+      label: 'Deutsch Lab · 2-Person Roleplay Prompts',
+      hint: 'Partner A & B scripts + vocab chips',
       run: async () => (await getGerman()).open('prompts'),
     },
     {

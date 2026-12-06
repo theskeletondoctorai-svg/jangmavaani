@@ -1,4 +1,5 @@
 export type CefrLevel = 'A1' | 'A2' | 'B1';
+export type PhraseLevel = 'DAY1' | CefrLevel;
 export type Article = 'der' | 'die' | 'das';
 export type PromptTopic = 'Café' | 'Travel' | 'Work' | 'Small Talk' | 'Tech';
 
@@ -14,11 +15,18 @@ export interface GermanNoun {
 
 export interface GermanPhrase {
   id: string;
-  level: CefrLevel;
+  level: PhraseLevel;
   de: string;
   en: string;
   phonetic: string;
   category: string;
+}
+
+export interface DialogueTurn {
+  speaker: 'A' | 'B';
+  de: string;
+  phonetic: string;
+  en: string;
 }
 
 export interface GermanPromptCard {
@@ -169,9 +177,23 @@ export const GERMAN_NOUNS: readonly GermanNoun[] = [
 ];
 
 /**
- * 44 essential verbs & everyday conversational phrases with phonetic syllable hints
+ * 14 Day-1 survival basics + 44 A1/A2/B1 essential verbs & phrases with phonetic syllable hints
  */
 export const GERMAN_PHRASES: readonly GermanPhrase[] = [
+  { id: 'd01', level: 'DAY1', de: 'Hallo!', en: 'Hello!', phonetic: 'HAH-loh', category: 'Day 1' },
+  { id: 'd02', level: 'DAY1', de: 'Danke schön!', en: 'Thank you very much!', phonetic: 'DAHN-ke shön', category: 'Day 1' },
+  { id: 'd03', level: 'DAY1', de: 'Bitte.', en: 'Please / You’re welcome.', phonetic: 'BIT-te', category: 'Day 1' },
+  { id: 'd04', level: 'DAY1', de: 'Entschuldigung.', en: 'Excuse me / Sorry.', phonetic: 'ent-SHOOL-di-goong', category: 'Day 1' },
+  { id: 'd05', level: 'DAY1', de: 'Ja, genau.', en: 'Yes, exactly.', phonetic: 'yah, ge-NOW', category: 'Day 1' },
+  { id: 'd06', level: 'DAY1', de: 'Nein, danke.', en: 'No, thank you.', phonetic: 'nyne, DAHN-ke', category: 'Day 1' },
+  { id: 'd07', level: 'DAY1', de: 'Ich heiße Ash.', en: 'My name is Ash.', phonetic: 'ikh HYS-se Ash', category: 'Day 1' },
+  { id: 'd08', level: 'DAY1', de: 'Wie geht’s?', en: 'How’s it going?', phonetic: 'vee gayts', category: 'Day 1' },
+  { id: 'd09', level: 'DAY1', de: 'Gut, und dir?', en: 'Good, and you?', phonetic: 'goot, oont deer', category: 'Day 1' },
+  { id: 'd10', level: 'DAY1', de: 'Ich verstehe nicht.', en: 'I don’t understand.', phonetic: 'ikh fer-SHTAY-e nikht', category: 'Day 1' },
+  { id: 'd11', level: 'DAY1', de: 'Langsamer, bitte.', en: 'Slower, please.', phonetic: 'LAHNG-zah-mer, BIT-te', category: 'Day 1' },
+  { id: 'd12', level: 'DAY1', de: 'Sprechen Sie Englisch?', en: 'Do you speak English?', phonetic: 'SHPREKH-en zee ENG-lish', category: 'Day 1' },
+  { id: 'd13', level: 'DAY1', de: 'Ein Wasser, bitte.', en: 'One water, please.', phonetic: 'yne VAHS-ser, BIT-te', category: 'Day 1' },
+  { id: 'd14', level: 'DAY1', de: 'Tschüss! Bis bald!', en: 'Bye! See you soon!', phonetic: 'chüss! bis bahlt', category: 'Day 1' },
   { id: 'p01', level: 'A1', de: 'Guten Morgen, wie geht es dir?', en: 'Good morning, how are you?', phonetic: 'GOO-ten MOR-gen, vee GAYT es deer', category: 'Greeting' },
   { id: 'p02', level: 'A1', de: 'Mir geht es gut, danke.', en: 'I am doing well, thanks.', phonetic: 'meer gayt es goot, DAHN-ke', category: 'Greeting' },
   { id: 'p03', level: 'A1', de: 'Ich hätte gern einen Kaffee.', en: 'I would like a coffee, please.', phonetic: 'ikh HET-te gern EYE-nen KAH-fay', category: 'Café' },
@@ -533,3 +555,76 @@ export const GERMAN_PROMPTS: readonly GermanPromptCard[] = [
     ],
   },
 ];
+
+export const GERMAN_SOUND_GUIDE: ReadonlyArray<{ symbol: string; sound: string; example: string }> = [
+  { symbol: 'ei', sound: 'Sounds like "eye"', example: 'mein (my), eins (one)' },
+  { symbol: 'ie', sound: 'Long "ee" as in see', example: 'wie (how), vier (four)' },
+  { symbol: 'w', sound: 'Sounds like English "v"', example: 'Wasser (VAHS-ser)' },
+  { symbol: 'v', sound: 'Usually sounds like "f"', example: 'viel (feel), Vater' },
+  { symbol: 'z', sound: 'Sharp "ts" as in cats', example: 'Zug (tsook), zwei (tsvy)' },
+  { symbol: 'sch / sp / st', sound: '"sh", "shp", "sht" at word start', example: 'Straße (SHTRAH-se)' },
+  { symbol: 'ä / ö / ü', sound: 'ae / rounded "er" / "oo"+ee', example: 'Käse, schön, Tür' },
+  { symbol: 'ß', sound: 'Sharp "ss" (never z)', example: 'Straße, heißen' },
+];
+
+export const ARTICLE_RULES: ReadonlyArray<{ article: Article; rule: string; examples: string }> = [
+  { article: 'der', rule: 'Times of day, weather, & most -er/-ig/-ling nouns', examples: 'der Morgen, der Regen, der Computer' },
+  { article: 'die', rule: 'Endings -ung, -heit, -keit, -schaft, -tion, & ~90% of -e', examples: 'die Rechnung, die Freiheit, die Straße' },
+  { article: 'das', rule: 'Endings -chen, -lein, -ment, & infinitive nouns', examples: 'das Brötchen, das Essen, das Signal' },
+];
+
+export function explainArticle(n: GermanNoun): string {
+  const lower = n.noun.toLowerCase();
+  if (lower.endsWith('ung') || lower.endsWith('heit') || lower.endsWith('keit')) {
+    return 'Rule: Nouns ending in -ung, -heit, or -keit are always "die".';
+  }
+  if (lower.endsWith('chen') || lower.endsWith('lein')) {
+    return 'Rule: Diminutives ending in -chen / -lein are always "das".';
+  }
+  if (n.article === 'der' && (n.topic === 'Time' || n.topic === 'Nature')) {
+    return 'Rule: Times of day and weather phenomena are almost always "der".';
+  }
+  if (n.article === 'der' && lower.endsWith('er')) {
+    return 'Hint: Many nouns ending in -er (tools, roles) take "der".';
+  }
+  if (n.article === 'die' && lower.endsWith('e')) {
+    return 'Hint: About 90% of German nouns ending in -e take "die".';
+  }
+  if (n.article === 'die' && lower.endsWith('in')) {
+    return 'Rule: Female person/role nouns ending in -in are always "die".';
+  }
+  return `Tip: Always learn "${n.article} ${n.noun}" together as one chunk.`;
+}
+
+export const TOPIC_ROLEPLAYS: Record<PromptTopic, readonly DialogueTurn[]> = {
+  Café: [
+    { speaker: 'A', de: 'Hallo! Ein Kaffee, bitte.', phonetic: 'HAH-loh! yne KAH-fay, BIT-te.', en: 'Hello! One coffee, please.' },
+    { speaker: 'B', de: 'Gern! Mit Milch?', phonetic: 'gern! mit milkh?', en: 'Gladly! With milk?' },
+    { speaker: 'A', de: 'Ja, bitte. Wie viel kostet das?', phonetic: 'yah, BIT-te. vee feel KOS-tet dahs?', en: 'Yes, please. How much does that cost?' },
+    { speaker: 'B', de: 'Drei Euro. Hier, bitte!', phonetic: 'dry OY-roh. heer, BIT-te!', en: 'Three euros. Here you go!' },
+  ],
+  Travel: [
+    { speaker: 'A', de: 'Entschuldigung, wo ist der Bahnhof?', phonetic: 'ent-SHOOL-di-goong, voh ist der BAHN-hohf?', en: 'Excuse me, where is the train station?' },
+    { speaker: 'B', de: 'Geradeaus und dann links.', phonetic: 'ge-RAH-de-ows oont dahn linkz.', en: 'Straight ahead and then left.' },
+    { speaker: 'A', de: 'Fährt der Zug pünktlich?', phonetic: 'fert der tsook PÜNKT-likh?', en: 'Is the train departing on time?' },
+    { speaker: 'B', de: 'Ja, auf Gleis vier. Gute Reise!', phonetic: 'yah, owf glys feer. GOO-te RY-ze!', en: 'Yes, on platform four. Have a good trip!' },
+  ],
+  Work: [
+    { speaker: 'A', de: 'Guten Morgen! Wie geht’s heute?', phonetic: 'GOO-ten MOR-gen! vee gayts HOY-te?', en: 'Good morning! How are you today?' },
+    { speaker: 'B', de: 'Gut, danke! Hast du kurz Zeit?', phonetic: 'goot, DAHN-ke! hahst doo koorts tsyt?', en: 'Good, thanks! Do you have a quick moment?' },
+    { speaker: 'A', de: 'Ja, klar. Worum geht es?', phonetic: 'yah, klahr. vo-ROOM gayt es?', en: 'Yes, sure. What is it about?' },
+    { speaker: 'B', de: 'Lass uns den Plan testen.', phonetic: 'lahs oons dayn plahn TES-ten.', en: 'Let us test the plan.' },
+  ],
+  'Small Talk': [
+    { speaker: 'A', de: 'Hallo! Ich heiße Ash. Und du?', phonetic: 'HAH-loh! ikh HYS-se Ash. oont doo?', en: 'Hello! My name is Ash. And you?' },
+    { speaker: 'B', de: 'Freut mich! Ich lerne Deutsch.', phonetic: 'froyt mikh! ikh LER-ne doych.', en: 'Nice to meet you! I am learning German.' },
+    { speaker: 'A', de: 'Super! Wie findest du das Wetter?', phonetic: 'ZOO-per! vee FIN-dest doo dahs VET-ter?', en: 'Awesome! How do you like the weather?' },
+    { speaker: 'B', de: 'Heute scheint die Sonne!', phonetic: 'HOY-te shynt dee ZON-ne!', en: 'The sun is shining today!' },
+  ],
+  Tech: [
+    { speaker: 'A', de: 'Hörst du mich klar?', phonetic: 'hörst doo mikh klahr?', en: 'Can you hear me clearly?' },
+    { speaker: 'B', de: 'Ja, dein Mikrofon ist super.', phonetic: 'yah, dyne mee-kro-FOHN ist ZOO-per.', en: 'Yes, your microphone is great.' },
+    { speaker: 'A', de: 'Ich schicke dir den Code.', phonetic: 'ikh SHIK-ke deer dayn kohd.', en: 'I am sending you the code.' },
+    { speaker: 'B', de: 'Perfekt, die Verbindung steht!', phonetic: 'per-FEKT, dee fer-BIN-doong shtayt!', en: 'Perfect, the connection is up!' },
+  ],
+};

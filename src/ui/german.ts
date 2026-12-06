@@ -2,18 +2,24 @@ import '../styles/german.css';
 import { synth } from '../audio/synth';
 import type { RoomRtcEngine } from '../net/rtc';
 import {
+  ARTICLE_RULES,
   GERMAN_NOUNS,
   GERMAN_PHRASES,
   GERMAN_PROMPTS,
+  GERMAN_SOUND_GUIDE,
+  TOPIC_ROLEPLAYS,
+  explainArticle,
   type Article,
   type CefrLevel,
   type GermanNoun,
+  type PhraseLevel,
   type PromptTopic,
 } from '../data/german-deck';
 
 type DeutschTab = 'blitz' | 'prompts' | 'pronounce' | 'vault';
 type LevelFilter = 'ALL' | CefrLevel;
 type TopicFilter = 'All' | PromptTopic;
+type PhraseFilter = 'DAY1' | 'A1' | 'A2' | 'B1' | 'ALL';
 
 interface PeerScore {
   peerId: string;
@@ -160,8 +166,9 @@ export class DeutschLabController {
   private tabButtons = new Map<DeutschTab, HTMLButtonElement>();
   private tabPanels = new Map<DeutschTab, HTMLElement>();
 
-  private activeTab: DeutschTab = 'blitz';
+  private activeTab: DeutschTab = 'pronounce';
   private levelFilter: LevelFilter = 'ALL';
+  private autoSpeakBlitz = true;
   private drillMissedOnly = false;
   private roundSeed = randomSeed();
   private deck: GermanNoun[] = [];
@@ -174,9 +181,10 @@ export class DeutschLabController {
   // Prompt state
   private topicFilter: TopicFilter = 'All';
   private promptIndex = 0;
-  private showPromptEn = false;
+  private showPromptEn = true;
 
   // Audio & Pronunciation state
+  private phraseFilter: PhraseFilter = 'DAY1';
   private phraseIndex = 0;
   private meterTimer: number | null = null;
   private recActive = false;
@@ -197,6 +205,8 @@ export class DeutschLabController {
   private blitzFeedbackEl!: HTMLElement;
   private blitzNextBtn!: HTMLButtonElement;
   private blitzSyncBtn!: HTMLButtonElement;
+  private blitzAutoBtn!: HTMLButtonElement;
+  private blitzRuleEl!: HTMLElement;
   private drillBtn!: HTMLButtonElement;
   private artButtons = new Map<Article, HTMLButtonElement>();
   private levelChips = new Map<LevelFilter, HTMLButtonElement>();
@@ -209,14 +219,17 @@ export class DeutschLabController {
   private promptEnEl!: HTMLElement;
   private promptStarterEl!: HTMLElement;
   private promptVocabEl!: HTMLElement;
+  private roleplayListEl!: HTMLUListElement;
   private promptNextBtn!: HTMLButtonElement;
   private topicChips = new Map<TopicFilter, HTMLButtonElement>();
 
+  private phraseFilterChips = new Map<PhraseFilter, HTMLButtonElement>();
   private phraseStripEl!: HTMLElement;
   private pronLevelEl!: HTMLElement;
   private pronDeEl!: HTMLElement;
   private pronEnEl!: HTMLElement;
   private pronPhoneticEl!: HTMLElement;
+  private soundGuidePanel!: HTMLElement;
   private meterBarsWrap!: HTMLElement;
   private meterBars: HTMLElement[] = [];
   private pronResultEl!: HTMLElement;
@@ -284,10 +297,10 @@ export class DeutschLabController {
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', 'Deutsch Lab modes');
     const tabDefs: Array<[DeutschTab, string]> = [
-      ['blitz', 'Der/Die/Das'],
-      ['prompts', 'Live Prompts'],
-      ['pronounce', 'Speak (de-DE)'],
-      ['vault', 'Vault'],
+      ['pronounce', 'Day 1 · Speak'],
+      ['prompts', 'Roleplay'],
+      ['blitz', 'Der / Die / Das'],
+      ['vault', 'Vault & Rules'],
     ];
     for (const [id, label] of tabDefs) {
       const btn = this.el('button', 'de-tab', label);
@@ -307,12 +320,16 @@ export class DeutschLabController {
     const pronouncePanel = this.buildPronouncePanel();
     const vaultPanel = this.buildVaultPanel();
 
-    this.tabPanels.set('blitz', blitzPanel);
-    this.tabPanels.set('prompts', promptsPanel);
     this.tabPanels.set('pronounce', pronouncePanel);
+    this.tabPanels.set('prompts', promptsPanel);
+    this.tabPanels.set('blitz', blitzPanel);
     this.tabPanels.set('vault', vaultPanel);
 
-    dialog.append(head, tabs, blitzPanel, promptsPanel, pronouncePanel, vaultPanel);
+    for (const [id, panel] of this.tabPanels.entries()) {
+      panel.hidden = id !== this.activeTab;
+    }
+
+    dialog.append(head, tabs, pronouncePanel, promptsPanel, blitzPanel, vaultPanel);
 
     dialog.addEventListener('click', (e) => {
       if (e.target === dialog) this.close();
@@ -402,14 +419,25 @@ export class DeutschLabController {
       artGrid.appendChild(btn);
     }
 
-    this.blitzFeedbackEl = this.el('div', 'de-feedback', 'Select the matching German grammatical gender.');
+    this.blitzFeedbackEl = this.el('div', 'de-feedback', 'New to German? Tap Hear, pick der / die / das, and learn the ending rule.');
+    this.blitzRuleEl = this.el('p', 'de-rule-note hidden');
 
     const actions = this.el('div', 'de-actions');
     const hearBtn = this.el('button', 'btn-glass', 'Hear (de-DE)');
     hearBtn.type = 'button';
     hearBtn.addEventListener('click', () => {
       const noun = this.currentNoun();
-      if (noun) this.speak(`${noun.article} ${noun.noun}`, 1);
+      if (noun) this.speak(`${noun.article} ${noun.noun}`, 0.9);
+    });
+
+    this.blitzAutoBtn = this.el('button', 'de-chip', 'Auto-speak: ON');
+    this.blitzAutoBtn.type = 'button';
+    this.blitzAutoBtn.setAttribute('aria-pressed', 'true');
+    this.blitzAutoBtn.addEventListener('click', () => {
+      synth.tap();
+      this.autoSpeakBlitz = !this.autoSpeakBlitz;
+      this.blitzAutoBtn.textContent = this.autoSpeakBlitz ? 'Auto-speak: ON' : 'Auto-speak: OFF';
+      this.blitzAutoBtn.setAttribute('aria-pressed', String(this.autoSpeakBlitz));
     });
 
     this.blitzNextBtn = this.el('button', 'btn-accent', 'Next card');
@@ -435,14 +463,14 @@ export class DeutschLabController {
       this.renderBlitz();
       this.toast('Synced new Deutsch round to room peers.');
     });
-    actions.append(hearBtn, this.blitzNextBtn, this.blitzSyncBtn);
+    actions.append(hearBtn, this.blitzAutoBtn, this.blitzNextBtn, this.blitzSyncBtn);
 
     this.scoreboardWrap = this.el('div', 'de-scoreboard hidden');
     const sbHead = this.el('span', 'de-badge is-live', 'LIVE ROOM SCOREBOARD');
     this.scoreListEl = this.el('ul', 'de-score-list');
     this.scoreboardWrap.append(sbHead, this.scoreListEl);
 
-    panel.append(toolbar, card, artGrid, this.blitzFeedbackEl, actions, this.scoreboardWrap);
+    panel.append(toolbar, card, artGrid, this.blitzFeedbackEl, this.blitzRuleEl, actions, this.scoreboardWrap);
     return panel;
   }
 
@@ -475,15 +503,20 @@ export class DeutschLabController {
     meta.append(this.promptTopicEl, this.promptLevelEl);
 
     this.promptDeEl = this.el('h3', 'de-specimen');
-    this.promptDeEl.style.fontSize = 'clamp(20px, 3vw, 24px)';
-    this.promptEnEl = this.el('p', 'de-sub hidden');
+    this.promptDeEl.style.fontSize = 'clamp(19px, 3vw, 23px)';
+    this.promptEnEl = this.el('p', 'de-sub');
     this.promptStarterEl = this.el('p', 'de-starter');
     this.promptVocabEl = this.el('div', 'de-vocab-grid');
 
-    card.append(meta, this.promptDeEl, this.promptEnEl, this.promptStarterEl, this.promptVocabEl);
+    const roleplayBox = this.el('div', 'de-roleplay-wrap');
+    const roleplayHead = this.el('span', 'de-badge is-live', '2-PERSON VOICE ROLEPLAY SCRIPT (A & B)');
+    this.roleplayListEl = this.el('ul', 'de-roleplay-list');
+    roleplayBox.append(roleplayHead, this.roleplayListEl);
+
+    card.append(meta, this.promptDeEl, this.promptEnEl, this.promptStarterEl, this.promptVocabEl, roleplayBox);
 
     const actions = this.el('div', 'de-actions');
-    const toggleEnBtn = this.el('button', 'btn-glass', 'Show English cue');
+    const toggleEnBtn = this.el('button', 'btn-glass', 'Hide English cue');
     toggleEnBtn.type = 'button';
     toggleEnBtn.addEventListener('click', () => {
       synth.tap();
@@ -523,19 +556,64 @@ export class DeutschLabController {
   private buildPronouncePanel(): HTMLElement {
     const panel = this.el('section');
     panel.hidden = true;
-    panel.setAttribute('aria-label', 'German Audio and Pronunciation Check');
+    panel.setAttribute('aria-label', 'Day 1 Survival German and Pronunciation Check');
+
+    const toolbar = this.el('div', 'de-toolbar');
+    const filterRow = this.el('div', 'de-chip-row');
+    const filterDefs: Array<[PhraseFilter, string]> = [
+      ['DAY1', 'Day 1 Basics'],
+      ['A1', 'A1'],
+      ['A2', 'A2'],
+      ['B1', 'B1'],
+      ['ALL', 'ALL'],
+    ];
+    for (const [lvl, label] of filterDefs) {
+      const btn = this.el('button', 'de-chip', label);
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(lvl === this.phraseFilter));
+      btn.addEventListener('click', () => {
+        synth.tap();
+        this.phraseFilter = lvl;
+        this.phraseIndex = 0;
+        this.renderPronounce();
+      });
+      this.phraseFilterChips.set(lvl, btn);
+      filterRow.appendChild(btn);
+    }
+
+    const guideBtn = this.el('button', 'de-chip', 'How letters sound');
+    guideBtn.type = 'button';
+    guideBtn.setAttribute('aria-pressed', 'false');
+    guideBtn.addEventListener('click', () => {
+      synth.tap();
+      const hidden = this.soundGuidePanel.classList.toggle('hidden');
+      guideBtn.setAttribute('aria-pressed', String(!hidden));
+    });
+    toolbar.append(filterRow, guideBtn);
+
+    this.soundGuidePanel = this.el('div', 'de-sound-guide hidden');
+    const sgTitle = this.el('span', 'de-badge', '20-SECOND READING CHEAT SHEET');
+    const sgGrid = this.el('div', 'de-sound-grid');
+    for (const item of GERMAN_SOUND_GUIDE) {
+      const box = this.el('div', 'de-sound-item');
+      const sym = this.el('strong', '', item.symbol);
+      const desc = this.el('small', '', `${item.sound} · ${item.example}`);
+      box.append(sym, desc);
+      sgGrid.appendChild(box);
+    }
+    this.soundGuidePanel.append(sgTitle, sgGrid);
 
     this.phraseStripEl = this.el('div', 'de-phrase-list');
     this.phraseStripEl.setAttribute('aria-label', 'Choose a phrase');
 
     const card = this.el('div', 'de-card');
     const meta = this.el('div', 'de-card-meta');
-    this.pronLevelEl = this.el('span', '', 'A1 · GREETING');
+    this.pronLevelEl = this.el('span', '', 'DAY 1 · SURVIVAL');
     const voiceHint = this.el('span', '', 'VOICE de-DE');
     meta.append(this.pronLevelEl, voiceHint);
 
     this.pronDeEl = this.el('h3', 'de-specimen');
-    this.pronDeEl.style.fontSize = 'clamp(20px, 3vw, 25px)';
+    this.pronDeEl.style.fontSize = 'clamp(22px, 3.4vw, 28px)';
     this.pronEnEl = this.el('p', 'de-sub');
     this.pronPhoneticEl = this.el('p', 'de-phonetic');
 
@@ -547,21 +625,21 @@ export class DeutschLabController {
       this.meterBarsWrap.appendChild(bar);
     }
 
-    this.pronResultEl = this.el('div', 'de-feedback', 'Listen at 1.0x or 0.75x, then test your pronunciation.');
+    this.pronResultEl = this.el('div', 'de-feedback', 'Start here: play 0.75x Slow, read the phonetic line, then repeat aloud.');
     card.append(meta, this.pronDeEl, this.pronEnEl, this.pronPhoneticEl, this.meterBarsWrap, this.pronResultEl);
 
     const actions = this.el('div', 'de-actions');
     const normalBtn = this.el('button', 'btn-glass', 'Play 1.0x');
     normalBtn.type = 'button';
     normalBtn.addEventListener('click', () => {
-      const p = GERMAN_PHRASES[this.phraseIndex];
+      const p = this.currentPhrase();
       this.speak(p.de, 1.0);
     });
 
     const slowBtn = this.el('button', 'btn-glass', 'Play 0.75x Slow');
     slowBtn.type = 'button';
     slowBtn.addEventListener('click', () => {
-      const p = GERMAN_PHRASES[this.phraseIndex];
+      const p = this.currentPhrase();
       this.speak(p.de, 0.75);
     });
 
@@ -574,9 +652,10 @@ export class DeutschLabController {
     nextPhraseBtn.addEventListener('click', () => {
       synth.tap();
       this.stopRecognition();
-      this.phraseIndex = (this.phraseIndex + 1) % GERMAN_PHRASES.length;
+      const list = this.filteredPhrases();
+      this.phraseIndex = (this.phraseIndex + 1) % list.length;
       this.pronResultEl.className = 'de-feedback';
-      this.pronResultEl.textContent = 'Listen at 1.0x or 0.75x, then test your pronunciation.';
+      this.pronResultEl.textContent = 'Play 0.75x Slow, read the phonetic line, then repeat aloud.';
       this.renderPronounce();
     });
 
@@ -598,7 +677,7 @@ export class DeutschLabController {
     const checkTypeBtn = this.el('button', 'btn-accent', 'Check typing');
     checkTypeBtn.type = 'button';
     const evaluateTyped = () => {
-      const phrase = GERMAN_PHRASES[this.phraseIndex];
+      const phrase = this.currentPhrase();
       const typed = this.typingInput.value.trim();
       if (!typed) return;
       const pct = similarityPercent(phrase.de, typed);
@@ -621,7 +700,7 @@ export class DeutschLabController {
         'SpeechRecognition is unavailable in this browser — Typing Practice Mode is active.';
     }
 
-    panel.append(this.phraseStripEl, card, actions, this.typingFallbackWrap);
+    panel.append(toolbar, this.soundGuidePanel, this.phraseStripEl, card, actions, this.typingFallbackWrap);
     return panel;
   }
 
@@ -686,7 +765,24 @@ export class DeutschLabController {
     this.weakListEl = this.el('ul', 'de-weak-list');
     weakCard.append(weakHead, this.weakListEl);
 
-    panel.append(stats, actions, weakCard);
+    const rulesCard = this.el('div', 'de-card');
+    const rulesHead = this.el('span', 'de-badge is-live', 'BEGINNER ARTICLE SHORTCUTS (DER / DIE / DAS)');
+    const rulesList = this.el('ul', 'de-weak-list');
+    for (const r of ARTICLE_RULES) {
+      const li = this.el('li', 'de-weak-item');
+      const left = this.el('div');
+      left.style.display = 'flex';
+      left.style.alignItems = 'center';
+      left.style.gap = '8px';
+      const pill = this.el('span', `de-art-pill is-${r.article}`, r.article);
+      const copy = this.el('span', 'text-sm', `${r.rule} (${r.examples})`);
+      left.append(pill, copy);
+      li.appendChild(left);
+      rulesList.appendChild(li);
+    }
+    rulesCard.append(rulesHead, rulesList);
+
+    panel.append(stats, actions, weakCard, rulesCard);
     return panel;
   }
 
@@ -755,6 +851,17 @@ export class DeutschLabController {
     return pool[this.promptIndex % pool.length];
   }
 
+  private filteredPhrases() {
+    if (this.phraseFilter === 'ALL') return GERMAN_PHRASES;
+    const match = GERMAN_PHRASES.filter((p) => p.level === (this.phraseFilter as PhraseLevel));
+    return match.length > 0 ? match : GERMAN_PHRASES;
+  }
+
+  private currentPhrase() {
+    const pool = this.filteredPhrases();
+    return pool[this.phraseIndex % pool.length];
+  }
+
   private recordStudyDay(): void {
     const today = todayStamp();
     if (this.vault.lastStudyDate === today) return;
@@ -808,6 +915,12 @@ export class DeutschLabController {
     this.blitzFeedbackEl.textContent = correct
       ? `Richtig! ${noun.article} ${noun.noun} (${noun.en})`
       : `Not quite — it is "${noun.article} ${noun.noun}" (${noun.en}). Added to Vault.`;
+    this.blitzRuleEl.textContent = explainArticle(noun);
+    this.blitzRuleEl.classList.remove('hidden');
+
+    if (this.autoSpeakBlitz) {
+      this.speak(`${noun.article} ${noun.noun}`, 0.9);
+    }
 
     this.blitzNextBtn.textContent =
       this.cardIndex >= this.deck.length - 1 ? 'Start new round' : 'Next card';
@@ -1017,7 +1130,7 @@ export class DeutschLabController {
       return;
     }
 
-    const phrase = GERMAN_PHRASES[this.phraseIndex];
+    const phrase = this.currentPhrase();
     const rec = new SR();
     rec.lang = 'de-DE';
     rec.interimResults = false;
@@ -1093,8 +1206,10 @@ export class DeutschLabController {
     }
     if (!this.cardLocked) {
       this.blitzPluralEl.textContent = '';
+      this.blitzRuleEl.textContent = '';
+      this.blitzRuleEl.classList.add('hidden');
       this.blitzFeedbackEl.className = 'de-feedback';
-      this.blitzFeedbackEl.textContent = 'Select the matching German grammatical gender.';
+      this.blitzFeedbackEl.textContent = 'New to German? Tap Hear, pick der / die / das, and learn the ending rule.';
       this.blitzNextBtn.textContent = 'Skip card';
     }
 
@@ -1166,17 +1281,45 @@ export class DeutschLabController {
         return chip;
       })
     );
+
+    const turns = TOPIC_ROLEPLAYS[p.topic];
+    this.roleplayListEl.replaceChildren(
+      ...turns.map((turn) => {
+        const li = this.el('li', 'de-roleplay-row');
+        const speaker = this.el('span', `de-speaker is-${turn.speaker.toLowerCase()}`, turn.speaker);
+        const body = this.el('div', 'de-roleplay-copy');
+        const deLine = this.el('strong', '', turn.de);
+        const metaLine = this.el('small', '', `${turn.phonetic} — ${turn.en}`);
+        body.append(deLine, metaLine);
+
+        const playBtn = this.el('button', 'btn-glass', 'Play');
+        playBtn.type = 'button';
+        playBtn.style.minHeight = '40px';
+        playBtn.style.padding = '0 10px';
+        playBtn.addEventListener('click', () => {
+          synth.tap();
+          this.speak(turn.de, 0.85);
+        });
+        li.append(speaker, body, playBtn);
+        return li;
+      })
+    );
   }
 
   private renderPronounce(): void {
-    const start = Math.max(0, this.phraseIndex - 3);
-    const slice = GERMAN_PHRASES.slice(start, start + 8);
+    for (const [lvl, btn] of this.phraseFilterChips.entries()) {
+      btn.setAttribute('aria-pressed', String(lvl === this.phraseFilter));
+    }
+    const pool = this.filteredPhrases();
+    const safeIdx = this.phraseIndex % pool.length;
+    const start = Math.max(0, safeIdx - 2);
+    const slice = pool.slice(start, start + 6);
     this.phraseStripEl.replaceChildren(
       ...slice.map((ph, offset) => {
         const idx = start + offset;
-        const btn = this.el('button', 'de-phrase-pill', `${ph.level} · ${ph.category}`);
+        const btn = this.el('button', 'de-phrase-pill', ph.de);
         btn.type = 'button';
-        btn.setAttribute('aria-pressed', String(idx === this.phraseIndex));
+        btn.setAttribute('aria-pressed', String(idx === safeIdx));
         btn.addEventListener('click', () => {
           synth.tap();
           this.phraseIndex = idx;
@@ -1186,11 +1329,11 @@ export class DeutschLabController {
       })
     );
 
-    const p = GERMAN_PHRASES[this.phraseIndex];
-    this.pronLevelEl.textContent = `${p.level} · ${p.category.toUpperCase()} (${this.phraseIndex + 1}/${GERMAN_PHRASES.length})`;
+    const p = this.currentPhrase();
+    this.pronLevelEl.textContent = `${p.level} · ${p.category.toUpperCase()} (${safeIdx + 1}/${pool.length})`;
     this.pronDeEl.textContent = p.de;
     this.pronEnEl.textContent = p.en;
-    this.pronPhoneticEl.textContent = `Phonetic: ${p.phonetic}`;
+    this.pronPhoneticEl.textContent = `Say it like: ${p.phonetic}`;
   }
 
   private renderVault(): void {
