@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
+import { MAX_ROOM_PEERS, ROOM_IDLE_TTL_MS, sanitizeDeutschRelay } from './room-protocol';
 
-export const ROOM_IDLE_TTL_MS = 15 * 60 * 1000; // 15 minutes
-export const MAX_ROOM_PEERS = 6;
+export { MAX_ROOM_PEERS, ROOM_IDLE_TTL_MS, sanitizeDeutschRelay };
 
 const TRIVIAL_CODES = new Set([
   '0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999',
@@ -193,7 +193,7 @@ export interface RoomEnv {
 }
 
 /**
- * Per-room Durable Object managing WebSocket signaling, slot assignment (1..6), and presence.
+ * Per-room Durable Object managing WebSocket signaling, slot assignment (1..10), and presence.
  */
 export class RoomSessionDO extends DurableObject<RoomEnv> {
   private getPeers(): Array<{ ws: WebSocket; meta: PeerAttachment }> {
@@ -230,14 +230,14 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
 
     const peers = this.getPeers();
     if (peers.length >= MAX_ROOM_PEERS) {
-      return Response.json({ error: 'This room is full (max 6 people).' }, { status: 409 });
+      return Response.json({ error: 'Room is currently full.' }, { status: 409 });
     }
 
     const usedSlots = new Set(peers.map((p) => p.meta.slot));
     let slot = 1;
     while (usedSlots.has(slot) && slot <= MAX_ROOM_PEERS) slot++;
     if (slot > MAX_ROOM_PEERS) {
-      return Response.json({ error: 'Room full' }, { status: 409 });
+      return Response.json({ error: 'Room is currently full.' }, { status: 409 });
     }
 
     const peerId = `p${slot}-${crypto.randomUUID().slice(0, 8)}`;
@@ -315,6 +315,23 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
             p.ws.send(notice);
           } catch {
             // Ignore
+          }
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'deutsch') {
+      if (message.length > 2048) return;
+      const relay = sanitizeDeutschRelay(data, sender);
+      if (!relay) return;
+      const serialized = JSON.stringify(relay);
+      for (const p of this.getPeers()) {
+        if (p.meta.peerId !== sender.peerId) {
+          try {
+            p.ws.send(serialized);
+          } catch {
+            // Ignore stale socket
           }
         }
       }

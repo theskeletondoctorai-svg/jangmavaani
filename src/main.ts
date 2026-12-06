@@ -30,6 +30,13 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
   },
   onRemoteStream: (m, s) => room.attachRemoteStream(m, s),
   onSpeakingChange: (i, s) => room.setSpeaking(i, s),
+  onWsPacket: (p) => {
+    if (p.type === 'deutsch') {
+      const fromId = typeof p.from === 'string' ? p.from : 'peer';
+      const fromName = typeof p.fromName === 'string' ? p.fromName : 'Peer';
+      void getGerman().then((g) => g.handleRoomPacket(fromId, fromName, p));
+    }
+  },
   onDataPacket: (m, p) => {
     if (labLink.handle(m, p)) return;
     if (p.t !== 'tap-ping') {
@@ -80,12 +87,44 @@ document
       }
     };
   });
-const room = new RoomUI(rtc, toast, () => {
-  labLink.reset();
-  studio.setLive(false);
-  pings.clear();
-  lobby.renderRecentRooms();
-});
+let germanPromise: Promise<import('./ui/german').DeutschLabController> | undefined;
+const getGerman = async () => {
+  if (!germanPromise) {
+    germanPromise = import('./ui/german')
+      .then(({ DeutschLabController }) => new DeutschLabController(rtc, toast))
+      .catch((err) => {
+        germanPromise = undefined;
+        throw err;
+      });
+  }
+  return germanPromise;
+};
+document
+  .querySelectorAll<HTMLButtonElement>('[data-open-deutsch]')
+  .forEach((button) => {
+    button.onclick = async () => {
+      synth.tap();
+      try {
+        (await getGerman()).open();
+      } catch {
+        toast('Could not open Deutsch Lab. Please try again.');
+      }
+    };
+  });
+const room = new RoomUI(
+  rtc,
+  toast,
+  () => {
+    labLink.reset();
+    studio.setLive(false);
+    pings.clear();
+    lobby.renderRecentRooms();
+    void germanPromise?.then((g) => g.renderAll()).catch(() => {});
+  },
+  (member, packet) => {
+    void getGerman().then((g) => g.handleRoomPacket(member.peerId, member.name, packet));
+  }
+);
 lobby = new LobbyUI(rtc, room, toast, () => studio.setLive(true));
 studio = setupStudio(lobby, rtc, toast);
 let lastPing = -Infinity;
@@ -130,6 +169,11 @@ document.addEventListener('pointerdown', () => void synth.unlock(), {
   passive: true,
 });
 document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    toggleCommandPalette();
+    return;
+  }
   if (
     e.ctrlKey ||
     e.metaKey ||
@@ -144,6 +188,169 @@ document.addEventListener('keydown', (e) => {
     document.querySelector<HTMLDialogElement>('#helpDialog')!.showModal();
   if (rtc.joined && e.key === 'm') void rtc.setMicrophone(!rtc.micOn);
   if (rtc.joined && e.key === 'v') void rtc.setCamera(!rtc.camOn);
+});
+
+// ⌘K Quick Command Palette
+interface QuickCommand {
+  label: string;
+  hint: string;
+  shortcut?: string;
+  run: () => void | Promise<void>;
+}
+const cmdDialog = document.getElementById('commandDialog') as HTMLDialogElement | null;
+const cmdSearch = document.getElementById('cmdSearch') as HTMLInputElement | null;
+const cmdList = document.getElementById('cmdList') as HTMLUListElement | null;
+let cmdSelectedIdx = 0;
+
+function availableCommands(): QuickCommand[] {
+  const list: QuickCommand[] = [
+    {
+      label: 'Deutsch Lab · Der/Die/Das & Voice',
+      hint: rtc.joined ? 'Synced room German practice' : 'Solo German practice mode',
+      run: async () => (await getGerman()).open('blitz'),
+    },
+    {
+      label: 'Deutsch Lab · Live Speaking Prompts',
+      hint: 'Shared topic cards + vocab chips',
+      run: async () => (await getGerman()).open('prompts'),
+    },
+    {
+      label: 'Deutsch Lab · Progress Vault',
+      hint: 'Missed words & spaced-repetition queue',
+      run: async () => (await getGerman()).open('vault'),
+    },
+    {
+      label: 'Signal Lab · Rhythm & Echo Scope',
+      hint: 'Synthesized 8-step sequencer & RTT trace',
+      run: () => {
+        document.querySelector<HTMLButtonElement>('[data-open-lab]')?.click();
+      },
+    },
+    {
+      label: synth.isEnabled() ? 'Mute interface audio' : 'Enable interface audio',
+      hint: 'Web Audio detents & chimes',
+      shortcut: 'S',
+      run: () => sound.click(),
+    },
+    {
+      label: 'Open Field Guide & Shortcuts',
+      hint: 'Help & studio manual',
+      shortcut: '?',
+      run: () => document.querySelector<HTMLDialogElement>('#helpDialog')?.showModal(),
+    },
+  ];
+  if (!rtc.joined) {
+    list.push(
+      {
+        label: 'Generate new 4-digit room code',
+        hint: 'Allocate a fresh frequency',
+        run: () => void lobby.generateCode(),
+      },
+      {
+        label: 'Toggle Hardware Blueprint wireframe',
+        hint: 'X-ray CAD mesh mode',
+        shortcut: 'B',
+        run: () => studio.toggleBlueprint(),
+      }
+    );
+  } else {
+    list.push(
+      {
+        label: rtc.micOn ? 'Mute microphone' : 'Unmute microphone',
+        hint: 'Live call audio toggle',
+        shortcut: 'M',
+        run: () => void rtc.setMicrophone(!rtc.micOn),
+      },
+      {
+        label: rtc.camOn ? 'Turn camera off' : 'Turn camera on',
+        hint: 'Live call video toggle',
+        shortcut: 'V',
+        run: () => void rtc.setCamera(!rtc.camOn),
+      },
+      {
+        label: 'Invite friends to room',
+        hint: 'Open 4-digit code & QR Sync Pass',
+        run: () => room.openInviteDialog(),
+      }
+    );
+  }
+  return list;
+}
+
+function renderCommands(): void {
+  if (!cmdList || !cmdSearch) return;
+  const q = cmdSearch.value.trim().toLowerCase();
+  const filtered = availableCommands().filter(
+    (c) => !q || c.label.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q)
+  );
+  if (cmdSelectedIdx >= filtered.length) cmdSelectedIdx = 0;
+
+  cmdList.replaceChildren(
+    ...filtered.map((cmd, idx) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `cmd-item${idx === cmdSelectedIdx ? ' is-selected' : ''}`;
+      const left = document.createElement('div');
+      const strong = document.createElement('div');
+      strong.style.fontWeight = '600';
+      strong.textContent = cmd.label;
+      const small = document.createElement('small');
+      small.textContent = cmd.hint;
+      left.append(strong, small);
+      btn.appendChild(left);
+      if (cmd.shortcut) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = cmd.shortcut;
+        btn.appendChild(kbd);
+      }
+      btn.addEventListener('click', () => {
+        synth.tap();
+        cmdDialog?.close();
+        void cmd.run();
+      });
+      li.appendChild(btn);
+      return li;
+    })
+  );
+}
+
+function toggleCommandPalette(): void {
+  if (!cmdDialog || !cmdSearch) return;
+  if (cmdDialog.open) {
+    cmdDialog.close();
+    return;
+  }
+  cmdSearch.value = '';
+  cmdSelectedIdx = 0;
+  renderCommands();
+  cmdDialog.showModal();
+  cmdSearch.focus();
+}
+
+document.getElementById('openCmdBtn')?.addEventListener('click', () => {
+  synth.tap();
+  toggleCommandPalette();
+});
+cmdSearch?.addEventListener('input', () => {
+  cmdSelectedIdx = 0;
+  renderCommands();
+});
+cmdSearch?.addEventListener('keydown', (e) => {
+  const buttons = cmdList?.querySelectorAll<HTMLButtonElement>('.cmd-item') ?? [];
+  if (!buttons.length) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    cmdSelectedIdx = (cmdSelectedIdx + 1) % buttons.length;
+    renderCommands();
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    cmdSelectedIdx = (cmdSelectedIdx - 1 + buttons.length) % buttons.length;
+    renderCommands();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    buttons[cmdSelectedIdx]?.click();
+  }
 });
 window.addEventListener('online', () => rtc.onOnline());
 window.addEventListener('offline', () => rtc.onOffline());

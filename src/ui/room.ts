@@ -61,6 +61,7 @@ export class RoomUI {
   private rtc: RoomRtcEngine;
   private onToast: (msg: string) => void;
   private onLeaveDone: () => void;
+  private onDeutschPacket?: (member: RoomMember, packet: Record<string, unknown>) => void;
 
   private roomSection = document.getElementById('room')!;
   private grid = document.getElementById('grid')!;
@@ -115,10 +116,16 @@ export class RoomUI {
   private watchCtrl: WatchTogetherController | null = null;
   private watchLoading: Promise<WatchTogetherController> | null = null;
 
-  constructor(rtc: RoomRtcEngine, onToast: (msg: string) => void, onLeaveDone: () => void) {
+  constructor(
+    rtc: RoomRtcEngine,
+    onToast: (msg: string) => void,
+    onLeaveDone: () => void,
+    onDeutschPacket?: (member: RoomMember, packet: Record<string, unknown>) => void
+  ) {
     this.rtc = rtc;
     this.onToast = onToast;
     this.onLeaveDone = onLeaveDone;
+    this.onDeutschPacket = onDeutschPacket;
     this.wireUi();
   }
 
@@ -566,10 +573,13 @@ export class RoomUI {
     }
 
     const total = 1 + this.rtc.members.size;
-    this.countEl.textContent = `${total} / 6`;
+    this.countEl.textContent = `${total} ONLINE`;
     this.peopleCount.textContent = String(total);
     this.roomEmpty.classList.toggle('hidden', total > 1);
+    this.grid.dataset.peers = String(total);
     this.grid.classList.toggle('solo', total === 1);
+    this.grid.classList.toggle('dense-6', total >= 5 && total <= 6);
+    this.grid.classList.toggle('dense-10', total >= 7);
 
     // Update RTT / signal indicator
     const rtts = Array.from(this.rtc.members.values())
@@ -1227,6 +1237,10 @@ export class RoomUI {
     }
     if (d.t === 'watchState') {
       void this.getWatch().then((w) => w.handlePacket(member, d));
+      return;
+    }
+    if (d.t === 'de-sync') {
+      this.onDeutschPacket?.(member, d);
     }
   }
 

@@ -4,14 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" content="#06080B" />
-  <meta name="description" content="Jangamavani — private 4-digit rooms for voice, video, chat, and chess. Up to six friends, zero accounts, and 15-minute auto-expiry." />
+  <meta name="description" content="Jangamavani — private 4-digit rooms for voice, video, chat, chess, and Deutsch Lab. Zero accounts and 15-minute auto-expiry." />
   <meta name="author" content="ASH" />
   <title>Jangamavaani Signal Studio · Private 4-Digit Rooms</title>
   <link rel="canonical" href="https://jangamavaani.theskeletondoctorai.workers.dev/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://jangamavaani.theskeletondoctorai.workers.dev/" />
   <meta property="og:title" content="Jangamavaani Signal Studio · Private 4-Digit Rooms" />
-  <meta property="og:description" content="Open a collision-safe 4-digit room in seconds. Peer-to-peer audio, video, chat, polls, and chess for up to six people." />
+  <meta property="og:description" content="Open a collision-safe 4-digit room in seconds. Peer-to-peer audio, video, chat, polls, chess, and Deutsch Lab." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Jangamavaani Signal Studio · Private 4-Digit Rooms" />
   <meta name="twitter:description" content="Open a collision-safe 4-digit room in seconds for voice, video, chat, and chess." />
@@ -29,7 +29,7 @@
         "applicationCategory": "CommunicationApplication",
         "operatingSystem": "Web, Android, iOS",
         "inLanguage": "en-IN",
-        "description": "Private 4-digit room voice, video, chat, and chess app for small circles of up to six people with zero accounts and 15-minute idle expiry.",
+        "description": "Private 4-digit room voice, video, chat, chess, and German study app with zero accounts and 15-minute idle expiry.",
         "author": {
           "@type": "Person",
           "name": "ASH"
@@ -66,10 +66,10 @@
           },
           {
             "@type": "Question",
-            "name": "How many people can join one Jangamavani room?",
+            "name": "What can people do inside a Jangamavani room?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Up to six people can join each room for peer-to-peer voice, video, screen sharing, ephemeral chat, voice notes, polls, and chess."
+              "text": "Invited participants can join with a 4-digit room code for peer-to-peer voice, video, screen sharing, ephemeral chat, voice notes, polls, chess, and Deutsch Lab."
             }
           }
         ]
@@ -110,7 +110,8 @@
 <symbol id="i-radio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M7.5 7.5a6.5 6.5 0 0 0 0 9m9-9a6.5 6.5 0 0 1 0 9M4 4a11 11 0 0 0 0 16M20 4a11 11 0 0 1 0 16"/></symbol>
 <symbol id="i-loupe" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6m-3-3v6"/></symbol>
 <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 8a9 9 0 1 1 0 8m0-12v5h5m3 3 4-4"/></symbol>
-<symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16c0-3 6-3 6 0m3-6h5m-5 4h4"/></symbol></defs>
+<symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16c0-3 6-3 6 0m3-6h5m-5 4h4"/></symbol>
+<symbol id="i-lang" viewBox="0 0 24 24"><path d="M4 5h8M8 3v2c0 4.5-2 7.5-4.5 9.5M6 9.5c1.2 1.8 2.8 3.2 4.5 4.2M14 19l3.5-9 3.5 9m-5.8-3h4.6"/></symbol></defs>
   </svg>
 
   <!-- Subtle Procedural Film-Grain Overlay (2.5% tactile texture) -->
@@ -130,6 +131,7 @@
     <nav class="section-nav" aria-label="Workspace navigation"><a href="#lobby" class="current">Studio</a><button type="button" id="inspectNav">Hardware</button><a href="#guide">Field guide</a></nav>
     <div class="edge-hud"><div class="spectrum" id="spectrum" aria-label="Audio spectrum"></div><div><span class="mini">EDGE TELEMETRY</span><b id="edgeStatus">Measuring…</b></div></div>
     <button id="soundToggle" class="round-tool" aria-pressed="true" aria-label="Toggle interface sound" title="Interface sound (S)"><svg class="icon"><use id="soundIconUse" href="#i-speaker"/></svg></button>
+    <button id="openCmdBtn" type="button" class="cmd-trigger mono" aria-label="Quick command palette (Command K)" title="Quick commands (⌘K)">⌘K</button>
     <button id="lobbySettings" class="round-tool" aria-label="Studio settings" title="Studio settings"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></button>
     <button id="installApp" class="btn-glass" hidden>Install</button>
   </div></header>
@@ -185,12 +187,17 @@
       <span class="lab-dock-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <span class="lab-launch-copy"><strong>Signal Lab</strong><small>Rhythm relay &amp; echo scope</small></span>
       <span class="lab-launch-arrow" aria-hidden="true">↗</span>
+    </button>
+    <button class="lab-launch lab-launch-de" type="button" data-open-deutsch>
+      <span class="lab-dock-mark lab-dock-mark-de mono" aria-hidden="true">DE</span>
+      <span class="lab-launch-copy"><strong>Deutsch Lab</strong><small>Articles, prompts &amp; de-DE check</small></span>
+      <span class="lab-launch-arrow" aria-hidden="true">↗</span>
     </button></div>
     <div class="preview-float" hidden><video id="preview" autoplay muted playsinline></video><span id="previewState"></span><span id="previewAvatar" hidden><span id="myInitial"></span><span id="previewName"></span></span></div>
     <div class="studio-baseline"><span><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Peer-to-peer encryption</span><a href="#guide">Open field guide <b>↘</b></a></div>
   </main>
   <section id="guide" class="field-guide"><div class="guide-title"><div class="overline"><i></i> FIELD GUIDE</div><h2>Operator notes</h2></div>
-    <div class="guide-rows"><details open><summary>How do I connect?<b>+</b></summary><p>Enter a callsign and the four digits from your host. To host, generate a code, connect, and share the link or Sync Pass. Each room supports up to six people.</p></details>
+    <div class="guide-rows"><details open><summary>How do I connect?<b>+</b></summary><p>Enter a callsign and the four digits from your host. To host, generate a code, connect, and share the link or Sync Pass. Rooms connect peers directly with no accounts required.</p></details>
     <details><summary>How does the transceiver work?<b>+</b></summary><p>Select a digit, then turn the knurled bezel. Each click advances one digit. Flick the bezel to generate a room code, or use the arrow keys on the dial. Hold Shift over the instrument to inspect the internal geometry.</p><button type="button" id="inspectButton" class="guide-button">Inspect assembly ↗</button></details>
     <details><summary>What happens to my room?<b>+</b></summary><p>Voice, video, and chat travel between peers using WebRTC. Rooms expire after 15 minutes of inactivity. Microphone and camera controls start off.</p></details>
     <details><summary>How do I send a ping?<b>+</b></summary><p>With a peer connected, tap an empty part of the call stage or choose Tap to ping. A cyan ripple appears on the other device.</p></details>
@@ -207,7 +214,7 @@
               <svg class="icon"><use href="#i-copy"/></svg>
               <span>Copy</span>
             </button>
-            <span id="count" class="btn-glass mono" style="min-height:44px;">1 / 6</span>
+            <span id="count" class="btn-glass mono" style="min-height:44px;">1 ONLINE</span>
             <span id="statusPill" class="status-pill" data-status="connecting">
               <span id="statusDot" class="status-dot" data-status="connecting"></span>
               <span id="statusLabel">Connecting</span>
@@ -263,7 +270,7 @@
             <button type="button" id="pingButton" class="ping-button" title="Send a peer-to-peer ping"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg> Tap to ping</button><div id="grid" class="video-grid"></div>
             <div id="roomEmpty" class="empty-room">
               <h2 style="margin:0 0 8px;font-size:20px;font-weight:700;letter-spacing:-0.03em;">Good company is one invite away</h2>
-              <p style="margin:0 0 16px;font-size:13px;color:var(--ink-2);">Share the 4-digit code or direct link to invite up to five friends.</p>
+              <p style="margin:0 0 16px;font-size:13px;color:var(--ink-2);">Share the 4-digit code or direct link to invite friends.</p>
               <button id="emptyInvite" type="button" class="btn-accent btn-magnetic">Share invite</button>
             </div>
             <div id="reactionFloat" aria-hidden="true"></div>
@@ -289,6 +296,10 @@
             <button id="openChess" type="button" class="btn-glass">
               <svg class="icon"><use href="#i-chess"/></svg>
               <span>Chess</span>
+            </button>
+            <button id="openDeutsch" type="button" class="btn-glass" data-open-deutsch>
+              <svg class="icon"><use href="#i-lang"/></svg>
+              <span>Deutsch</span>
             </button>
             <button id="activitiesBtn" type="button" class="btn-glass">
               <svg class="icon"><use href="#i-grid"/></svg>
@@ -620,7 +631,7 @@
     </div>
     <ol style="padding-left:20px;line-height:1.8;font-size:14px;">
       <li>Generate a four-digit code, or hold Generate new code to create and enter a room.</li>
-      <li>Share the 4-digit code, direct link, or QR code with up to five friends.</li>
+      <li>Share the 4-digit code, direct link, or QR code with friends.</li>
       <li>Talk, share photos or voice notes, run polls, or play chess peer-to-peer.</li>
     </ol>
     <p style="font-size:12px;color:var(--ink-muted);">Shortcuts: <code>M</code> mute, <code>V</code> camera, <code>B</code> blueprint, <code>S</code> sound, <code>?</code> guide.</p>
@@ -633,6 +644,15 @@
       <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <p style="font-size:13px;color:var(--ink-2);">This mobile browser does not expose screen capture to web pages. You can still watch shared screens from desktop peers or flip to your rear camera.</p>
+  </dialog>
+
+  <!-- ⌘K QUICK COMMAND PALETTE -->
+  <dialog id="commandDialog" aria-label="Quick Command Palette">
+    <div class="cmd-head">
+      <input id="cmdSearch" type="search" class="dark-input" placeholder="Search studio commands (Deutsch Lab, Signal Lab, Blueprint…)" autocomplete="off" />
+      <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close command palette"><svg class="icon"><use href="#i-x"/></svg></button>
+    </div>
+    <ul id="cmdList" class="cmd-list" role="listbox" aria-label="Available commands"></ul>
   </dialog>
 
   <script type="module" src="/src/main.ts"></script>

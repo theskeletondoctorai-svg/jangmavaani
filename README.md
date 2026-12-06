@@ -1,6 +1,6 @@
 # Jangamavaani Signal Studio
 
-Signal Studio is a four-digit voice, video, and chat workspace for up to six people, created by **ASH**. The frontend uses Vite, TypeScript, Three.js, and Web Audio. Cloudflare Workers and Durable Objects allocate room codes and coordinate WebRTC connections.
+Signal Studio is a private four-digit voice, video, chat, and German study workspace, created by **ASH**. The frontend uses Vite, TypeScript, Three.js, and Web Audio. Cloudflare Workers and Durable Objects allocate room codes and coordinate WebRTC connections.
 
 ## Run the complete app
 

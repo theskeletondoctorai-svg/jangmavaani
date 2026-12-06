@@ -8,7 +8,7 @@
 
 ### What Is Preserved Intact
 - **Cloudflare Worker & Durable Objects (`worker/index.ts`, `worker/room-do.ts`, `worker/rate-limit.ts`, `worker/security.ts`):**
-  - `/api/health`, `/api/ice` (server-side TURN/STUN proxy), `/api/rooms`, `/api/rooms/join` (5-attempts/min rate limit), `/api/rooms/:code/ws` (up to 6 peers), 15-minute idle TTL.
+  - `/api/health`, `/api/ice` (server-side TURN/STUN proxy), `/api/rooms`, `/api/rooms/join` (5-attempts/min rate limit), `/api/rooms/:code/ws` (WebSocket signaling + room-synced relays), 15-minute idle TTL.
   - Strict CSP (`default-src 'self'`), CORS allowlist, HSTS, `sitemap.xml`, `robots.txt`, `llms.txt`, Google verification files, and `WebApplication` + `FAQPage` JSON-LD (`en-IN`).
 - **Procedural 3D Engine (`src/three/*`) & Web Audio (`src/audio/synth.ts`):**
   - Real-millimetre SDF + CCW Lathe geometry (`0.05 mm` bevels), dual `MeshPhysicalMaterial`, PMREM studio, 5-beat `CUES` (`hero` → `closeup` 1/12× → `apart` → `around` → `rebuild`), Blueprint `EdgesGeometry` toggle, adaptive FPS watchdog, `visibilitychange` pause, and `deviceMemory <= 2` / `prefers-reduced-motion` fallback.

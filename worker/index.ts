@@ -323,7 +323,7 @@ export default {
             {
               error:
                 err.reason === 'full'
-                  ? 'This room already has six people. Create a new 4-digit room.'
+                  ? 'Room is currently full.'
                   : 'Unable to join this room right now.',
             },
             { status: verifyRes.status }
@@ -358,7 +358,12 @@ export default {
       if (!verifyRes.ok) {
         return respond(
           Response.json(
-            { error: 'Room not found or expired' },
+            {
+              error:
+                verifyRes.status === 409
+                  ? 'Room is currently full.'
+                  : 'Room not found or expired',
+            },
             { status: verifyRes.status }
           )
         );

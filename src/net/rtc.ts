@@ -7,6 +7,7 @@ export interface RtcCallbacks {
   onRemoteStream(member: RoomMember, stream: MediaStream): void;
   onSpeakingChange(id: string, speaking: boolean): void;
   onDataPacket(member: RoomMember, packet: Record<string, unknown>): void;
+  onWsPacket?(packet: Record<string, unknown>): void;
   onSystemMessage(text: string): void;
   onNotice(text: string): void;
   onPreviewUpdate(): void;
@@ -64,6 +65,7 @@ export class RoomRtcEngine {
   private shareSeq = 0;
   private poorSamples = 0;
   private adaptationBusy = false;
+  private manualCamChoice = false;
   private iceServers: RTCIceServer[] = [];
 
   private readonly cb: RtcCallbacks;
@@ -168,6 +170,7 @@ export class RoomRtcEngine {
       }
     }
     await Promise.allSettled(tasks);
+    if (kind === 'video') this.applyMeshScaling();
   }
 
   private watchLocalMic(): void {
@@ -254,8 +257,11 @@ export class RoomRtcEngine {
     }
   }
 
-  async setCamera(on: boolean, force = false): Promise<void> {
+  async setCamera(on: boolean, force = false, autoAdjust = false): Promise<void> {
     if (this.sharing) return;
+    if (!autoAdjust && this.joined) {
+      this.manualCamChoice = on;
+    }
     const seq = ++this.camSeq;
     const gen = this.generation;
 
@@ -442,6 +448,16 @@ export class RoomRtcEngine {
     }
   }
 
+  sendWs(packet: Record<string, unknown>): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      this.ws.send(JSON.stringify(packet));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   broadcast(packet: Record<string, unknown>): number {
     let count = 0;
     for (const m of this.members.values()) {
@@ -461,6 +477,7 @@ export class RoomRtcEngine {
     this.code = code;
     this.name = name;
     this.joining = true;
+    this.manualCamChoice = false;
     this.reconnectAttempt = 0;
     const gen = ++this.generation;
 
@@ -546,8 +563,21 @@ export class RoomRtcEngine {
           const member = this.ensureMember(peer.peerId, peer.slot, peer.name);
           this.ensurePeerConnection(member, true);
         }
+        if (peers.length >= 5) {
+          if (this.autoQuality) this.quality = 'light';
+          if (this.camOn && !this.sharing && !this.manualCamChoice) {
+            void this.setCamera(false, false, true);
+            this.cb.onNotice('Audio-first mode enabled for smooth multi-party audio. Toggle Camera anytime.');
+          }
+        }
+        this.applyMeshScaling();
         this.cb.onMembersChange();
         onFirstWelcome?.();
+        return;
+      }
+
+      if (msg.type === 'deutsch') {
+        this.cb.onWsPacket?.(msg);
         return;
       }
 
@@ -565,6 +595,7 @@ export class RoomRtcEngine {
           this.cb.onSystemMessage(`${member.name} joined the room.`);
         }
         this.ensurePeerConnection(member, false);
+        this.applyMeshScaling();
         this.cb.onStatusChange('live', 'Live');
         this.cb.onMembersChange();
         return;
@@ -779,6 +810,55 @@ export class RoomRtcEngine {
         this.wireDataChannel(m, ev.channel, polite);
       };
     }
+    this.applyMeshScalingForMember(m);
+  }
+
+  private applyMeshScaling(): void {
+    const totalPeers = 1 + this.members.size;
+    if (totalPeers > 5 && this.autoQuality && this.quality !== 'light' && !this.sharing) {
+      this.quality = 'light';
+      if (this.camOn && !this.adaptationBusy) {
+        this.adaptationBusy = true;
+        void this.setCamera(true, true, true).finally(() => {
+          this.adaptationBusy = false;
+          this.cb.onControlsSync();
+        });
+      }
+    }
+    for (const m of this.members.values()) {
+      this.applyMeshScalingForMember(m);
+    }
+  }
+
+  private applyMeshScalingForMember(m: RoomMember): void {
+    if (!m.pc || m.pc.signalingState === 'closed') return;
+    const totalPeers = 1 + this.members.size;
+    const isLarge = totalPeers > 5;
+    const targetBitrate = isLarge
+      ? totalPeers >= 8
+        ? 110_000
+        : 180_000
+      : this.quality === 'clear'
+        ? 1_200_000
+        : this.quality === 'balanced'
+          ? 600_000
+          : 240_000;
+    const targetFps = isLarge ? (totalPeers >= 8 ? 8 : 12) : this.quality === 'clear' ? 24 : this.quality === 'balanced' ? 20 : 12;
+
+    for (const sender of m.pc.getSenders()) {
+      if (sender.track?.kind !== 'video') continue;
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) {
+          params.encodings = [{}];
+        }
+        params.encodings[0].maxBitrate = targetBitrate;
+        params.encodings[0].maxFramerate = targetFps;
+        void sender.setParameters(params).catch(() => {});
+      } catch {
+        // Browser does not allow synchronous get/setParameters cleanly in this state
+      }
+    }
   }
 
   private wireDataChannel(m: RoomMember, dc: RTCDataChannel, _polite: boolean): void {
@@ -915,6 +995,7 @@ export class RoomRtcEngine {
     }, 3200);
     this.departures.set(peerId, timer);
     this.cb.onStatusChange('peer-left', 'Peer Left');
+    this.applyMeshScaling();
     this.cb.onMembersChange();
   }
 
@@ -957,7 +1038,7 @@ export class RoomRtcEngine {
         if ((this.members.size >= 3 || this.poorSamples >= 3) && this.quality !== 'light') {
           this.adaptationBusy = true;
           this.quality = this.quality === 'clear' ? 'balanced' : 'light';
-          void this.setCamera(true, true).finally(() => {
+          void this.setCamera(true, true, true).finally(() => {
             this.adaptationBusy = false;
             this.cb.onControlsSync();
           });
