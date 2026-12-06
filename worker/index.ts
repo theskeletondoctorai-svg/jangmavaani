@@ -15,6 +15,7 @@ export interface Env {
   ROOM_REGISTRY: DurableObjectNamespace;
   ROOM_SESSION: DurableObjectNamespace;
   RATE_LIMITER: DurableObjectNamespace;
+  AI?: Ai;
   // Secrets configured via `wrangler secret put` or `.dev.vars`
   METERED_API_KEY?: string;
   METERED_APP_DOMAIN?: string;
@@ -102,7 +103,7 @@ export default {
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
       return respond(
-        Response.json({ ok: true, version: '3.0-motion', codeDigits: 4 })
+        Response.json({ ok: true, version: '3.0-motion', codeDigits: 4, ash: Boolean(env.AI) })
       );
     }
 
@@ -174,6 +175,152 @@ export default {
           { headers: { 'Cache-Control': 'no-store' } }
         )
       );
+    }
+
+    // ASH conversational assistant via Cloudflare Workers AI (rate-limited, edge-only)
+    if (url.pathname === '/api/ash' && request.method === 'POST') {
+      const ip = getClientIp(request);
+      const ashLimiter = env.RATE_LIMITER.get(
+        env.RATE_LIMITER.idFromName(`ash:${ip}`)
+      );
+      const ashCheckRes = await ashLimiter.fetch(
+        'https://limiter/consume?limit=18',
+        { method: 'POST' }
+      );
+      const ashCheck = (await ashCheckRes.json()) as RateCheckResult;
+      if (ashCheck.blocked) {
+        return respond(
+          Response.json(
+            {
+              error: `ASH cooldown active. Try again in ${ashCheck.retryAfterSec}s.`,
+              retryAfterSec: ashCheck.retryAfterSec,
+            },
+            {
+              status: 429,
+              headers: { 'Retry-After': String(ashCheck.retryAfterSec) },
+            }
+          )
+        );
+      }
+
+      const parsed = await readBoundedJson<{
+        prompt?: unknown;
+        history?: unknown;
+        context?: { inRoom?: unknown; peerCount?: unknown; callsign?: unknown };
+      }>(request, 2048);
+      if (!parsed.ok) {
+        return respond(
+          Response.json({ error: parsed.error }, { status: parsed.status })
+        );
+      }
+
+      const prompt = String(parsed.data.prompt ?? '').trim().slice(0, 320);
+      if (!prompt) {
+        return respond(
+          Response.json({ error: 'Ask ASH a question first.' }, { status: 400 })
+        );
+      }
+
+      if (!env.AI) {
+        return respond(
+          Response.json(
+            {
+              reply:
+                'Cloudflare Workers AI link is offline here. Local studio commands, timers, and German lookups remain active.',
+              fallback: true,
+            },
+            { headers: { 'Cache-Control': 'no-store' } }
+          )
+        );
+      }
+
+      const ctx = parsed.data.context ?? {};
+      const callsign = String(ctx.callsign ?? 'Operator').replace(/[^\w .-]/g, '').slice(0, 24) || 'Operator';
+      const inRoom = ctx.inRoom === true;
+      const peerCount =
+        typeof ctx.peerCount === 'number' && Number.isInteger(ctx.peerCount)
+          ? Math.max(1, Math.min(10, ctx.peerCount))
+          : 1;
+
+      const systemPrompt = [
+        'You are ASH, the calm, razor-sharp, Jarvis-style Acoustic Studio Host inside Jangamavaani Signal Studio.',
+        `Operator callsign: ${callsign}. State: ${inRoom ? `Live 4-digit room (${peerCount} online)` : 'Lobby console'}.`,
+        'Reply in 1 to 3 concise sentences. No markdown bloat, no fluff, warm understated wit.',
+        'You help with simple everyday tasks, quick explanations, Signal Studio features (4-digit WebRTC rooms, Blueprint wireframe, Signal Lab, Deutsch Lab, Chess), and beginner German.',
+        'When teaching a German phrase or answering a translation, include the exact German text in quotes like DE: "..." followed by [Say it like: simple phonetics] and the English meaning.',
+      ].join(' ');
+
+      const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+        { role: 'system', content: systemPrompt },
+      ];
+
+      if (Array.isArray(parsed.data.history)) {
+        for (const item of parsed.data.history.slice(-4)) {
+          if (
+            item &&
+            typeof item === 'object' &&
+            (item.role === 'user' || item.role === 'assistant') &&
+            typeof item.content === 'string'
+          ) {
+            messages.push({ role: item.role, content: item.content.slice(0, 240) });
+          }
+        }
+      }
+      messages.push({ role: 'user', content: prompt });
+
+      try {
+        let reply = '';
+        const candidates = [
+          '@cf/meta/llama-3.2-3b-instruct',
+          '@cf/meta/llama-3.1-8b-instruct-fp8',
+        ] as const;
+        let lastErr: unknown = null;
+        for (const model of candidates) {
+          try {
+            const result = (await env.AI.run(model, {
+              messages,
+              max_tokens: 180,
+              temperature: 0.55,
+            })) as { response?: string };
+            reply = String(result?.response ?? '').trim();
+            if (reply) break;
+          } catch (innerErr) {
+            lastErr = innerErr;
+          }
+        }
+        if (!reply && lastErr) {
+          console.error(
+            'ASH AI run failed:',
+            lastErr instanceof Error ? lastErr.message : String(lastErr)
+          );
+        }
+        return respond(
+          Response.json(
+            {
+              reply:
+                reply ||
+                'Remote AI core is resting at the moment. Local commands, timers, and German deck lookups are still ready.',
+              fallback: !reply,
+            },
+            { headers: { 'Cache-Control': 'no-store' } }
+          )
+        );
+      } catch (err) {
+        console.error(
+          'ASH AI failure:',
+          err instanceof Error ? err.message : String(err)
+        );
+        return respond(
+          Response.json(
+            {
+              reply:
+                'Remote AI core is resting at the moment. Local commands, timers, and German deck lookups are still ready.',
+              fallback: true,
+            },
+            { headers: { 'Cache-Control': 'no-store' } }
+          )
+        );
+      }
     }
 
     // Create a collision-safe 4-digit room code (1000-9999, 15-min idle TTL)

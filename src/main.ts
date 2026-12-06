@@ -27,6 +27,7 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
   onMembersChange: () => {
     room.renderPeople();
     labLink.changed();
+    void ashPromise?.then((a) => a.syncTelemetry()).catch(() => {});
   },
   onRemoteStream: (m, s) => room.attachRemoteStream(m, s),
   onSpeakingChange: (i, s) => room.setSpeaking(i, s),
@@ -111,6 +112,138 @@ document
       }
     };
   });
+
+let ashWakeGreetingText = '';
+let ashPromise: Promise<import('./ui/ash').AshController> | undefined;
+const ashFabTimer = document.getElementById('ashFabTimer');
+const getAsh = async () => {
+  if (!ashPromise) {
+    ashPromise = import('./ui/ash')
+      .then(({ AshController }) =>
+        new AshController(
+          {
+            rtc,
+            toast,
+            getCallsign: () =>
+              (document.getElementById('name') as HTMLInputElement | null)?.value.trim() ||
+              rtc.name ||
+              'Operator',
+            createRoom: () => lobby.createAndEnterRoom(),
+            joinCode: (code) => lobby.joinRoom(code),
+            toggleBlueprint: () => {
+              studio.toggleBlueprint();
+            },
+            toggleSound: () => sound.click(),
+            openSignalLab: () => {
+              document.querySelector<HTMLButtonElement>('[data-open-lab]')?.click();
+            },
+            openDeutsch: async (tab) => {
+              (await getGerman()).open(tab);
+            },
+            openChess: () => document.getElementById('openChess')?.click(),
+            openWatch: () => document.getElementById('openWatch')?.click(),
+            openSoundboard: () => document.getElementById('openSoundboard')?.click(),
+            openInvite: () => room.openInviteDialog(),
+            openActivities: () => document.getElementById('activitiesBtn')?.click(),
+            testMic: () => document.getElementById('micTestQuick')?.click(),
+            setFinish: (fin) => {
+              document
+                .querySelector<HTMLButtonElement>(`[data-finish="${fin}"]`)
+                ?.click();
+            },
+            onTimerTick: (txt) => {
+              if (!ashFabTimer) return;
+              ashFabTimer.textContent = txt ?? '';
+              ashFabTimer.classList.toggle('hidden', !txt);
+            },
+          },
+          ashWakeGreetingText || undefined
+        )
+      )
+      .catch((err) => {
+        ashPromise = undefined;
+        throw err;
+      });
+  }
+  return ashPromise;
+};
+
+const ashWakeEl = document.getElementById('ashWake');
+const ashWakeOpen = document.getElementById('ashWakeOpen');
+document.getElementById('ashWakeClose')?.addEventListener('click', () => {
+  ashWakeEl?.classList.add('hidden');
+});
+ashWakeOpen?.addEventListener('click', () => {
+  synth.tap();
+  ashWakeEl?.classList.add('hidden');
+  void getAsh().then((a) => a.open());
+});
+document.getElementById('ashFab')?.addEventListener('click', () => {
+  synth.tap();
+  ashWakeEl?.classList.add('hidden');
+  void getAsh()
+    .then((a) => a.open())
+    .catch(() => toast('Could not open ASH assistant.'));
+});
+
+// Jarvis-inspired ASH arrival greeting on first interaction in session
+let ashGreeted = false;
+const wakeAshOnFirstGesture = () => {
+  if (ashGreeted) return;
+  ashGreeted = true;
+  window.removeEventListener('pointerdown', wakeAshOnFirstGesture);
+  window.removeEventListener('keydown', wakeAshOnFirstGesture);
+  void synth.unlock().then(() => {
+    const hr = new Date().getHours();
+    const part = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    const rawName =
+      (document.getElementById('name') as HTMLInputElement | null)?.value.trim() ||
+      (() => {
+        try {
+          return localStorage.getItem('jv.name')?.trim() || '';
+        } catch {
+          return '';
+        }
+      })();
+    const name = rawName || 'Operator';
+    ashWakeGreetingText = rtc.joined
+      ? `${part}, ${name}. ASH online inside room telemetry.`
+      : `${part}, ${name}. ASH online. Studio calibrated — tap to ask or start Day 1 German.`;
+
+    if (ashWakeEl && ashWakeOpen) {
+      ashWakeOpen.textContent = ashWakeGreetingText;
+      ashWakeEl.classList.remove('hidden');
+      window.setTimeout(() => ashWakeEl.classList.add('hidden'), 6800);
+    }
+
+    synth.ashBoot();
+    let voiceAllowed = true;
+    try {
+      voiceAllowed = localStorage.getItem('jv.ashVoice') !== 'off';
+    } catch {}
+    if (
+      synth.isEnabled() &&
+      voiceAllowed &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window
+    ) {
+      try {
+        const utter = new SpeechSynthesisUtterance(ashWakeGreetingText);
+        utter.lang = 'en-GB';
+        utter.pitch = 0.94;
+        utter.rate = 1.03;
+        const voices = window.speechSynthesis.getVoices();
+        const en =
+          voices.find((v) => v.lang.toLowerCase() === 'en-gb') ??
+          voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+        if (en) utter.voice = en;
+        window.speechSynthesis.speak(utter);
+      } catch {}
+    }
+  });
+};
+window.addEventListener('pointerdown', wakeAshOnFirstGesture, { passive: true });
+window.addEventListener('keydown', wakeAshOnFirstGesture, { passive: true });
 const room = new RoomUI(
   rtc,
   toast,
@@ -182,6 +315,12 @@ document.addEventListener('keydown', (e) => {
     document.querySelector('dialog[open]')
   )
     return;
+  if (e.key.toLowerCase() === 'j') {
+    e.preventDefault();
+    ashWakeEl?.classList.add('hidden');
+    void getAsh().then((a) => a.open());
+    return;
+  }
   if (e.key.toLowerCase() === 'b' && !rtc.joined) studio.toggleBlueprint();
   if (e.key.toLowerCase() === 's' && !rtc.joined) sound.click();
   if (e.key === '?')
@@ -204,6 +343,12 @@ let cmdSelectedIdx = 0;
 
 function availableCommands(): QuickCommand[] {
   const list: QuickCommand[] = [
+    {
+      label: 'ASH · Studio & German AI Assistant',
+      hint: 'Voice/text Jarvis companion for tasks, timers & German',
+      shortcut: 'J',
+      run: async () => (await getAsh()).open(),
+    },
     {
       label: 'Deutsch Lab · Day 1 German & Voice',
       hint: rtc.joined ? 'Start from zero with room peers' : 'Day 1 survival phrases + phonetics',

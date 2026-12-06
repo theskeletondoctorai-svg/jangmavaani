@@ -634,7 +634,7 @@
       <li>Share the 4-digit code, direct link, or QR code with friends.</li>
       <li>Talk, share photos or voice notes, run polls, or play chess peer-to-peer.</li>
     </ol>
-    <p style="font-size:12px;color:var(--ink-muted);">Shortcuts: <code>M</code> mute, <code>V</code> camera, <code>B</code> blueprint, <code>S</code> sound, <code>?</code> guide.</p>
+    <p style="font-size:12px;color:var(--ink-muted);">Shortcuts: <code>J</code> ASH AI, <code>⌘K</code> commands, <code>M</code> mute, <code>V</code> camera, <code>B</code> blueprint, <code>S</code> sound, <code>?</code> guide.</p>
     <p class="mono" style="font-size:11px;color:var(--ink-muted);margin-top:8px;">CREATED BY ASH // SIGNAL STUDIO</p>
   </dialog>
 
@@ -649,11 +649,22 @@
   <!-- ⌘K QUICK COMMAND PALETTE -->
   <dialog id="commandDialog" aria-label="Quick Command Palette">
     <div class="cmd-head">
-      <input id="cmdSearch" type="search" class="dark-input" placeholder="Search studio commands (Deutsch Lab, Signal Lab, Blueprint…)" autocomplete="off" />
+      <input id="cmdSearch" type="search" class="dark-input" placeholder="Search studio commands (ASH, Deutsch Lab, Signal Lab, Blueprint…)" autocomplete="off" />
       <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close command palette"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <ul id="cmdList" class="cmd-list" role="listbox" aria-label="Available commands"></ul>
   </dialog>
+
+  <!-- ASH AI COMPANION FLOATING TRIGGER & ARRIVAL WAKE BANNER -->
+  <div id="ashWake" class="ash-wake hidden" role="status" aria-live="polite">
+    <button id="ashWakeOpen" type="button" class="ash-wake-copy"></button>
+    <button id="ashWakeClose" type="button" class="ash-wake-close" aria-label="Dismiss ASH greeting">×</button>
+  </div>
+  <button id="ashFab" type="button" class="ash-fab" aria-label="Open ASH AI assistant (J)" title="Talk to ASH (J)">
+    <span class="ash-fab-core" aria-hidden="true"><i></i></span>
+    <span class="ash-fab-label mono">ASH</span>
+    <span id="ashFabTimer" class="ash-fab-timer mono hidden"></span>
+  </button>
 
   <script type="module" src="/src/main.ts"></script>
 </body>

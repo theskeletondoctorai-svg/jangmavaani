@@ -307,6 +307,57 @@ class AudioSynth {
       stops.forEach((fn) => fn());
     };
   }
+
+  /** Warm crystalline Jarvis-inspired ASH arrival chime */
+  ashBoot(): void {
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const t = ctx.currentTime;
+    const chord = [293.66, 440.0, 587.33, 880.0];
+    chord.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const start = t + idx * 0.055;
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(0.055 - idx * 0.008, start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.48);
+      osc.connect(g);
+      g.connect(this.analyser!);
+      osc.start(start);
+      osc.stop(start + 0.5);
+    });
+  }
+
+  /** Dual-pulse telemetry chime for ASH completion or timer alert */
+  ashPing(): void {
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const t = ctx.currentTime;
+    [659.25, 987.77].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const start = t + idx * 0.11;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(0.065, start + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.26);
+      osc.connect(g);
+      g.connect(this.analyser!);
+      osc.start(start);
+      osc.stop(start + 0.28);
+    });
+  }
 }
 
 export const synth = new AudioSynth();
