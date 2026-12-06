@@ -1,0 +1,20 @@
+# Jangamavani
+
+> Private 4-digit audio, video, chat, and chess rooms for small circles of up to 6 people—no accounts, no downloads, and automatic 15-minute idle expiry.
+
+## Canonical URL
+- https://jangamavaani.theskeletondoctorai.workers.dev/
+
+## Creator
+- **ASH** — Creator and engineer of Jangamavani Signal Studio.
+
+## Core Capabilities
+- **4-Digit Collision-Safe Rooms:** Generates non-trivial 4-digit codes (`1000`–`9999`) backed by Cloudflare Durable Objects with 15-minute automatic idle expiry and per-IP brute-force protection (max 5 failed attempts per minute, HTTP 429).
+- **Peer-to-Peer WebRTC Calls:** Up to 6 participants with adaptive video quality on mobile 4G/5G, audio-only toggle, push-to-talk, front/rear camera switching, screen sharing, and exponential-backoff signaling reconnect.
+- **In-Room Chat, Activities & Chess:** Ephemeral peer-to-peer messages, replies, emoji reactions, photo sharing, 10-second voice notes, room polls, riddles, and two-player or engine chess.
+- **Procedural 3D Acoustic Studio:** Zero-video live Three.js hardware showcase rendered in real millimetres with PMREM studio lighting, staggered exploded view, Blueprint wireframe mode, and synthesized Web Audio feedback.
+
+## How Joining Works
+1. Open Jangamavani and enter your display name.
+2. Create a fresh 4-digit room (or hold the Power-Up ring) or enter a 4-digit code / open a `?code=XXXX` invite link or QR code.
+3. Share the 4-digit code with up to five friends to start talking immediately.

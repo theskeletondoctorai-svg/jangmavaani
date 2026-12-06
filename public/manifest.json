@@ -1,0 +1,23 @@
+{
+  "name": "Jangamavaani — Private 4-Digit Audio & Video Rooms",
+  "short_name": "Jangamavaani",
+  "description": "4-digit private voice, video, chat and chess rooms for your small circle.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06080B",
+  "theme_color": "#06080B",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/apple-touch-icon.svg",
+      "sizes": "180x180",
+      "type": "image/svg+xml"
+    }
+  ]
+}

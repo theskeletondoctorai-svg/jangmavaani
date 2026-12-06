@@ -1,0 +1,1293 @@
+import { buildRoomShareUrl } from '../net/api';
+import type { RoomRtcEngine } from '../net/rtc';
+import type {
+  ActivityKind,
+  ChatMessage,
+  ChatQuote,
+  ConnectionStatus,
+  RoomActivity,
+  RoomMember,
+} from '../types';
+import { transition } from './preferences';
+import { synth } from '../audio/synth';
+import { animateRoomTransition, setPortalState } from './motion';
+import type { ChessController } from './chess';
+import type { SpatialSoundboardController } from './soundboard';
+import type { WatchTogetherController } from './watch';
+
+const REACTIONS: Record<string, string> = {
+  '🔎': 'Clue found',
+  '🕵️': 'On the case',
+  '🚨': 'Plot twist',
+  '🤫': 'Top secret',
+  '🎉': 'Case closed',
+  '💡': 'Aha!',
+  '😂': 'Cracking up',
+  '❤️': 'Love it',
+  '🔥': 'On fire',
+  '👋': 'Hello',
+  '👏': 'Applause',
+  '👍': 'Agreed',
+  '🤯': 'Mind blown',
+  '🥳': 'Party',
+  '☕': 'Tea break',
+  '⚡': 'Energy',
+  '💯': 'Absolutely',
+  '🫡': 'Roger that',
+  '🤝': 'Deal',
+  '🛸': 'Unexplained',
+};
+
+const RIDDLES: Array<[string, string]> = [
+  ['A detective finds a puddle, broken glass and two dead fish. What happened?', 'A fishbowl broke.'],
+  ['What gets wetter the more it dries?', 'A towel.'],
+  ['What can you break without touching it?', 'A promise.'],
+  ['A room has no windows, yet you can see outside. How?', 'Look through the open door.'],
+  ['What has keys but cannot open a lock?', 'A piano.'],
+];
+
+const PROMPTS = [
+  'Truth: What is the funniest misunderstanding you have ever had?',
+  'Dare: Give your best detective introduction in ten seconds.',
+  'Truth: Who here would solve a mystery first, and why?',
+  'Dare: Describe an ordinary object nearby as a top-secret clue.',
+  'Truth: What harmless mystery from childhood is still unsolved?',
+  'Dare: Speak like a radio narrator for your next sentence.',
+];
+
+export class RoomUI {
+  private shareCode='';
+  private passFile:File|null=null;
+  private rtc: RoomRtcEngine;
+  private onToast: (msg: string) => void;
+  private onLeaveDone: () => void;
+
+  private roomSection = document.getElementById('room')!;
+  private grid = document.getElementById('grid')!;
+  private roomEmpty = document.getElementById('roomEmpty')!;
+  private roomCodeEl = document.getElementById('roomCode')!;
+  private countEl = document.getElementById('count')!;
+  private statusPill = document.getElementById('statusPill')!;
+  private statusDot = document.getElementById('statusDot')!;
+  private statusLabel = document.getElementById('statusLabel')!;
+  private signalChip = document.getElementById('signalChip')!;
+  private durationEl = document.getElementById('duration')!;
+  private callNotice = document.getElementById('callNotice')!;
+
+  private chatLog = document.getElementById('chatLog')!;
+  private peopleList = document.getElementById('peopleList')!;
+  private unreadBadge = document.getElementById('unread')!;
+  private phoneUnread = document.getElementById('phoneUnread')!;
+  private peopleCount = document.getElementById('peopleCount')!;
+  private replyBanner = document.getElementById('replyBanner')!;
+  private replyLabel = document.getElementById('replyLabel')!;
+  private msgInput = document.getElementById('msg') as HTMLTextAreaElement;
+  private reactionPicker = document.getElementById('reactionPicker')!;
+  private reactionFloat = document.getElementById('reactionFloat')!;
+  private attachmentStatus = document.getElementById('attachmentStatus')!;
+  private sidebar = document.getElementById('sidebar')!;
+
+  private pinnedId: string | null = null;
+  private activeTab: 'chat' | 'people' = 'chat';
+  private unreadCount = 0;
+  private startedAt = 0;
+  private timerId: number | null = null;
+  private lastSendAt = 0;
+  private lastActivityAt = 0;
+
+  private messages = new Map<string, ChatMessage>();
+  private activities = new Map<string, RoomActivity>();
+  private replyTarget: ChatQuote | null = null;
+  private reactTargetMsgId: string | null = null;
+  private urlsToRevoke = new Set<string>();
+
+  // Voice memo recording
+  private memoRecorder: MediaRecorder | null = null;
+  private memoStream: MediaStream | null = null;
+  private memoTimer: number | null = null;
+  private memoDiscard = false;
+
+  // Lazy-loaded chess, spatial soundboard & watch together controllers
+  private chessCtrl: ChessController | null = null;
+  private chessLoading: Promise<ChessController> | null = null;
+  private soundboardCtrl: SpatialSoundboardController | null = null;
+  private soundboardLoading: Promise<SpatialSoundboardController> | null = null;
+  private watchCtrl: WatchTogetherController | null = null;
+  private watchLoading: Promise<WatchTogetherController> | null = null;
+
+  constructor(rtc: RoomRtcEngine, onToast: (msg: string) => void, onLeaveDone: () => void) {
+    this.rtc = rtc;
+    this.onToast = onToast;
+    this.onLeaveDone = onLeaveDone;
+    this.wireUi();
+  }
+
+  private async getChess(): Promise<ChessController> {
+    if (this.chessCtrl) return this.chessCtrl;
+    if (!this.chessLoading) {
+      this.chessLoading = import('./chess').then(({ ChessController }) => {
+        this.chessCtrl = new ChessController(this.rtc);
+        return this.chessCtrl;
+      });
+    }
+    return this.chessLoading;
+  }
+
+  private async getSoundboard(): Promise<SpatialSoundboardController> {
+    if (this.soundboardCtrl) return this.soundboardCtrl;
+    if (!this.soundboardLoading) {
+      this.soundboardLoading = import('./soundboard').then(({ SpatialSoundboardController }) => {
+        this.soundboardCtrl = new SpatialSoundboardController(this.rtc, this.onToast);
+        return this.soundboardCtrl;
+      });
+    }
+    return this.soundboardLoading;
+  }
+
+  private async getWatch(): Promise<WatchTogetherController> {
+    if (this.watchCtrl) return this.watchCtrl;
+    if (!this.watchLoading) {
+      this.watchLoading = import('./watch').then(({ WatchTogetherController }) => {
+        this.watchCtrl = new WatchTogetherController(this.rtc, this.onToast);
+        return this.watchCtrl;
+      });
+    }
+    return this.watchLoading;
+  }
+
+  private wireUi(): void {
+    document.getElementById('mic')?.addEventListener('click', () => {
+      synth.tap();
+      void this.rtc.setMicrophone(!this.rtc.micOn);
+    });
+    document.getElementById('cam')?.addEventListener('click', () => {
+      synth.tap();
+      void this.rtc.setCamera(!this.rtc.camOn);
+    });
+    document.getElementById('share')?.addEventListener('click', () => {
+      synth.tap();
+      void this.rtc.toggleScreenShare(() => {
+        (document.getElementById('screenHelp') as HTMLDialogElement).showModal();
+      });
+    });
+    document.getElementById('leave')?.addEventListener('click', () => {
+      synth.tap();
+      transition(()=>this.leave());
+    });
+    document.getElementById('switchCam')?.addEventListener('click', () => {
+      synth.tap();
+      void this.rtc.switchCamera();
+    });
+    document.getElementById('switchCamShortcut')?.addEventListener('click', () => {
+      synth.tap();
+      void this.rtc.switchCamera();
+    });
+
+    // Thumb-zone mobile bottom dock
+    document.getElementById('phoneMic')?.addEventListener('click', () => {
+      synth.tap();
+      void this.rtc.setMicrophone(!this.rtc.micOn);
+    });
+    document.getElementById('phoneCam')?.addEventListener('click', () => {
+      synth.tap();
+      void this.rtc.setCamera(!this.rtc.camOn);
+    });
+    document.getElementById('phoneLeave')?.addEventListener('click', () => {
+      synth.tap();
+      transition(()=>this.leave());
+    });
+    document.getElementById('phoneReact')?.addEventListener('click', () => {
+      synth.tap();
+      this.toggleReactionPicker();
+    });
+    document.getElementById('phonePause')?.addEventListener('click', () => {
+      synth.tap();
+      const willMute = this.rtc.micOn;
+      void this.rtc.setMicrophone(!willMute);
+      this.onToast(willMute ? 'Mic paused.' : 'Mic resumed.');
+    });
+    document.getElementById('phoneChatBtn')?.addEventListener('click', () => {
+      synth.tap();
+      this.setTab('chat');
+      this.sidebar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    // PTT
+    const pttCheck = document.getElementById('pttMode') as HTMLInputElement;
+    const talkBtn = document.getElementById('talk')!;
+    pttCheck?.addEventListener('change', async () => {
+      this.rtc.ptt = pttCheck.checked;
+      this.rtc.pressed = false;
+      if (this.rtc.ptt) {
+        await this.rtc.setMicrophone(true);
+        this.rtc.gateMic();
+      } else {
+        await this.rtc.setMicrophone(false);
+      }
+      this.syncControls();
+    });
+
+    const pressPtt = (on: boolean) => {
+      if (!this.rtc.joined || !this.rtc.ptt || this.rtc.memoBusy) return;
+      this.rtc.pressed = on;
+      if (on && !this.rtc.micTrack) void this.rtc.setMicrophone(true);
+      this.rtc.gateMic();
+    };
+
+    talkBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      talkBtn.setPointerCapture?.(e.pointerId);
+      pressPtt(true);
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => {
+      talkBtn.addEventListener(ev, () => pressPtt(false));
+    });
+    document.addEventListener('keydown', (e) => {
+      if (
+        e.code === 'Space' &&
+        !e.repeat &&
+        this.rtc.joined &&
+        this.rtc.ptt &&
+        !document.querySelector('dialog[open]') &&
+        !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName ?? '')
+      ) {
+        e.preventDefault();
+        pressPtt(true);
+      }
+    });
+    document.addEventListener('keyup', (e) => {
+      if (e.code === 'Space') pressPtt(false);
+    });
+
+    // Invite & One-Tap Sharing
+    ['invite', 'emptyInvite'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('click', () => {
+        synth.tap();
+        this.openInviteDialog();
+      });
+    });
+    document.getElementById('copyCodeQuick')?.addEventListener('click', () => {
+      void this.copyText(this.rtc.code, `Code ${this.rtc.code} copied.`);
+    });
+    document.getElementById('copyCodeInvite')?.addEventListener('click', () => {
+      void this.copyText(this.shareCode, `4-digit code ${this.shareCode} copied.`);
+    });
+    document.getElementById('copyInvite')?.addEventListener('click', () => {
+      void this.copyText(buildRoomShareUrl(this.shareCode), 'Direct link copied.');
+    });
+    document.getElementById('shareInvite')?.addEventListener('click', async () => {
+      const url = buildRoomShareUrl(this.shareCode);
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: 'Join my Jangamavani room',
+            text: `Join me on Jangamavani — 4-digit room code: ${this.shareCode}`,
+            url,
+          });
+          return;
+        } catch (e) {
+          if (e instanceof Error && e.name === 'AbortError') return;
+        }
+      }
+      void this.copyText(url, 'Invite link copied.');
+    });
+    document.getElementById('toggleQrBtn')?.addEventListener('click', () => {
+      synth.tap();
+      const wrap = document.getElementById('qrWrap')!;
+      const hidden = wrap.classList.toggle('hidden');
+      const btn = document.getElementById('toggleQrBtn')!;
+      btn.textContent = hidden ? 'Show SVG QR code' : 'Hide QR code';
+    });
+
+    document.querySelector('#exportPass')?.addEventListener('click',async()=>{
+      if(!this.passFile)return;
+      try{ const {sharePass}=await import('./qr'); await sharePass(this.passFile); }
+      catch{this.onToast('Could not save this pass. Please try again.');}
+    });
+
+    // Tabs
+    document.getElementById('chatTab')?.addEventListener('click', () => this.setTab('chat'));
+    document.getElementById('peopleTab')?.addEventListener('click', () => this.setTab('people'));
+
+    // Chat send
+    document.getElementById('chatForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.sendChat();
+    });
+    this.msgInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        this.sendChat();
+      }
+    });
+    document.getElementById('cancelReply')?.addEventListener('click', () => this.clearReply());
+
+    // Photo & Voice memo
+    const photoFile = document.getElementById('photoFile') as HTMLInputElement;
+    document.getElementById('photo')?.addEventListener('click', () => photoFile.click());
+    photoFile?.addEventListener('change', () => void this.handlePhoto(photoFile));
+    document.getElementById('voiceNote')?.addEventListener('click', () => void this.toggleVoiceMemo());
+
+    // Reactions
+    document.getElementById('reactionsBtn')?.addEventListener('click', () => {
+      synth.tap();
+      this.reactTargetMsgId = null;
+      this.toggleReactionPicker();
+    });
+    document.getElementById('closeReactions')?.addEventListener('click', () => {
+      this.reactTargetMsgId = null;
+      this.reactionPicker.classList.add('hidden');
+    });
+    this.reactionPicker?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-react]');
+      if (!btn || !this.rtc.joined) return;
+      const keys = Object.keys(REACTIONS);
+      const emoji =
+        btn.dataset.react === 'random'
+          ? keys[Math.floor(Math.random() * keys.length)]
+          : btn.dataset.react!;
+      this.applyReactionPick(emoji);
+      this.reactionPicker.classList.add('hidden');
+    });
+
+    // Activities & Chess
+    document.getElementById('activitiesBtn')?.addEventListener('click', () => {
+      synth.tap();
+      (document.getElementById('activitiesDialog') as HTMLDialogElement).showModal();
+    });
+    document.getElementById('createPoll')?.addEventListener('click', () => this.createActivity('poll'));
+    document.getElementById('startRiddle')?.addEventListener('click', () => this.createActivity('riddle'));
+    document.getElementById('startPrompt')?.addEventListener('click', () => this.createActivity('prompt'));
+
+    document.getElementById('openChess')?.addEventListener('click', () => {
+      synth.tap();
+      void this.getChess().then((c) => c.open());
+    });
+    document.getElementById('openWatch')?.addEventListener('click', () => {
+      synth.tap();
+      void this.getWatch().then((w) => w.openPanel());
+    });
+    document.getElementById('openSoundboard')?.addEventListener('click', () => {
+      synth.tap();
+      void this.getSoundboard().then((sb) => sb.open());
+    });
+  }
+
+  enterRoom(code: string): void {
+    this.startedAt = Date.now();
+    this.roomCodeEl.textContent = code;
+    this.chatLog.replaceChildren();
+    this.grid.replaceChildren();
+    this.messages.clear();
+    this.activities.clear();
+
+    document.getElementById('lobby')?.classList.add('hidden');
+    document.getElementById('showcaseTrack')?.classList.add('hidden');
+    document.getElementById('guide')?.classList.add('hidden');
+    document.getElementById('siteFooter')?.classList.add('hidden');
+    this.roomSection.classList.remove('hidden');
+    document.body.classList.add('in-room');
+    setPortalState('live', `LIVE · ROOM ${code}`);
+    animateRoomTransition(this.roomSection);
+
+    this.addSystemMessage(`Room ${code} active. Idle rooms expire automatically after 15 minutes.`);
+    this.renderLocalTile();
+    this.renderPeople();
+    this.syncControls();
+
+    if (this.timerId) window.clearInterval(this.timerId);
+    this.timerId = window.setInterval(() => {
+      const sec = Math.floor((Date.now() - this.startedAt) / 1000);
+      this.durationEl.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    }, 1000);
+    window.scrollTo({ top: 0 });
+  }
+
+  setStatus(status: ConnectionStatus, label: string): void {
+    this.statusPill.dataset.status = status;
+    this.statusLabel.textContent = label;
+    this.statusDot.dataset.status = status;
+  }
+
+  setNotice(text: string): void {
+    this.callNotice.textContent = text;
+    this.callNotice.classList.toggle('hidden', !text);
+  }
+
+  syncControls(): void {
+    const micOn = Boolean(this.rtc.micTrack?.enabled);
+    const setBtn = (id: string, on: boolean, label: string) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.setAttribute('aria-pressed', String(on));
+      const span = el.querySelector('span');
+      if (span) span.textContent = label;
+    };
+
+    setBtn('mic', micOn, this.rtc.ptt ? (this.rtc.micOn ? 'PTT Ready' : 'Mic Off') : micOn ? 'Mute' : 'Mic Off');
+    setBtn('cam', this.rtc.camOn, this.rtc.camOn ? 'Stop Cam' : 'Camera');
+    setBtn('share', this.rtc.sharing, this.rtc.sharing ? 'Stop Share' : 'Share');
+    setBtn('phoneMic', micOn, micOn ? 'Mute' : 'Mic');
+    setBtn('phoneCam', this.rtc.camOn, this.rtc.camOn ? 'Cam On' : 'Cam');
+
+    const camEl = document.getElementById('cam') as HTMLButtonElement | null;
+    if (camEl) camEl.disabled = this.rtc.sharing || this.rtc.camBusy;
+
+    const talkBtn = document.getElementById('talk')!;
+    talkBtn.classList.toggle('hidden', !this.rtc.ptt);
+    talkBtn.classList.toggle('active', this.rtc.pressed);
+    talkBtn.textContent = this.rtc.pressed ? 'Talking… (release)' : 'Hold to talk (Space)';
+
+    if (this.rtc.joined) {
+      this.updateTile('me');
+    }
+  }
+
+  private makeTile(id: string): HTMLElement {
+    const tile = document.createElement('div');
+    tile.className = 'tile';
+    tile.dataset.id = id;
+
+    const video = document.createElement('video');
+    video.autoplay = true;
+    video.playsInline = true;
+    video.muted = id === 'me';
+
+    const avatar = document.createElement('div');
+    avatar.className = 'tile-avatar';
+    const circle = document.createElement('span');
+    const sub = document.createElement('small');
+    avatar.append(circle, sub);
+
+    const bottom = document.createElement('div');
+    bottom.className = 'tile-bottom';
+    const nameEl = document.createElement('b');
+    const stateEl = document.createElement('span');
+    stateEl.className = 'tile-state';
+    bottom.append(nameEl, stateEl);
+
+    const pinBtn = document.createElement('button');
+    pinBtn.type = 'button';
+    pinBtn.className = 'pin';
+    pinBtn.title = 'Pin participant';
+    pinBtn.setAttribute('aria-label', 'Pin participant');
+    const pinSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    pinSvg.setAttribute('class', 'icon');
+    const pinUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    pinUse.setAttribute('href', '#i-pin');
+    pinSvg.appendChild(pinUse);
+    pinBtn.appendChild(pinSvg);
+    pinBtn.onclick = () => {
+      synth.tap();
+      this.pinnedId = this.pinnedId === id ? null : id;
+      for (const child of this.grid.children) {
+        (child as HTMLElement).classList.toggle('pinned', (child as HTMLElement).dataset.id === this.pinnedId);
+      }
+    };
+
+    const badge = document.createElement('small');
+    badge.className = 'connection-badge';
+    badge.textContent = id === 'me' ? 'You' : 'Connecting…';
+
+    tile.append(video, avatar, bottom, pinBtn, badge);
+    this.grid.append(tile);
+    return tile;
+  }
+
+  private tileFor(id: string): HTMLElement | undefined {
+    return Array.from(this.grid.children).find((c) => (c as HTMLElement).dataset.id === id) as HTMLElement | undefined;
+  }
+
+  renderLocalTile(): void {
+    let tile = this.tileFor('me');
+    if (!tile) tile = this.makeTile('me');
+    const track = this.rtc.sharing ? this.rtc.displayTrack : this.rtc.camTrack;
+    const video = tile.querySelector('video')!;
+    video.srcObject = track ? new MediaStream([track]) : null;
+    const mirror = (document.getElementById('mirror') as HTMLInputElement | null)?.checked ?? true;
+    video.style.transform = mirror && !this.rtc.sharing && this.rtc.facing !== 'environment' ? 'scaleX(-1)' : 'none';
+    this.updateTile('me');
+  }
+
+  attachRemoteStream(member: RoomMember, stream: MediaStream): void {
+    let tile = this.tileFor(member.peerId);
+    if (!tile) tile = this.makeTile(member.peerId);
+    const v = tile.querySelector('video')!;
+    v.srcObject = stream;
+    v.volume = member.volume;
+    v.play().catch(() => this.setNotice('Tap anywhere to enable incoming call audio.'));
+    this.updateTile(member.peerId);
+  }
+
+  setSpeaking(id: string, speaking: boolean): void {
+    this.tileFor(id)?.classList.toggle('speaking', speaking);
+  }
+
+  updateTile(id: string): void {
+    const tile = this.tileFor(id);
+    if (!tile) return;
+    const isMe = id === 'me';
+    const data = isMe
+      ? {
+          name: this.rtc.name,
+          mic: Boolean(this.rtc.micTrack?.enabled),
+          cam: this.rtc.camOn || this.rtc.sharing,
+          screen: this.rtc.sharing,
+          ready: true,
+          rttMs: null as number | null,
+        }
+      : this.rtc.members.get(id);
+    if (!data) return;
+
+    tile.querySelector('.tile-avatar span')!.textContent = (data.name.trim()[0] || 'J').toUpperCase();
+    tile.querySelector('.tile-avatar small')!.textContent = data.ready ? 'Camera off' : 'Connecting…';
+    tile.querySelector('.tile-avatar')!.classList.toggle('hidden', Boolean(data.cam && data.ready));
+    tile.querySelector('.tile-bottom b')!.textContent = isMe ? `${data.name} · you` : data.name;
+    tile.querySelector('.tile-state')!.textContent = data.screen ? 'Sharing' : data.mic ? 'Mic on' : 'Muted';
+    tile.classList.toggle('screen', Boolean(data.screen));
+    tile.classList.toggle('pinned', this.pinnedId === id);
+
+    if (!isMe) {
+      const badge = tile.querySelector('.connection-badge')!;
+      badge.textContent = data.rttMs !== null ? `${data.rttMs} ms` : data.ready ? 'Connected' : 'Linking';
+    }
+  }
+
+  renderPeople(): void {
+    // Clean up tiles for disconnected members
+    for (const child of Array.from(this.grid.children)) {
+      const id = (child as HTMLElement).dataset.id;
+      if (id && id !== 'me' && !this.rtc.members.has(id)) {
+        const v = child.querySelector('video');
+        if (v) v.srcObject = null;
+        child.remove();
+        if (this.pinnedId === id) this.pinnedId = null;
+      }
+    }
+
+    const total = 1 + this.rtc.members.size;
+    this.countEl.textContent = `${total} / 6`;
+    this.peopleCount.textContent = String(total);
+    this.roomEmpty.classList.toggle('hidden', total > 1);
+    this.grid.classList.toggle('solo', total === 1);
+
+    // Update RTT / signal indicator
+    const rtts = Array.from(this.rtc.members.values())
+      .map((m) => m.rttMs)
+      .filter((x): x is number => typeof x === 'number');
+    if (rtts.length > 0) {
+      const avg = Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length);
+      this.signalChip.textContent = `${avg} ms`;
+      this.signalChip.dataset.level = avg < 180 ? 'good' : avg < 400 ? 'warn' : 'poor';
+    } else {
+      this.signalChip.textContent = this.rtc.wsConnected ? 'Standby' : 'Offline';
+      this.signalChip.dataset.level = this.rtc.wsConnected ? 'good' : 'warn';
+    }
+
+    this.peopleList.replaceChildren();
+    const entries: Array<[string, { name: string; ready: boolean; rttMs: number | null; member?: RoomMember }]> = [
+      ['me', { name: this.rtc.name, ready: true, rttMs: null }],
+      ...Array.from(this.rtc.members.entries()).map(([id, m]): [string, { name: string; ready: boolean; rttMs: number | null; member: RoomMember }] => [
+        id,
+        { name: m.name, ready: m.ready, rttMs: m.rttMs, member: m },
+      ]),
+    ];
+
+    for (const [id, info] of entries) {
+      const row = document.createElement('div');
+      row.className = 'person';
+      const head = document.createElement('div');
+      head.className = 'person-head';
+      const b = document.createElement('b');
+      b.textContent = info.name;
+      const small = document.createElement('small');
+      small.textContent = id === 'me' ? 'You' : info.rttMs !== null ? `${info.rttMs} ms` : info.ready ? 'Connected' : 'Linking';
+      head.append(b, small);
+      row.appendChild(head);
+
+      if (info.member) {
+        const m = info.member;
+        const volRow = document.createElement('div');
+        volRow.className = 'volume-row';
+        const range = document.createElement('input');
+        range.type = 'range';
+        range.min = '0';
+        range.max = '100';
+        range.value = String(Math.round(m.volume * 100));
+        const val = document.createElement('span');
+        val.textContent = `${range.value}%`;
+        range.oninput = () => {
+          m.volume = Number(range.value) / 100;
+          val.textContent = `${range.value}%`;
+          const v = this.tileFor(id)?.querySelector('video');
+          if (v) v.volume = m.volume;
+        };
+        volRow.append(range, val);
+        row.appendChild(volRow);
+        this.updateTile(id);
+      }
+      this.peopleList.appendChild(row);
+    }
+
+    this.chessCtrl?.refreshChallengers();
+  }
+
+  private setTab(tab: 'chat' | 'people'): void {
+    this.activeTab = tab;
+    const isChat = tab === 'chat';
+    document.getElementById('chatPane')?.classList.toggle('hidden', !isChat);
+    document.getElementById('peoplePane')?.classList.toggle('hidden', isChat);
+    document.getElementById('chatTab')?.classList.toggle('selected', isChat);
+    document.getElementById('peopleTab')?.classList.toggle('selected', !isChat);
+    if (isChat) {
+      this.unreadCount = 0;
+      this.unreadBadge.classList.add('hidden');
+      this.phoneUnread.textContent = '';
+    } else {
+      this.renderPeople();
+    }
+  }
+
+  addSystemMessage(text: string): void {
+    const div = document.createElement('div');
+    div.className = 'system-message';
+    div.textContent = text;
+    this.chatLog.appendChild(div);
+    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+  }
+
+  private addMessageCard(
+    id: string,
+    senderName: string,
+    text: string,
+    mine: boolean,
+    ownerPeerId: string,
+    quote?: ChatQuote | null,
+    attachment?: { image?: string; audioBlob?: Blob }
+  ): ChatMessage {
+    const existing = this.messages.get(id);
+    if (existing) return existing;
+
+    const row = document.createElement('div');
+    row.className = `chat-item${mine ? ' mine' : ''}`;
+    row.dataset.messageId = id;
+
+    const head = document.createElement('header');
+    const author = document.createElement('b');
+    author.textContent = mine ? 'You' : senderName;
+    const time = document.createElement('time');
+    time.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    head.append(author, time);
+    row.appendChild(head);
+
+    if (quote && quote.text) {
+      const bq = document.createElement('blockquote');
+      bq.className = 'reply-quote';
+      bq.textContent = `${quote.name}: ${quote.text}`;
+      row.appendChild(bq);
+    }
+
+    if (attachment?.image) {
+      const img = document.createElement('img');
+      img.src = attachment.image;
+      img.alt = `Photo from ${senderName}`;
+      img.loading = 'lazy';
+      row.appendChild(img);
+    } else if (attachment?.audioBlob) {
+      const audio = document.createElement('audio');
+      audio.controls = true;
+      audio.preload = 'metadata';
+      const url = URL.createObjectURL(attachment.audioBlob);
+      this.urlsToRevoke.add(url);
+      audio.src = url;
+      row.appendChild(audio);
+    } else {
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.textContent = text;
+      row.appendChild(bubble);
+    }
+
+    const msgObj: ChatMessage = {
+      id,
+      senderName,
+      text,
+      mine,
+      ownerPeerId,
+      quote,
+      reactions: new Map(),
+      expectedPeers: new Set(),
+      acks: new Set(),
+      timestamp: Date.now(),
+    };
+    this.messages.set(id, msgObj);
+
+    const actions = document.createElement('div');
+    actions.className = 'message-actions';
+    const replyBtn = document.createElement('button');
+    replyBtn.type = 'button';
+    replyBtn.className = 'text-button';
+    replyBtn.textContent = 'Reply';
+    replyBtn.onclick = () => {
+      this.replyTarget = { name: senderName, text: text.slice(0, 120) || 'Attachment' };
+      this.replyLabel.textContent = `Reply to ${senderName}: ${this.replyTarget.text}`;
+      this.replyBanner.classList.remove('hidden');
+      this.setTab('chat');
+      this.msgInput.focus();
+    };
+    const reactBtn = document.createElement('button');
+    reactBtn.type = 'button';
+    reactBtn.className = 'text-button';
+    reactBtn.textContent = 'React';
+    reactBtn.onclick = () => {
+      this.reactTargetMsgId = id;
+      this.reactionPicker.classList.remove('hidden');
+    };
+    actions.append(replyBtn, reactBtn);
+    row.appendChild(actions);
+
+    const chips = document.createElement('div');
+    chips.className = 'message-chips';
+    row.appendChild(chips);
+
+    if (mine) {
+      const delivery = document.createElement('small');
+      delivery.className = 'delivery';
+      row.appendChild(delivery);
+    }
+
+    this.chatLog.appendChild(row);
+    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+
+    if (!mine) {
+      if (this.activeTab !== 'chat' || this.sidebar.getBoundingClientRect().top > window.innerHeight) {
+        this.unreadCount++;
+        this.unreadBadge.textContent = String(this.unreadCount);
+        this.unreadBadge.classList.remove('hidden');
+        this.phoneUnread.textContent = String(this.unreadCount);
+      }
+      const soundsOn = (document.getElementById('sounds') as HTMLInputElement | null)?.checked ?? true;
+      if (soundsOn) synth.pop();
+    }
+
+    return msgObj;
+  }
+
+  private updateMessageUi(msg: ChatMessage): void {
+    const row = this.chatLog.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(msg.id)}"]`);
+    if (!row) return;
+    const chips = row.querySelector('.message-chips');
+    if (chips) {
+      chips.replaceChildren();
+      const counts = new Map<string, number>();
+      for (const em of msg.reactions.values()) {
+        counts.set(em, (counts.get(em) ?? 0) + 1);
+      }
+      for (const [em, count] of counts) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'reaction-chip';
+        b.textContent = `${em} ${count}`;
+        b.setAttribute('aria-pressed', String(msg.reactions.get(this.rtc.myPeerId) === em));
+        b.onclick = () => this.toggleMessageReaction(msg, em);
+        chips.appendChild(b);
+      }
+    }
+    const delivery = row.querySelector('.delivery');
+    if (delivery && msg.mine) {
+      delivery.textContent =
+        msg.expectedPeers.size === 0
+          ? 'Only on your device'
+          : msg.acks.size === msg.expectedPeers.size
+            ? `Delivered to ${msg.acks.size}`
+            : `Delivered ${msg.acks.size}/${msg.expectedPeers.size}`;
+    }
+  }
+
+  private toggleMessageReaction(msg: ChatMessage, emoji: string): void {
+    const current = msg.reactions.get(this.rtc.myPeerId);
+    const next = current === emoji ? '' : emoji;
+    if (next) msg.reactions.set(this.rtc.myPeerId, next);
+    else msg.reactions.delete(this.rtc.myPeerId);
+    this.updateMessageUi(msg);
+    this.rtc.broadcast({ t: 'messageReact', id: msg.id, emoji: next });
+  }
+
+  private sendChat(): void {
+    if (!this.rtc.joined) return;
+    const text = this.msgInput.value.trim().slice(0, 1200);
+    if (!text) return;
+    if (Date.now() - this.lastSendAt < 450) {
+      this.onToast('Slow down slightly between messages.');
+      return;
+    }
+    this.lastSendAt = Date.now();
+    const id = `${this.rtc.myPeerId}.${crypto.randomUUID()}`;
+    const msg = this.addMessageCard(id, this.rtc.name, text, true, this.rtc.myPeerId, this.replyTarget);
+    for (const m of this.rtc.members.values()) {
+      if (m.dc?.readyState === 'open') msg.expectedPeers.add(m.peerId);
+    }
+    this.updateMessageUi(msg);
+    this.rtc.broadcast({ t: 'chat', id, text, reply: this.replyTarget });
+    this.msgInput.value = '';
+    this.clearReply();
+    synth.tap(6);
+  }
+
+  private clearReply(): void {
+    this.replyTarget = null;
+    this.replyBanner.classList.add('hidden');
+  }
+
+  private toggleReactionPicker(): void {
+    this.reactionPicker.classList.toggle('hidden');
+  }
+
+  private applyReactionPick(emoji: string): void {
+    if (this.reactTargetMsgId) {
+      const msg = this.messages.get(this.reactTargetMsgId);
+      if (msg) this.toggleMessageReaction(msg, emoji);
+      this.reactTargetMsgId = null;
+      return;
+    }
+    this.spawnFloatingReaction(emoji, 'You');
+    this.rtc.broadcast({ t: 'react', emoji });
+  }
+
+  private spawnFloatingReaction(emoji: string, name: string): void {
+    if (this.reactionFloat.children.length >= 10) {
+      this.reactionFloat.firstElementChild?.remove();
+    }
+    const el = document.createElement('div');
+    el.className = 'floating-reaction';
+    el.textContent = emoji;
+    const cap = document.createElement('small');
+    cap.textContent = `${name} · ${REACTIONS[emoji] ?? ''}`;
+    el.appendChild(cap);
+    el.style.left = `${15 + Math.random() * 62}%`;
+    this.reactionFloat.appendChild(el);
+    window.setTimeout(() => el.remove(), 2500);
+  }
+
+  private async handlePhoto(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || !this.rtc.joined) return;
+    if (file.size > 8 * 1024 * 1024) {
+      this.onToast('Choose a photo smaller than 8 MB.');
+      return;
+    }
+    this.attachmentStatus.textContent = 'Compressing photo…';
+    let url = '';
+    try {
+      url = URL.createObjectURL(file);
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const scale = Math.min(1, 1400 / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      let data = canvas.toDataURL('image/jpeg', 0.78);
+      if (data.length > 720_000) data = canvas.toDataURL('image/jpeg', 0.48);
+      const id = `${this.rtc.myPeerId}.${crypto.randomUUID()}`;
+      this.addMessageCard(id, this.rtc.name, '', true, this.rtc.myPeerId, null, { image: data });
+      const sent = this.rtc.broadcast({ t: 'photo', id, data });
+      this.attachmentStatus.textContent = sent ? 'Photo shared.' : 'Added locally (no peers yet).';
+    } catch {
+      this.attachmentStatus.textContent = 'Could not open that photo.';
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+
+  private async toggleVoiceMemo(): Promise<void> {
+    if (!this.rtc.joined) return;
+    const btn = document.getElementById('voiceNote')!;
+    if (this.memoRecorder) {
+      this.memoRecorder.stop();
+      return;
+    }
+    if (!window.MediaRecorder) {
+      this.onToast('Voice memos are unsupported in this browser.');
+      return;
+    }
+    this.rtc.memoBusy = true;
+    await this.rtc.setMicrophone(false);
+    this.memoDiscard = false;
+    this.attachmentStatus.textContent = 'Recording voice memo (10s max)…';
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime =
+        ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) =>
+          MediaRecorder.isTypeSupported(t)
+        ) ?? '';
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      const chunks: BlobPart[] = [];
+      this.memoStream = stream;
+      this.memoRecorder = recorder;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size) chunks.push(e.data);
+      };
+      recorder.onstop = async () => {
+        if (this.memoTimer) window.clearTimeout(this.memoTimer);
+        stream.getTracks().forEach((t) => t.stop());
+        this.memoRecorder = null;
+        this.memoStream = null;
+        this.rtc.memoBusy = false;
+        btn.classList.remove('recording');
+        if (this.memoDiscard || !this.rtc.joined) return;
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let raw = '';
+        for (const b of bytes) raw += String.fromCharCode(b);
+        const id = `${this.rtc.myPeerId}.${crypto.randomUUID()}`;
+        this.addMessageCard(id, this.rtc.name, '', true, this.rtc.myPeerId, null, { audioBlob: blob });
+        const n = this.rtc.broadcast({ t: 'memo', id, mime: blob.type, data: btoa(raw) });
+        this.attachmentStatus.textContent = n ? 'Voice memo sent.' : 'Saved locally.';
+      };
+
+      recorder.start();
+      btn.classList.add('recording');
+      this.memoTimer = window.setTimeout(() => {
+        if (recorder.state !== 'inactive') recorder.stop();
+      }, 10_000);
+    } catch {
+      this.rtc.memoBusy = false;
+      this.attachmentStatus.textContent = 'Microphone access is required for voice memos.';
+    }
+  }
+
+  private createActivity(kind: ActivityKind): void {
+    if (!this.rtc.joined) return;
+    if (Date.now() - this.lastActivityAt < 2500) {
+      this.onToast('Wait a moment before starting another activity.');
+      return;
+    }
+    const errEl = document.getElementById('activityError')!;
+    errEl.textContent = '';
+
+    let question = '';
+    let options: string[] = [];
+    let index = 0;
+
+    if (kind === 'poll') {
+      question = (document.getElementById('pollQuestion') as HTMLInputElement).value.trim().slice(0, 180);
+      options = (document.getElementById('pollOptions') as HTMLTextAreaElement).value
+        .split('\n')
+        .map((x) => x.trim().slice(0, 70))
+        .filter(Boolean);
+      if (!question || options.length < 2 || options.length > 4) {
+        errEl.textContent = 'Enter a question and 2–4 choices (one per line).';
+        return;
+      }
+    } else if (kind === 'riddle') {
+      index = Math.floor(Math.random() * RIDDLES.length);
+      question = RIDDLES[index][0];
+    } else {
+      index = Math.floor(Math.random() * PROMPTS.length);
+      question = PROMPTS[index];
+    }
+
+    this.lastActivityAt = Date.now();
+    const act: RoomActivity = {
+      id: `${this.rtc.myPeerId}.${crypto.randomUUID()}`,
+      ownerPeerId: this.rtc.myPeerId,
+      ownerName: this.rtc.name,
+      kind,
+      question,
+      options,
+      index,
+      revealed: false,
+      revision: 1,
+      votes: new Map(),
+    };
+    this.activities.set(act.id, act);
+    this.publishActivity(act);
+    (document.getElementById('activitiesDialog') as HTMLDialogElement).close();
+    this.setTab('chat');
+  }
+
+  private publishActivity(a: RoomActivity): void {
+    a.revision++;
+    this.rtc.broadcast({
+      t: 'activity',
+      id: a.id,
+      kind: a.kind,
+      question: a.question,
+      options: a.options,
+      index: a.index,
+      revealed: a.revealed,
+      revision: a.revision,
+      votes: a.kind === 'poll' ? [...a.votes.entries()] : [],
+    });
+    this.renderActivity(a);
+  }
+
+  private renderActivity(a: RoomActivity): void {
+    let row = this.chatLog.querySelector<HTMLElement>(`[data-activity-id="${CSS.escape(a.id)}"]`);
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'activity-card';
+      row.dataset.activityId = a.id;
+      this.chatLog.appendChild(row);
+    }
+    row.replaceChildren();
+
+    const tag = document.createElement('small');
+    tag.className = 'eyebrow';
+    tag.textContent = a.kind === 'poll' ? 'ROOM POLL' : a.kind === 'riddle' ? 'DETECTIVE RIDDLE' : 'ROOM CHALLENGE';
+    const title = document.createElement('b');
+    title.className = 'activity-title';
+    title.textContent = a.question;
+    const by = document.createElement('small');
+    by.textContent = `Started by ${a.ownerName}`;
+    row.append(tag, title, by);
+
+    if (a.kind === 'poll') {
+      const total = a.votes.size;
+      a.options.forEach((opt, idx) => {
+        const count = [...a.votes.values()].filter((v) => v === idx).length;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'poll-option';
+        b.style.setProperty('--vote', total ? `${Math.round((count / total) * 100)}%` : '0%');
+        b.setAttribute('aria-pressed', String(a.myVote === idx));
+        b.textContent = `${opt} · ${count}`;
+        b.onclick = () => {
+          a.myVote = idx;
+          if (a.ownerPeerId === this.rtc.myPeerId) {
+            a.votes.set(this.rtc.myPeerId, idx);
+            this.publishActivity(a);
+          } else {
+            const owner = this.rtc.members.get(a.ownerPeerId);
+            if (owner) {
+              this.rtc.sendTo(owner, { t: 'activityVote', id: a.id, choice: idx });
+            }
+          }
+          this.renderActivity(a);
+        };
+        row!.appendChild(b);
+      });
+    } else if (a.kind === 'riddle') {
+      if (a.revealed) {
+        const ans = document.createElement('p');
+        ans.className = 'reply-quote';
+        ans.textContent = RIDDLES[a.index]?.[1] ?? '';
+        row.appendChild(ans);
+      } else if (a.ownerPeerId === this.rtc.myPeerId) {
+        const rev = document.createElement('button');
+        rev.type = 'button';
+        rev.className = 'btn-glass';
+        rev.textContent = 'Reveal answer';
+        rev.onclick = () => {
+          a.revealed = true;
+          this.publishActivity(a);
+        };
+        row.appendChild(rev);
+      }
+    }
+
+    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+  }
+
+  handleDataPacket(member: RoomMember, d: Record<string, unknown>): void {
+    if (d.t === 'chat' && typeof d.id === 'string' && typeof d.text === 'string') {
+      const rawReply = d.reply as Record<string, unknown> | null | undefined;
+      const safeReply: ChatQuote | null =
+        rawReply &&
+        typeof rawReply === 'object' &&
+        typeof rawReply.name === 'string' &&
+        typeof rawReply.text === 'string'
+          ? {
+              name: rawReply.name.slice(0, 24),
+              text: rawReply.text.slice(0, 160),
+            }
+          : null;
+      this.addMessageCard(d.id.slice(0, 64), member.name, d.text.slice(0, 1200), false, member.peerId, safeReply);
+      this.rtc.sendTo(member, { t: 'ack', id: d.id.slice(0, 64) });
+      return;
+    }
+    if (d.t === 'ack' && typeof d.id === 'string') {
+      const msg = this.messages.get(d.id);
+      if (msg?.mine) {
+        msg.acks.add(member.peerId);
+        this.updateMessageUi(msg);
+      }
+      return;
+    }
+    if (d.t === 'messageReact' && typeof d.id === 'string') {
+      const msg = this.messages.get(d.id);
+      if (msg) {
+        if (typeof d.emoji === 'string' && d.emoji.length > 0) {
+          msg.reactions.set(member.peerId, d.emoji.slice(0, 16));
+        } else {
+          msg.reactions.delete(member.peerId);
+        }
+        this.updateMessageUi(msg);
+      }
+      return;
+    }
+    if (d.t === 'react' && typeof d.emoji === 'string') {
+      const emoji = d.emoji.trim().slice(0, 16);
+      if (emoji) this.spawnFloatingReaction(emoji, member.name);
+      return;
+    }
+    if (d.t === 'photo' && typeof d.id === 'string' && typeof d.data === 'string') {
+      if (
+        d.data.length <= 650_000 &&
+        /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(d.data)
+      ) {
+        this.addMessageCard(d.id.slice(0, 64), member.name, '', false, member.peerId, null, { image: d.data });
+      }
+      return;
+    }
+    if (d.t === 'memo' && typeof d.id === 'string' && typeof d.data === 'string') {
+      if (d.data.length > 500_000) return;
+      const mime = typeof d.mime === 'string' && /^audio\/(webm|mp4|ogg)(;\s*codecs=[a-zA-Z0-9._-]+)?$/.test(d.mime)
+        ? d.mime
+        : 'audio/webm';
+      try {
+        const raw = atob(d.data);
+        const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+        const blob = new Blob([bytes], { type: mime });
+        this.addMessageCard(d.id.slice(0, 64), member.name, '', false, member.peerId, null, { audioBlob: blob });
+      } catch {
+        // Ignore invalid audio payload
+      }
+      return;
+    }
+    if (d.t === 'activityVote' && typeof d.id === 'string' && typeof d.choice === 'number' && Number.isInteger(d.choice)) {
+      const act = this.activities.get(d.id);
+      if (act && act.ownerPeerId === this.rtc.myPeerId && d.choice >= 0 && d.choice < act.options.length) {
+        act.votes.set(member.peerId, d.choice);
+        this.publishActivity(act);
+      }
+      return;
+    }
+    if (d.t === 'activity' && typeof d.id === 'string') {
+      const kind = d.kind;
+      if (kind !== 'poll' && kind !== 'riddle' && kind !== 'prompt') return;
+      let act = this.activities.get(d.id);
+      const rev = Number(d.revision ?? 0);
+      if (!Number.isFinite(rev) || (act && rev <= act.revision)) return;
+      if (!act) {
+        const safeOptions = Array.isArray(d.options)
+          ? d.options.slice(0, 4).map((o) => String(o).slice(0, 80))
+          : [];
+        act = {
+          id: d.id.slice(0, 64),
+          ownerPeerId: member.peerId,
+          ownerName: member.name,
+          kind,
+          question: String(d.question ?? '').slice(0, 200),
+          options: safeOptions,
+          index: Math.max(0, Math.floor(Number(d.index ?? 0) || 0)),
+          revealed: d.revealed === true,
+          revision: rev,
+          votes: new Map(),
+        };
+        this.activities.set(act.id, act);
+      } else {
+        act.revision = rev;
+        act.revealed = d.revealed === true;
+      }
+      if (Array.isArray(d.votes)) {
+        const cleanVotes: Array<[string, number]> = [];
+        for (const entry of d.votes.slice(0, 12)) {
+          if (
+            Array.isArray(entry) &&
+            entry.length === 2 &&
+            typeof entry[0] === 'string' &&
+            typeof entry[1] === 'number' &&
+            Number.isInteger(entry[1]) &&
+            entry[1] >= 0 &&
+            entry[1] < act.options.length
+          ) {
+            cleanVotes.push([entry[0].slice(0, 64), entry[1]]);
+          }
+        }
+        act.votes = new Map(cleanVotes);
+      }
+      this.renderActivity(act);
+      return;
+    }
+
+    if (typeof d.t === 'string' && d.t.startsWith('chess')) {
+      void this.getChess().then((c) => c.handlePacket(member, d));
+      return;
+    }
+    if (d.t === 'sb') {
+      void this.getSoundboard().then((sb) => sb.handlePacket(member, d));
+      return;
+    }
+    if (d.t === 'watchState') {
+      void this.getWatch().then((w) => w.handlePacket(member, d));
+    }
+  }
+
+  openInviteDialog(code=this.rtc.code): void {
+    if(!/^\d{4}$/.test(code)||code==='2026'||code==='7373')return;
+    this.shareCode=code;this.passFile=null;
+    const url=buildRoomShareUrl(code);
+    const button=document.querySelector<HTMLButtonElement>('#exportPass')!;
+    button.disabled=true;
+    document.getElementById('inviteCode')!.textContent=code;
+    const wrap=document.getElementById('qrWrap')!;
+    wrap.replaceChildren();wrap.classList.remove('hidden');
+    document.getElementById('toggleQrBtn')!.textContent='Hide QR code';
+    const dialog=document.querySelector<HTMLDialogElement>('#inviteDialog')!;
+    transition(()=>{if(!dialog.open)dialog.showModal()});
+    void import('./qr').then(async({renderQrSvg,createPass})=>{
+      if(this.shareCode!==code)return;
+      wrap.replaceChildren(renderQrSvg(url));
+      const file=await createPass(code);
+      if(this.shareCode===code){this.passFile=file;button.disabled=false;}
+    }).catch(()=>this.onToast('Pass export is unavailable in this browser.'));
+  }
+
+  private async copyText(text: string, message: string): Promise<void> {
+    synth.tap();
+    try {
+      await navigator.clipboard.writeText(text);
+      this.onToast(message);
+    } catch {
+      window.prompt('Copy:', text);
+    }
+  }
+
+  leave(): void {
+    if (this.timerId) window.clearInterval(this.timerId);
+    this.timerId = null;
+    this.memoDiscard = true;
+    try {
+      this.memoRecorder?.stop();
+    } catch {
+      // Ignore
+    }
+    this.memoStream?.getTracks().forEach((t) => t.stop());
+    this.watchCtrl?.close(false);
+    this.rtc.leave();
+
+    for (const url of this.urlsToRevoke) URL.revokeObjectURL(url);
+    this.urlsToRevoke.clear();
+
+    this.grid.replaceChildren();
+    this.chatLog.replaceChildren();
+    this.roomSection.classList.add('hidden');
+    document.getElementById('lobby')?.classList.remove('hidden');
+    document.getElementById('showcaseTrack')?.classList.remove('hidden');
+    document.getElementById('guide')?.classList.remove('hidden');
+    document.getElementById('siteFooter')?.classList.remove('hidden');
+    document.body.classList.remove('in-room');
+    document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close());
+    setPortalState('idle');
+    const lobbyEl = document.getElementById('lobby');
+    if (lobbyEl) animateRoomTransition(lobbyEl);
+    this.onLeaveDone();
+  }
+}
