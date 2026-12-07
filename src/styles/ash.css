@@ -140,6 +140,50 @@
   font-weight: 600;
 }
 
+.ash-voice-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(16, 22, 31, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ash-voice-select {
+  min-height: 40px;
+  font-size: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ash-tone-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  grid-column: 1 / -1;
+}
+
+.ash-tone-btn {
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink-muted);
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ash-tone-btn[aria-pressed='true'] {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
 .ash-quick-row {
   display: flex;
   flex-wrap: wrap;

@@ -3,6 +3,7 @@ import '@fontsource-variable/jetbrains-mono';
 import './styles/main.css';
 import './styles/studio.css';
 import { synth } from './audio/synth';
+import { speakWithAshSettings } from './audio/ash-voice';
 import { LabLink } from './net/lab';
 import { RoomRtcEngine } from './net/rtc';
 import { LobbyUI } from './ui/lobby';
@@ -217,28 +218,8 @@ const wakeAshOnFirstGesture = () => {
     }
 
     synth.ashBoot();
-    let voiceAllowed = true;
-    try {
-      voiceAllowed = localStorage.getItem('jv.ashVoice') !== 'off';
-    } catch {}
-    if (
-      synth.isEnabled() &&
-      voiceAllowed &&
-      typeof window !== 'undefined' &&
-      'speechSynthesis' in window
-    ) {
-      try {
-        const utter = new SpeechSynthesisUtterance(ashWakeGreetingText);
-        utter.lang = 'en-GB';
-        utter.pitch = 0.94;
-        utter.rate = 1.03;
-        const voices = window.speechSynthesis.getVoices();
-        const en =
-          voices.find((v) => v.lang.toLowerCase() === 'en-gb') ??
-          voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-        if (en) utter.voice = en;
-        window.speechSynthesis.speak(utter);
-      } catch {}
+    if (synth.isEnabled()) {
+      speakWithAshSettings(ashWakeGreetingText);
     }
   });
 };

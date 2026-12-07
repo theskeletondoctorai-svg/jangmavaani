@@ -1,5 +1,15 @@
 import '../styles/ash.css';
 import { synth } from '../audio/synth';
+import {
+  ASH_TONES,
+  listEnglishVoices,
+  readAshVoiceConfig,
+  saveAshTone,
+  saveAshVoiceEnabled,
+  saveAshVoiceUri,
+  speakWithAshSettings,
+  type AshTone,
+} from '../audio/ash-voice';
 import type { RoomRtcEngine } from '../net/rtc';
 import { GERMAN_NOUNS, GERMAN_PHRASES } from '../data/german-deck';
 
@@ -41,8 +51,6 @@ interface SpeechRecInstance {
   stop(): void;
 }
 
-const ASH_VOICE_KEY = 'jv.ashVoice';
-
 export function buildAshGreeting(callsign: string, inRoom: boolean): string {
   const hr = new Date().getHours();
   const part = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
@@ -52,51 +60,14 @@ export function buildAshGreeting(callsign: string, inRoom: boolean): string {
     : `${part}, ${name}. ASH online. Signal Studio channels nominal — ready to launch a room or start Day 1 German.`;
 }
 
-export function speakAshVoice(
-  text: string,
-  enabled: boolean,
-  lang = 'en-GB',
-  onStart?: () => void,
-  onEnd?: () => void
-): void {
-  if (!enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    onEnd?.();
-    return;
-  }
-  try {
-    window.speechSynthesis.cancel();
-    const clean = text.replace(/\[Say it like:[^\]]+\]/gi, '').replace(/DE:\s*/gi, '').trim();
-    const utter = new SpeechSynthesisUtterance(clean);
-    const voices = window.speechSynthesis.getVoices();
-    if (lang.startsWith('de')) {
-      utter.lang = 'de-DE';
-      utter.rate = 0.92;
-      const de = voices.find((v) => v.lang.toLowerCase().startsWith('de'));
-      if (de) utter.voice = de;
-    } else {
-      utter.lang = 'en-GB';
-      utter.pitch = 0.94;
-      utter.rate = 1.03;
-      const en =
-        voices.find((v) => v.lang.toLowerCase() === 'en-gb') ??
-        voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-      if (en) utter.voice = en;
-    }
-    utter.onstart = () => onStart?.();
-    utter.onend = () => onEnd?.();
-    utter.onerror = () => onEnd?.();
-    window.speechSynthesis.speak(utter);
-  } catch {
-    onEnd?.();
-  }
-}
-
 export class AshController {
   private bridge: AshBridge;
   private dialog: HTMLDialogElement;
   private orbCanvas!: HTMLCanvasElement;
   private orbStateEl!: HTMLElement;
   private voiceBtn!: HTMLButtonElement;
+  private voiceSelectEl!: HTMLSelectElement;
+  private toneBtns = new Map<AshTone, HTMLButtonElement>();
   private telemetryEl!: HTMLElement;
   private timerBadgeEl!: HTMLElement;
   private feedEl!: HTMLElement;
@@ -116,17 +87,17 @@ export class AshController {
 
   constructor(bridge: AshBridge, initialGreeting?: string) {
     this.bridge = bridge;
-    try {
-      this.voiceEnabled = localStorage.getItem(ASH_VOICE_KEY) !== 'off';
-    } catch {
-      this.voiceEnabled = true;
-    }
+    this.voiceEnabled = readAshVoiceConfig().enabled;
     this.dialog = this.createDialog();
     document.body.appendChild(this.dialog);
 
     const welcome = initialGreeting ?? buildAshGreeting(this.bridge.getCallsign(), this.bridge.rtc.joined);
     this.appendMessage('ash', welcome);
     this.syncTelemetry();
+    this.populateVoices();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', () => this.populateVoices());
+    }
   }
 
   private el<K extends keyof HTMLElementTagNameMap>(
@@ -176,9 +147,7 @@ export class AshController {
       this.voiceEnabled = !this.voiceEnabled;
       this.voiceBtn.setAttribute('aria-pressed', String(this.voiceEnabled));
       this.voiceBtn.textContent = this.voiceEnabled ? 'Voice ON' : 'Voice OFF';
-      try {
-        localStorage.setItem(ASH_VOICE_KEY, this.voiceEnabled ? 'on' : 'off');
-      } catch {}
+      saveAshVoiceEnabled(this.voiceEnabled);
       if (!this.voiceEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         this.setOrbState('idle');
@@ -196,6 +165,40 @@ export class AshController {
     this.telemetryEl = this.el('span', '', 'LOBBY · READY');
     this.timerBadgeEl = this.el('span', 'ash-timer-badge hidden', '');
     telemetry.append(this.telemetryEl, this.timerBadgeEl);
+
+    // Voice & Tone Controls
+    const voiceBar = this.el('div', 'ash-voice-bar');
+    this.voiceSelectEl = this.el('select', 'dark-input ash-voice-select');
+    this.voiceSelectEl.setAttribute('aria-label', 'ASH voice');
+    this.voiceSelectEl.addEventListener('change', () => {
+      saveAshVoiceUri(this.voiceSelectEl.value);
+      this.speak('ASH voice calibrated.', 'en', true);
+    });
+    const testVoiceBtn = this.el('button', 'ash-tone-btn', 'Test');
+    testVoiceBtn.type = 'button';
+    testVoiceBtn.addEventListener('click', () => {
+      synth.tap();
+      this.speak('ASH voice online. Ready when you are.', 'en', true);
+    });
+
+    const toneRow = this.el('div', 'ash-tone-row');
+    const savedTone = readAshVoiceConfig().tone;
+    for (const [toneKey, meta] of Object.entries(ASH_TONES) as Array<[AshTone, { label: string; pitch: number; rate: number }]>) {
+      const tBtn = this.el('button', 'ash-tone-btn', meta.label);
+      tBtn.type = 'button';
+      tBtn.setAttribute('aria-pressed', String(toneKey === savedTone));
+      tBtn.addEventListener('click', () => {
+        synth.tap();
+        saveAshTone(toneKey);
+        for (const [k, b] of this.toneBtns.entries()) {
+          b.setAttribute('aria-pressed', String(k === toneKey));
+        }
+        this.speak(`${meta.label} voice preset active.`, 'en', true);
+      });
+      this.toneBtns.set(toneKey, tBtn);
+      toneRow.appendChild(tBtn);
+    }
+    voiceBar.append(this.voiceSelectEl, testVoiceBtn, toneRow);
 
     const quickRow = this.el('div', 'ash-quick-row');
     const quickPrompts = [
@@ -245,7 +248,7 @@ export class AshController {
     });
     form.append(this.micBtn, this.inputEl, sendBtn);
 
-    dialog.append(head, telemetry, quickRow, this.feedEl, form);
+    dialog.append(head, telemetry, voiceBar, quickRow, this.feedEl, form);
     dialog.addEventListener('click', (e) => {
       if (e.target === dialog) this.close();
     });
@@ -392,14 +395,7 @@ export class AshController {
       hearDe.type = 'button';
       hearDe.addEventListener('click', () => {
         synth.tap();
-        this.setOrbState('speaking');
-        speakAshVoice(
-          extracted,
-          true,
-          'de-DE',
-          () => this.setOrbState('speaking'),
-          () => this.setOrbState('idle')
-        );
+        this.speak(extracted, 'de-DE', true);
       });
       actions.appendChild(hearDe);
       box.appendChild(actions);
@@ -481,7 +477,7 @@ export class AshController {
         this.bridge.onTimerTick?.(null);
         synth.ashPing();
         this.bridge.toast('ASH Timer complete!');
-        speakAshVoice('Timer complete.', this.voiceEnabled, 'en-GB');
+        this.speak('Timer complete.');
       }
     };
     renderTick();
@@ -657,6 +653,36 @@ export class AshController {
     return null;
   }
 
+  private populateVoices(): void {
+    if (!this.voiceSelectEl) return;
+    const saved = readAshVoiceConfig().voiceUri;
+    const voices = listEnglishVoices();
+    const autoOpt = document.createElement('option');
+    autoOpt.value = '';
+    autoOpt.textContent = 'Voice: Auto (Best Studio English)';
+    this.voiceSelectEl.replaceChildren(
+      autoOpt,
+      ...voices.map((v) => {
+        const opt = document.createElement('option');
+        opt.value = v.voiceURI;
+        opt.textContent = `${v.name} (${v.lang})`;
+        return opt;
+      })
+    );
+    this.voiceSelectEl.value = saved;
+  }
+
+  private speak(text: string, lang: 'en' | 'de-DE' = 'en', force = false): void {
+    speakWithAshSettings(text, {
+      force,
+      lang,
+      onStart: () => this.setOrbState('speaking'),
+      onEnd: () => {
+        if (this.orbState === 'speaking') this.setOrbState('idle');
+      },
+    });
+  }
+
   async ask(prompt: string): Promise<void> {
     if (this.busy) return;
     const clean = prompt.trim().slice(0, 320);
@@ -671,13 +697,7 @@ export class AshController {
       this.appendMessage('ash', local.reply, local.deSpeak);
       this.history.push({ role: 'user', content: clean }, { role: 'assistant', content: local.reply });
       if (this.history.length > 8) this.history = this.history.slice(-8);
-      speakAshVoice(
-        local.reply,
-        this.voiceEnabled,
-        'en-GB',
-        () => this.setOrbState('speaking'),
-        () => this.setOrbState('idle')
-      );
+      this.speak(local.reply);
       return;
     }
 
@@ -706,13 +726,7 @@ export class AshController {
       this.appendMessage('ash', reply);
       this.history.push({ role: 'user', content: clean }, { role: 'assistant', content: reply });
       if (this.history.length > 8) this.history = this.history.slice(-8);
-      speakAshVoice(
-        reply,
-        this.voiceEnabled,
-        'en-GB',
-        () => this.setOrbState('speaking'),
-        () => this.setOrbState('idle')
-      );
+      this.speak(reply);
     } catch {
       const fallback = 'Network unreachable — local ASH studio commands and Day 1 German lookups still work.';
       this.appendMessage('ash', fallback);
