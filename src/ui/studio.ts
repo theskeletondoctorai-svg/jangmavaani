@@ -513,6 +513,9 @@ export function setupStudio(
   });
   return {
     toggleBlueprint,
+    setPaused(paused: boolean) {
+      engine?.setActive(!paused && visible);
+    },
     setLive(on: boolean) {
       live = on;
       (on ? liveDock : home).append(hardware);

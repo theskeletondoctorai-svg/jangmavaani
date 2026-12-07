@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_ROOM_PEERS, sanitizeDeutschRelay } from '../worker/room-protocol.ts';
+import {
+  MAX_ROOM_PEERS,
+  MAX_THERMAL_PAYLOAD_BYTES,
+  sanitizeDeutschRelay,
+  sanitizeThermalPacket,
+} from '../worker/room-protocol.ts';
 
 test('silent room capacity limit is set to 10 without exposing internals', () => {
   assert.equal(MAX_ROOM_PEERS, 10);
@@ -35,4 +40,38 @@ test('sanitizeDeutschRelay accepts valid bounded payloads and rejects malformed 
   );
   assert.ok(validPrompt);
   assert.equal(validPrompt.topic, 'Café');
+});
+
+test('sanitizeThermalPacket enforces <= 36 KB data URL, valid MIME, and <= 32 char caption', () => {
+  const sender = { peerId: 'p2-test', name: 'Ash' };
+  const ok = sanitizeThermalPacket(
+    {
+      action: 'post-strip',
+      stock: 'CYAN-THERMAL',
+      caption: '   1234567890123456789012345678901234567890   ',
+      dataUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4',
+    },
+    sender
+  );
+  assert.ok(ok && ok.kind === 'post-strip');
+  assert.equal(ok.strip.caption.length, 32);
+
+  // Disallowed SVG / oversized payload rejected
+  assert.equal(
+    sanitizeThermalPacket(
+      {
+        action: 'post-strip',
+        dataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+      },
+      sender
+    ),
+    null
+  );
+
+  const huge = 'data:image/png;base64,' + 'A'.repeat(MAX_THERMAL_PAYLOAD_BYTES);
+  assert.equal(sanitizeThermalPacket({ action: 'post-strip', dataUrl: huge }, sender), null);
+
+  const snap = sanitizeThermalPacket({ action: 'group-snap', countdownMs: 99999 }, sender);
+  assert.ok(snap && snap.kind === 'group-snap');
+  assert.equal(snap.countdownMs, 5000);
 });

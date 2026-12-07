@@ -1,0 +1,369 @@
+/* Lazy-loaded Thermal Snap-Strip Booth · Obsidian / Cyan / Mint (Zero Pink) */
+#thermalDialog {
+  margin: auto;
+  width: min(820px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: 92dvh;
+  padding: 20px;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 18% 0%, rgba(56, 189, 248, 0.1), transparent 52%),
+    linear-gradient(160deg, rgba(13, 18, 25, 0.96), #06080b 78%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 28px 70px rgba(0, 0, 0, 0.8);
+  color: var(--ink);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#thermalDialog::backdrop {
+  background: rgba(4, 6, 9, 0.78);
+  backdrop-filter: blur(7px);
+}
+
+.th-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.th-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.th-badge {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  background: rgba(56, 189, 248, 0.12);
+  color: #38bdf8;
+}
+
+.th-badge.is-mint {
+  border-color: rgba(0, 240, 160, 0.4);
+  background: rgba(0, 240, 160, 0.12);
+  color: #00f0a0;
+}
+
+.th-title {
+  margin: 4px 0 0;
+  font-size: clamp(20px, 3vw, 26px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.th-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.th-viewfinder {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #06080b;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  display: grid;
+  place-items: center;
+}
+
+.th-viewfinder.is-dragover {
+  border-color: #00f0a0;
+  box-shadow: 0 0 24px rgba(0, 240, 160, 0.22);
+}
+
+.th-preview-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+
+.th-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  text-align: center;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.08), transparent 68%);
+}
+
+.th-placeholder p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  max-width: 28ch;
+}
+
+.th-flash {
+  position: absolute;
+  inset: 0;
+  background: #eef2f6;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+.th-flash.is-active {
+  opacity: 0.92;
+  transition: none;
+}
+
+.th-countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: 64px;
+  font-weight: 700;
+  color: #00f0a0;
+  text-shadow: 0 0 28px rgba(0, 240, 160, 0.65);
+  background: rgba(6, 8, 11, 0.52);
+  pointer-events: none;
+}
+
+.th-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.th-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.th-row > button,
+.th-row > label {
+  min-height: 48px;
+}
+
+.th-stocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.th-stock-btn {
+  min-height: 48px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(16, 22, 31, 0.86);
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.th-stock-btn strong {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.th-stock-btn small {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.th-stock-btn[aria-pressed='true'] {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.th-stock-btn[aria-pressed='true'] strong {
+  color: #38bdf8;
+}
+
+.th-caption-input {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+/* Hardware Printer Slot & Extrusion */
+.th-printer-panel {
+  border-radius: 14px;
+  padding: 14px;
+  background: rgba(8, 11, 16, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.th-slot-lip {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #020305, #141c26);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+}
+
+.th-extrude-viewport {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  min-height: 220px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 8px;
+  background: radial-gradient(circle at 50% 0%, rgba(0, 240, 160, 0.06), transparent 65%);
+}
+
+.th-strip-wrap {
+  width: min(240px, 100%);
+  transform-origin: top center;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.th-strip-wrap.is-printing {
+  animation: thExtrude 1.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes thExtrude {
+  from {
+    transform: translateY(-92%);
+    opacity: 0.25;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.th-strip-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.6));
+}
+
+.th-tear-bar {
+  width: min(260px, 100%);
+  min-height: 52px;
+  margin-top: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px dashed #00f0a0;
+  background: rgba(0, 240, 160, 0.1);
+  color: #00f0a0;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.th-tear-bar:active {
+  cursor: grabbing;
+}
+
+/* Strip Tray & Ephemeral Room Wall */
+.th-wall-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.th-wall-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.th-wall-card {
+  border-radius: 10px;
+  padding: 8px;
+  background: rgba(12, 16, 22, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.th-wall-card img {
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+  display: block;
+}
+
+.th-wall-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.th-wall-meta strong {
+  color: #38bdf8;
+}
+
+.th-wall-meta span {
+  color: var(--ink-2);
+  word-break: break-word;
+}
+
+@media (max-width: 780px) {
+  .th-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  #thermalDialog {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: 100dvh;
+    padding: max(14px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
+  }
+  .th-stocks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .th-strip-wrap.is-printing {
+    animation: none !important;
+  }
+  .th-flash {
+    transition: none !important;
+  }
+}

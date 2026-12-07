@@ -183,9 +183,9 @@
     </section></div></div>
     <div class="lab-dock-grid"><section class="device-strip"><div class="device-label"><span class="module-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span><div><h2>Device check</h2><p>Set up before you connect.</p></div></div>
     <div class="device-tools"><button id="previewMic" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg><span>Mic off</span><i></i></button><button id="previewCam" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cam"/></svg><span>Camera off</span><i></i></button><button id="micTestQuick" type="button"><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg><span>Test mic</span></button></div></section>
-    <button class="lab-launch" type="button" data-open-lab>
+    <button class="lab-launch" type="button" data-open-thermal>
       <span class="lab-dock-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-      <span class="lab-launch-copy"><strong>Signal Lab</strong><small>Rhythm relay &amp; echo scope</small></span>
+      <span class="lab-launch-copy"><strong>Thermal Snap-Strip</strong><small>Lo-fi dithered photo booth</small></span>
       <span class="lab-launch-arrow" aria-hidden="true">↗</span>
     </button>
     <button class="lab-launch lab-launch-de" type="button" data-open-deutsch>
@@ -226,7 +226,7 @@
 
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span id="duration" class="mono" style="font-size:13px;color:var(--ink-muted);">00:00</span>
-          <button id="roomLab" data-open-lab type="button" class="btn-glass"><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg> Signal Lab</button>
+          <button id="roomThermal" data-open-thermal type="button" class="btn-glass"><svg class="icon" aria-hidden="true"><use href="#i-photo"/></svg> Thermal</button>
           <button id="roomPaletteBtn" type="button" class="btn-glass" title="Hardware finish">
             <svg class="icon"><use href="#i-palette"/></svg>
             <span class="btn-label">Finish</span>
@@ -421,27 +421,6 @@
 
   <button id="overclockBadge" hidden type="button" aria-label="Close overclock diagnostics"><strong>OVERCLOCK</strong><span id="diagnostics"></span><span>×</span></button><div id="toast" class="toast hidden" role="status"></div>
 
-  <!-- COLOR PALETTES DIALOG -->
-  <dialog id="signalLab" aria-labelledby="labTitle">
-    <header class="lab-heading"><div><h2 id="labTitle">Signal Lab</h2><span id="labPeers"></span></div><button class="btn-glass icon-btn close-dialog" type="button" aria-label="Close Signal Lab"><svg class="icon"><use href="#i-x"/></svg></button></header>
-    <div class="lab-mode" role="group" aria-label="Instrument"><button id="rhythmMode" aria-pressed="true" aria-controls="rhythmPanel">Rhythm relay</button><button id="echoMode" aria-pressed="false" aria-controls="echoPanel">Echo scope</button></div>
-    <section id="rhythmPanel" aria-label="Rhythm sequencer">
-      <div class="lab-display"><div class="lab-screen-head"><span>STEREO SCORE</span><output id="labTransport">READY</output></div><canvas id="rhythmTrace" aria-label="Left and right channel score preview"></canvas></div>
-      <div class="lab-row-head"><p>Tap a pad to cycle its note or rest.</p><label><span class="sr-only">Rhythm preset</span><select id="labPreset"><option value="beacon">Beacon</option><option value="orbit">Orbit</option><option value="drift">Drift</option><option value="custom" disabled>Custom</option></select></label></div>
-      <div id="labPads" class="lab-pads" role="group" aria-label="Eight rhythm steps"></div>
-      <div class="lab-sliders"><label>Tempo <output id="bpmValue" for="labBpm"></output><input id="labBpm" type="range" min="72" max="160" step="1"></label>
-      <label>Stereo width <output id="widthValue" for="labWidth"></output><input id="labWidth" type="range" min="0" max="100" step="1"></label></div>
-      <div id="labInbox" class="lab-inbox" hidden><span id="labSender"></span><button id="labLoad" type="button">Load &amp; play</button></div>
-      <div class="lab-actions"><button id="labPlay" type="button" class="btn-accent">Play rhythm</button><button id="labSend" type="button" class="btn-glass">Send to room</button></div>
-      <p id="labMessage" class="lab-help" role="status"></p>
-    </section>
-    <section id="echoPanel" aria-label="Peer echo scope" hidden>
-      <div class="echo-layout"><div class="lab-display echo-display"><div class="lab-screen-head"><span>ROUND TRIP</span><span>ms</span></div><canvas id="echoTrace" aria-label="Peer returns plotted by round-trip time"></canvas></div>
-      <div class="echo-readings"><h3>Peer returns</h3><p id="echoHint"></p><ul id="echoList" aria-label="Measured round-trip times"></ul></div></div>
-      <div class="lab-actions"><button id="labSweep" type="button" class="btn-accent">Preview pulse</button></div>
-      <p class="lab-help" id="echoStatus" role="status"></p>
-    </section>
-  </dialog>
   <dialog id="engineering"><div class="dialog-head"><h2>Assembly inspector</h2><button class="btn-glass close-dialog" aria-label="Close inspector">×</button></div><div class="assembly-scroll"><div class="assembly-track"><div class="assembly-sticky"><div id="engineeringDock"></div><label class="cue-control"><span id="cueLabel">Overview</span><input id="cueRange" type="range" min="0" max="100" value="0" aria-label="Assembly inspection cue"/></label><p class="inspect-note">Scroll to inspect the five assembly positions.</p></div></div></div></dialog>
   <dialog id="paletteDialog"><div class="dialog-head"><h2>Hardware finish</h2><button class="btn-glass close-dialog" aria-label="Close">×</button></div>
   <div class="finish-options"><button data-choice="titanium">Titanium</button><button data-choice="carbon">Carbon</button><button data-choice="gold">Gold</button></div></dialog>
@@ -542,50 +521,98 @@
     <button id="createPoll" type="button" class="btn-accent" style="width:100%;margin-top:8px;">Launch poll</button>
   </dialog>
 
-  <!-- CHESS DIALOG (LAZY LOADED) -->
-  <dialog id="chessDialog">
-    <div class="dialog-head">
+  <!-- CHESS DIALOG (LAZY LOADED 3D PRECISION HARDWARE ARENA) -->
+  <dialog id="chessDialog" class="chess-dialog">
+    <div class="chess-head">
       <div>
-        <small style="color:var(--accent);font-size:12px;">Game room</small>
+        <span class="chess-eyebrow">3D Precision Hardware Chess</span>
         <h2>The quiet gambit</h2>
       </div>
-      <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
-    </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <button id="chessSound" type="button" class="text-button" aria-pressed="true">Sound on</button>
-      <div style="display:flex;gap:6px;">
-        <button id="chessFlip" type="button" class="btn-glass">Flip</button>
-        <button id="chessResign" type="button" class="btn-glass">Resign</button>
-        <button id="chessNew" type="button" class="btn-glass">Reset</button>
+      <div class="chess-head-actions">
+        <button id="chessSound" type="button" class="btn-glass chess-dock-btn" aria-pressed="true">Sound on</button>
+        <button type="button" class="btn-glass icon-btn close-dialog chess-dock-btn" aria-label="Close">
+          <svg class="icon"><use href="#i-x"/></svg>
+        </button>
       </div>
     </div>
-    <div id="chessInvitation" class="notice-banner hidden" style="margin-top:12px;">
-      <p id="chessInviteText" style="margin:0 0 8px;"></p>
-      <div style="display:flex;gap:8px;">
-        <button id="chessAccept" type="button" class="btn-accent">Accept</button>
-        <button id="chessDecline" type="button" class="btn-glass">Decline</button>
-      </div>
+
+    <div class="chess-seat-bar">
+      <button id="chessSeatWhite" type="button" class="chess-seat-btn is-white">
+        <span class="chess-seat-meta">
+          <span class="chess-seat-role">White · Titanium</span>
+          <span id="chessWhiteName" class="chess-seat-name">You</span>
+        </span>
+        <span id="chessWhiteClock" class="chess-clock">∞</span>
+      </button>
+      <button id="chessSwapSeats" type="button" class="btn-glass chess-swap-btn" title="Swap sides" aria-label="Swap sides">⇄</button>
+      <button id="chessSeatBlack" type="button" class="chess-seat-btn is-black">
+        <span class="chess-seat-meta">
+          <span class="chess-seat-role">Black · Carbon</span>
+          <span id="chessBlackName" class="chess-seat-name">ASH Core</span>
+        </span>
+        <span id="chessBlackClock" class="chess-clock">∞</span>
+      </button>
     </div>
-    <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:12px;">
-      <select id="chessOpponent" class="dark-input"></select>
-      <button id="chessChallenge" type="button" class="btn-glass">Challenge</button>
-    </div>
-    <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px;">
-      <select id="chessLevel" class="dark-input">
-        <option value="1">Engine · Casual</option>
-        <option value="2" selected>Engine · Balanced</option>
-        <option value="3">Engine · Sharp</option>
+
+    <div class="chess-controls-row">
+      <select id="chessLevel" class="chess-select" aria-label="ASH Sparring Difficulty">
+        <option value="casual">ASH · Casual</option>
+        <option value="tactical" selected>ASH · Tactical</option>
+        <option value="master">ASH · Master</option>
       </select>
-      <button id="chessComputer" type="button" class="btn-accent">Play engine</button>
+      <select id="chessClockPreset" class="chess-select" aria-label="Blitz Clock">
+        <option value="none" selected>Clock · Untimed</option>
+        <option value="3+2">Blitz · 3+2</option>
+        <option value="5+0">Blitz · 5+0</option>
+        <option value="10+0">Rapid · 10+0</option>
+      </select>
+      <button id="chessSoloBtn" type="button" class="btn-accent chess-dock-btn">Solo ASH</button>
     </div>
-    <div id="chessBoard" class="chess-board"></div>
-    <p id="chessState" style="font-size:13px;margin:4px 0;"></p>
-    <p id="chessMoves" class="mono" style="font-size:12px;color:var(--ink-muted);"></p>
-    <div id="chessPromotion" class="studio-surface hidden" style="padding:12px;margin-top:8px;">
-      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;">
-        <div id="chessPromotionOptions" style="display:flex;gap:8px;"></div>
-        <button id="chessCancelPromotion" type="button" class="text-button">Cancel</button>
+
+    <div id="chessDrawBanner" class="notice-banner hidden">
+      <p id="chessDrawText" style="margin:0 0 8px;"></p>
+      <div style="display:flex;gap:8px;">
+        <button id="chessAcceptDraw" type="button" class="btn-accent chess-dock-btn">Accept Draw</button>
+        <button id="chessDeclineDraw" type="button" class="btn-glass chess-dock-btn">Decline</button>
       </div>
+    </div>
+
+    <div id="chessTopTray" class="chess-tray" aria-label="Captured pieces top">
+      <span id="chessTopCaptured" class="chess-tray-pieces"></span>
+      <span id="chessTopAdv" class="chess-tray-adv"></span>
+    </div>
+
+    <div class="chess-stage-wrap">
+      <div id="chessStage" class="chess-stage" aria-label="3D Chess Board"></div>
+    </div>
+
+    <div id="chessBottomTray" class="chess-tray" aria-label="Captured pieces bottom">
+      <span id="chessBottomCaptured" class="chess-tray-pieces"></span>
+      <span id="chessBottomAdv" class="chess-tray-adv"></span>
+    </div>
+
+    <div class="chess-status-bar">
+      <p id="chessState" class="chess-state-text"></p>
+      <button id="chessSpectateBtn" type="button" class="text-button hidden" style="min-height:48px;">Spectate</button>
+    </div>
+
+    <div id="chessPromotion" class="chess-promo-bar hidden">
+      <div id="chessPromotionOptions" class="chess-promo-options"></div>
+      <button id="chessCancelPromotion" type="button" class="btn-glass chess-dock-btn">Cancel</button>
+    </div>
+
+    <div class="chess-thumb-dock">
+      <button id="chessCam3d" type="button" class="btn-glass chess-dock-btn">3D Duel</button>
+      <button id="chessCamTop" type="button" class="btn-glass chess-dock-btn">Top 2D</button>
+      <button id="chessFlip" type="button" class="btn-glass chess-dock-btn">Flip</button>
+      <button id="chessOfferDraw" type="button" class="btn-glass chess-dock-btn">Offer Draw</button>
+      <button id="chessResign" type="button" class="btn-glass chess-dock-btn">Resign</button>
+      <button id="chessNew" type="button" class="btn-accent chess-dock-btn">Rematch</button>
+    </div>
+
+    <div class="chess-log-row">
+      <p id="chessMoves" class="mono chess-moves-log"></p>
+      <button id="chessCopyPgn" type="button" class="btn-glass chess-dock-btn">PGN</button>
     </div>
   </dialog>
 
@@ -649,7 +676,7 @@
   <!-- ⌘K QUICK COMMAND PALETTE -->
   <dialog id="commandDialog" aria-label="Quick Command Palette">
     <div class="cmd-head">
-      <input id="cmdSearch" type="search" class="dark-input" placeholder="Search studio commands (ASH, Deutsch Lab, Signal Lab, Blueprint…)" autocomplete="off" />
+      <input id="cmdSearch" type="search" class="dark-input" placeholder="Search studio commands (ASH, Deutsch Lab, Thermal Booth, Blueprint…)" autocomplete="off" />
       <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close command palette"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <ul id="cmdList" class="cmd-list" role="listbox" aria-label="Available commands"></ul>

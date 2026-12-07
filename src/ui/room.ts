@@ -62,6 +62,8 @@ export class RoomUI {
   private onToast: (msg: string) => void;
   private onLeaveDone: () => void;
   private onDeutschPacket?: (member: RoomMember, packet: Record<string, unknown>) => void;
+  private onChessActiveChange?: (active: boolean) => void;
+  private pendingChessPacket: Record<string, unknown> | null = null;
 
   private roomSection = document.getElementById('room')!;
   private grid = document.getElementById('grid')!;
@@ -120,20 +122,37 @@ export class RoomUI {
     rtc: RoomRtcEngine,
     onToast: (msg: string) => void,
     onLeaveDone: () => void,
-    onDeutschPacket?: (member: RoomMember, packet: Record<string, unknown>) => void
+    onDeutschPacket?: (member: RoomMember, packet: Record<string, unknown>) => void,
+    onChessActiveChange?: (active: boolean) => void
   ) {
     this.rtc = rtc;
     this.onToast = onToast;
     this.onLeaveDone = onLeaveDone;
     this.onDeutschPacket = onDeutschPacket;
+    this.onChessActiveChange = onChessActiveChange;
     this.wireUi();
+  }
+
+  handleChessWsPacket(packet: Record<string, unknown>): void {
+    this.pendingChessPacket = packet;
+    if (this.chessCtrl) {
+      this.chessCtrl.handleWsPacket(packet);
+    }
+  }
+
+  resetChessOnLeave(): void {
+    this.pendingChessPacket = null;
+    this.chessCtrl?.resetRoomOnLeave();
   }
 
   private async getChess(): Promise<ChessController> {
     if (this.chessCtrl) return this.chessCtrl;
     if (!this.chessLoading) {
       this.chessLoading = import('./chess').then(({ ChessController }) => {
-        this.chessCtrl = new ChessController(this.rtc);
+        this.chessCtrl = new ChessController(this.rtc, this.onChessActiveChange);
+        if (this.pendingChessPacket) {
+          this.chessCtrl.handleWsPacket(this.pendingChessPacket);
+        }
         return this.chessCtrl;
       });
     }

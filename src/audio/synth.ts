@@ -358,6 +358,218 @@ class AudioSynth {
       osc.stop(start + 0.28);
     });
   }
+
+  /** Mechanical leaf-shutter snap for Thermal Snap-Strip */
+  shutterClick(): void {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(14);
+      } catch {}
+    }
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    try {
+      [0, 0.036].forEach((offset, i) => {
+        const src = ctx.createBufferSource();
+        src.buffer = this.ensureNoiseBuffer(ctx);
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(i === 0 ? 3100 : 1850, t + offset);
+        filter.Q.setValueAtTime(3.2, t + offset);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(i === 0 ? 0.12 : 0.08, t + offset);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + offset + 0.03);
+        src.connect(filter);
+        filter.connect(g);
+        g.connect(this.analyser!);
+        src.start(t + offset);
+        src.stop(t + offset + 0.035);
+      });
+    } catch {}
+  }
+
+  /** Stepper-motor thermal printhead whirring during strip extrusion */
+  thermalPrint(durationMs = 1350): () => void {
+    if (!this.enabled) return () => {};
+    const ctx = this.getContext();
+    if (!ctx) return () => {};
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    const dur = Math.max(0.3, durationMs / 1000);
+    let stopped = false;
+
+    try {
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const g = ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(142, t);
+      osc.frequency.linearRampToValueAtTime(168, t + dur);
+
+      lfo.type = 'square';
+      lfo.frequency.setValueAtTime(18, t);
+      lfoGain.gain.setValueAtTime(18, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(920, t);
+
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.038, t + 0.08);
+      g.gain.setValueAtTime(0.035, t + Math.max(0.1, dur - 0.12));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.analyser!);
+
+      osc.start(t);
+      lfo.start(t);
+      osc.stop(t + dur + 0.02);
+      lfo.stop(t + dur + 0.02);
+
+      return () => {
+        if (stopped) return;
+        stopped = true;
+        try {
+          g.gain.cancelScheduledValues(ctx.currentTime);
+          g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.01);
+          osc.stop(ctx.currentTime + 0.03);
+          lfo.stop(ctx.currentTime + 0.03);
+        } catch {}
+      };
+    } catch {
+      return () => {};
+    }
+  }
+
+  /** Crisp filtered-noise paper tear sound */
+  paperTear(): void {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(12);
+      } catch {}
+    }
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    try {
+      const len = Math.floor(ctx.sampleRate * 0.16);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.45));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1500, t);
+      hp.frequency.exponentialRampToValueAtTime(4200, t + 0.14);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(this.analyser!);
+      src.start(t);
+      src.stop(t + 0.17);
+    } catch {}
+  }
+
+  /** Tactile metallic-stone clack for 3D Chess placement */
+  chessMove(): void {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(8);
+      } catch {}
+    }
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    try {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, t);
+      osc.frequency.exponentialRampToValueAtTime(110, t + 0.045);
+      g.gain.setValueAtTime(0.09, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+      osc.connect(g);
+      g.connect(this.analyser!);
+      osc.start(t);
+      osc.stop(t + 0.06);
+    } catch {}
+  }
+
+  /** Deeper resonant thud for captures */
+  chessCapture(): void {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(12);
+      } catch {}
+    }
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    try {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220, t);
+      osc.frequency.exponentialRampToValueAtTime(62, t + 0.09);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      osc.connect(g);
+      g.connect(this.analyser!);
+      osc.start(t);
+      osc.stop(t + 0.11);
+    } catch {}
+  }
+
+  /** Rapid double-clack for castling */
+  chessCastle(): void {
+    this.chessMove();
+    window.setTimeout(() => this.chessMove(), 85);
+  }
+
+  /** Crisp high alert chime for check / checkmate */
+  chessCheck(): void {
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    try {
+      [784, 1046.5].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const s = t + i * 0.065;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, s);
+        g.gain.setValueAtTime(0.0001, s);
+        g.gain.exponentialRampToValueAtTime(0.075, s + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, s + 0.22);
+        osc.connect(g);
+        g.connect(this.analyser!);
+        osc.start(s);
+        osc.stop(s + 0.24);
+      });
+    } catch {}
+  }
 }
 
 export const synth = new AudioSynth();

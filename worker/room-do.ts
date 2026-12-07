@@ -1,7 +1,19 @@
 import { DurableObject } from 'cloudflare:workers';
-import { MAX_ROOM_PEERS, ROOM_IDLE_TTL_MS, sanitizeDeutschRelay } from './room-protocol';
+import {
+  applyChessPacket,
+  createInitialChessRoomState,
+  MAX_ROOM_PEERS,
+  MAX_THERMAL_PAYLOAD_BYTES,
+  MAX_THERMAL_WALL_STRIPS,
+  ROOM_IDLE_TTL_MS,
+  sanitizeDeutschRelay,
+  sanitizeThermalPacket,
+  vacateChessSeat,
+  type ChessRoomState,
+  type ThermalStrip,
+} from './room-protocol';
 
-export { MAX_ROOM_PEERS, ROOM_IDLE_TTL_MS, sanitizeDeutschRelay };
+export { MAX_ROOM_PEERS, ROOM_IDLE_TTL_MS, sanitizeDeutschRelay, sanitizeThermalPacket };
 
 const TRIVIAL_CODES = new Set([
   '0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999',
@@ -196,6 +208,9 @@ export interface RoomEnv {
  * Per-room Durable Object managing WebSocket signaling, slot assignment (1..10), and presence.
  */
 export class RoomSessionDO extends DurableObject<RoomEnv> {
+  private thermalWall: ThermalStrip[] = [];
+  private chessState: ChessRoomState = createInitialChessRoomState();
+
   private getPeers(): Array<{ ws: WebSocket; meta: PeerAttachment }> {
     const out: Array<{ ws: WebSocket; meta: PeerAttachment }> = [];
     for (const ws of this.ctx.getWebSockets()) {
@@ -248,7 +263,7 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(meta);
 
-    // Send current peers to newcomer
+    // Send current peers & ephemeral thermal wall snapshot to newcomer
     server.send(
       JSON.stringify({
         type: 'welcome',
@@ -260,6 +275,8 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
           slot: p.meta.slot,
           name: p.meta.name,
         })),
+        thermalWall: this.thermalWall,
+        chessState: this.chessState,
       })
     );
 
@@ -282,7 +299,7 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (typeof message !== 'string' || message.length > 32_768) return;
+    if (typeof message !== 'string' || message.length > MAX_THERMAL_PAYLOAD_BYTES) return;
     const sender = ws.deserializeAttachment() as PeerAttachment | null;
     if (!sender) return;
 
@@ -294,6 +311,38 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     } catch {
       return;
     }
+
+    if (data.type === 'thermal') {
+      const res = sanitizeThermalPacket(data, sender);
+      if (!res) return;
+      if (res.kind === 'post-strip') {
+        this.thermalWall = [...this.thermalWall, res.strip].slice(-MAX_THERMAL_WALL_STRIPS);
+        const packet = JSON.stringify({ type: 'thermal', action: 'post-strip', strip: res.strip });
+        for (const p of this.getPeers()) {
+          try {
+            p.ws.send(packet);
+          } catch {}
+        }
+      } else {
+        const packet = JSON.stringify({
+          type: 'thermal',
+          action: 'group-snap',
+          countdownMs: res.countdownMs,
+          from: res.from,
+          fromName: res.fromName,
+        });
+        for (const p of this.getPeers()) {
+          if (p.meta.peerId !== sender.peerId) {
+            try {
+              p.ws.send(packet);
+            } catch {}
+          }
+        }
+      }
+      return;
+    }
+
+    if (message.length > 32_768) return;
 
     if (data.type === 'ping') {
       ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
@@ -316,6 +365,26 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
           } catch {
             // Ignore
           }
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'chess') {
+      if (message.length > 2048) return;
+      const next = applyChessPacket(this.chessState, data, sender);
+      if (!next) return;
+      this.chessState = next;
+      const packet = JSON.stringify({
+        type: 'chess',
+        state: this.chessState,
+        serverNow: Date.now(),
+      });
+      for (const p of this.getPeers()) {
+        try {
+          p.ws.send(packet);
+        } catch {
+          // Ignore stale socket
         }
       }
       return;
@@ -368,6 +437,27 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     if (!sender) return;
 
     const remaining = this.getPeers().filter((p) => p.meta.peerId !== sender.peerId);
+    if (remaining.length === 0) {
+      this.thermalWall = [];
+      this.chessState = createInitialChessRoomState();
+    } else {
+      const vacated = vacateChessSeat(this.chessState, sender.peerId);
+      if (vacated) {
+        this.chessState = vacated;
+        const chessUpdate = JSON.stringify({
+          type: 'chess',
+          state: this.chessState,
+          serverNow: Date.now(),
+        });
+        for (const p of remaining) {
+          try {
+            p.ws.send(chessUpdate);
+          } catch {
+            // Ignore
+          }
+        }
+      }
+    }
     const leftNotice = JSON.stringify({
       type: 'peer-left',
       peerId: sender.peerId,

@@ -570,13 +570,19 @@ export class RoomRtcEngine {
             this.cb.onNotice('Audio-first mode enabled for smooth multi-party audio. Toggle Camera anytime.');
           }
         }
+        if (Array.isArray(msg.thermalWall)) {
+          this.cb.onWsPacket?.({ type: 'thermal-wall', strips: msg.thermalWall });
+        }
+        if (msg.chessState && typeof msg.chessState === 'object') {
+          this.cb.onWsPacket?.({ type: 'chess', state: msg.chessState, serverNow: Date.now() });
+        }
         this.applyMeshScaling();
         this.cb.onMembersChange();
         onFirstWelcome?.();
         return;
       }
 
-      if (msg.type === 'deutsch') {
+      if (msg.type === 'deutsch' || msg.type === 'thermal' || msg.type === 'chess') {
         this.cb.onWsPacket?.(msg);
         return;
       }

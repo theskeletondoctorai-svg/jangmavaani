@@ -21,7 +21,7 @@ export interface AshBridge {
   joinCode: (code: string) => Promise<void>;
   toggleBlueprint: () => void;
   toggleSound: () => void;
-  openSignalLab: () => void;
+  openThermalBooth: () => void;
   openDeutsch: (tab?: 'pronounce' | 'prompts' | 'blitz' | 'vault') => Promise<void>;
   openChess: () => void;
   openWatch: () => void;
@@ -585,9 +585,9 @@ export class AshController {
       void this.bridge.openDeutsch('blitz');
       return { reply: 'Opening Der / Die / Das article drill.' };
     }
-    if (/\bsignal lab\b|\brhythm\b|\becho scope\b/.test(q)) {
-      this.bridge.openSignalLab();
-      return { reply: 'Opening Signal Lab rhythm relay and echo scope.' };
+    if (/\b(thermal|snap-?strip|photo booth|camera booth)\b/.test(q)) {
+      this.bridge.openThermalBooth();
+      return { reply: 'Opening Thermal Snap-Strip lo-fi photo booth.' };
     }
     if (/\bchess\b/.test(q)) {
       if (!rtc.joined) return { reply: 'Open or join a 4-digit room first to play peer chess.' };

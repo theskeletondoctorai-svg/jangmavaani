@@ -4,7 +4,6 @@ import './styles/main.css';
 import './styles/studio.css';
 import { synth } from './audio/synth';
 import { speakWithAshSettings } from './audio/ash-voice';
-import { LabLink } from './net/lab';
 import { RoomRtcEngine } from './net/rtc';
 import { LobbyUI } from './ui/lobby';
 import { RoomUI } from './ui/room';
@@ -27,7 +26,7 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
   onStatusChange: (s, l) => room.setStatus(s, l),
   onMembersChange: () => {
     room.renderPeople();
-    labLink.changed();
+    void thermalPromise?.then((t) => t.syncRoomState()).catch(() => {});
     void ashPromise?.then((a) => a.syncTelemetry()).catch(() => {});
   },
   onRemoteStream: (m, s) => room.attachRemoteStream(m, s),
@@ -37,10 +36,20 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
       const fromId = typeof p.from === 'string' ? p.from : 'peer';
       const fromName = typeof p.fromName === 'string' ? p.fromName : 'Peer';
       void getGerman().then((g) => g.handleRoomPacket(fromId, fromName, p));
+      return;
+    }
+    if (p.type === 'thermal' || p.type === 'thermal-wall') {
+      if (p.type === 'thermal-wall' && Array.isArray(p.strips)) {
+        pendingThermalWall = p.strips;
+      }
+      void getThermal().then((t) => t.handleRoomPacket(p));
+      return;
+    }
+    if (p.type === 'chess') {
+      room.handleChessWsPacket(p);
     }
   },
   onDataPacket: (m, p) => {
-    if (labLink.handle(m, p)) return;
     if (p.t !== 'tap-ping') {
       room.handleDataPacket(m, p);
       return;
@@ -70,22 +79,35 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
     room.syncControls();
   },
 });
-const labLink = new LabLink(rtc, toast);
-let lab:
-  | Promise<ReturnType<typeof import('./ui/signal-lab').setupSignalLab>>
-  | undefined;
+let pendingThermalWall: unknown[] | null = null;
+let thermalPromise: Promise<import('./ui/thermal-booth').ThermalBoothController> | undefined;
+const getThermal = async () => {
+  if (!thermalPromise) {
+    thermalPromise = import('./ui/thermal-booth')
+      .then(({ ThermalBoothController }) => {
+        const ctrl = new ThermalBoothController(rtc, toast);
+        if (pendingThermalWall) {
+          ctrl.handleRoomPacket({ type: 'thermal-wall', strips: pendingThermalWall });
+          pendingThermalWall = null;
+        }
+        return ctrl;
+      })
+      .catch((err) => {
+        thermalPromise = undefined;
+        throw err;
+      });
+  }
+  return thermalPromise;
+};
 document
-  .querySelectorAll<HTMLButtonElement>('[data-open-lab]')
+  .querySelectorAll<HTMLButtonElement>('[data-open-thermal]')
   .forEach((button) => {
     button.onclick = async () => {
+      synth.tap();
       try {
-        lab ??= import('./ui/signal-lab').then(({ setupSignalLab }) =>
-          setupSignalLab(labLink)
-        );
-        (await lab).open();
+        (await getThermal()).open();
       } catch {
-        lab = undefined;
-        toast('Could not open Signal Lab. Please try again.');
+        toast('Could not open Thermal Snap-Strip. Please try again.');
       }
     };
   });
@@ -135,8 +157,8 @@ const getAsh = async () => {
               studio.toggleBlueprint();
             },
             toggleSound: () => sound.click(),
-            openSignalLab: () => {
-              document.querySelector<HTMLButtonElement>('[data-open-lab]')?.click();
+            openThermalBooth: () => {
+              document.querySelector<HTMLButtonElement>('[data-open-thermal]')?.click();
             },
             openDeutsch: async (tab) => {
               (await getGerman()).open(tab);
@@ -229,14 +251,19 @@ const room = new RoomUI(
   rtc,
   toast,
   () => {
-    labLink.reset();
+    pendingThermalWall = null;
+    room.resetChessOnLeave();
     studio.setLive(false);
     pings.clear();
     lobby.renderRecentRooms();
+    void thermalPromise?.then((t) => t.syncRoomState()).catch(() => {});
     void germanPromise?.then((g) => g.renderAll()).catch(() => {});
   },
   (member, packet) => {
     void getGerman().then((g) => g.handleRoomPacket(member.peerId, member.name, packet));
+  },
+  (chessActive) => {
+    studio.setPaused(chessActive);
   }
 );
 lobby = new LobbyUI(rtc, room, toast, () => studio.setLive(true));
@@ -351,11 +378,9 @@ function availableCommands(): QuickCommand[] {
       run: async () => (await getGerman()).open('vault'),
     },
     {
-      label: 'Signal Lab · Rhythm & Echo Scope',
-      hint: 'Synthesized 8-step sequencer & RTT trace',
-      run: () => {
-        document.querySelector<HTMLButtonElement>('[data-open-lab]')?.click();
-      },
+      label: 'Thermal Snap-Strip · Lo-Fi Photo Booth',
+      hint: '1-bit dithering, burst strip & ephemeral room wall',
+      run: async () => (await getThermal()).open(),
     },
     {
       label: synth.isEnabled() ? 'Mute interface audio' : 'Enable interface audio',
