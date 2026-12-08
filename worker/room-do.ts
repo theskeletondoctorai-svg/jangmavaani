@@ -345,7 +345,11 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     if (message.length > 32_768) return;
 
     if (data.type === 'ping') {
-      ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+      try {
+        ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+      } catch {
+        return;
+      }
       await this.syncRegistry(sender.code, sender.token, this.getPeers().length);
       return;
     }

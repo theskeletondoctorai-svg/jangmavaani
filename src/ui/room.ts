@@ -1303,12 +1303,16 @@ export class RoomUI {
       // Ignore
     }
     this.memoStream?.getTracks().forEach((t) => t.stop());
+    this.memoStream = null;
+    this.memoRecorder = null;
     this.watchCtrl?.close(false);
     this.rtc.leave();
 
     for (const url of this.urlsToRevoke) URL.revokeObjectURL(url);
     this.urlsToRevoke.clear();
 
+    this.messages.clear();
+    this.activities.clear();
     this.grid.replaceChildren();
     this.chatLog.replaceChildren();
     this.roomSection.classList.add('hidden');

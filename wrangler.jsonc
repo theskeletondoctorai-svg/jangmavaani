@@ -22,9 +22,21 @@
       {
         "name": "RATE_LIMITER",
         "class_name": "RateLimiterDO"
+      },
+      {
+        "name": "USER_HUB_DO",
+        "class_name": "UserHubDO"
       }
     ]
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jangamavaani-db",
+      "database_id": "b22f624e-dd3c-4b8b-a9d6-936c660fa00c",
+      "migrations_dir": "migrations"
+    }
+  ],
   "ai": {
     "binding": "AI",
     "remote": true
@@ -33,6 +45,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["RoomRegistryDO", "RoomSessionDO", "RateLimiterDO"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["UserHubDO"]
     }
   ],
   "observability": {

@@ -42,6 +42,51 @@ function formatClock(ms: number, preset: ChessClockPreset): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+export interface ChessStatsMemory {
+  wins: number;
+  losses: number;
+  draws: number;
+  gamesPlayed: number;
+  lastPlayedAt: number;
+}
+
+const CHESS_STATS_KEY = 'jv.chess.stats.v1';
+
+export function loadChessStats(): ChessStatsMemory {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CHESS_STATS_KEY) ?? 'null') as Partial<ChessStatsMemory> | null;
+    if (raw && typeof raw === 'object') {
+      return {
+        wins: typeof raw.wins === 'number' && raw.wins >= 0 ? Math.floor(raw.wins) : 0,
+        losses: typeof raw.losses === 'number' && raw.losses >= 0 ? Math.floor(raw.losses) : 0,
+        draws: typeof raw.draws === 'number' && raw.draws >= 0 ? Math.floor(raw.draws) : 0,
+        gamesPlayed:
+          typeof raw.gamesPlayed === 'number' && raw.gamesPlayed >= 0
+            ? Math.floor(raw.gamesPlayed)
+            : 0,
+        lastPlayedAt:
+          typeof raw.lastPlayedAt === 'number' && raw.lastPlayedAt >= 0
+            ? Math.floor(raw.lastPlayedAt)
+            : 0,
+      };
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return { wins: 0, losses: 0, draws: 0, gamesPlayed: 0, lastPlayedAt: 0 };
+}
+
+function saveChessStats(stats: ChessStatsMemory): void {
+  try {
+    localStorage.setItem(CHESS_STATS_KEY, JSON.stringify(stats));
+  } catch {
+    // Ignore
+  }
+  document.dispatchEvent(
+    new CustomEvent('jv:memory-dirty', { detail: { section: 'chess', data: stats } })
+  );
+}
+
 export class ChessController {
   private rtc: RoomRtcEngine;
   private onActiveChange?: (active: boolean) => void;
@@ -105,6 +150,7 @@ export class ChessController {
   private roomServerOffsetMs = 0;
   private clockTimer: number | null = null;
   private botTimer: number | null = null;
+  private recordedOutcome = false;
 
   constructor(rtc: RoomRtcEngine, onActiveChange?: (active: boolean) => void) {
     this.rtc = rtc;
@@ -330,7 +376,10 @@ export class ChessController {
 
     if (this.rtc.joined) {
       this.mode = 'room';
-      const anim = this.applyRoomState(nextState, nextState.moveCount > prevMoveCount);
+      if (prevMoveCount > nextState.moveCount) {
+      this.recordedOutcome = false;
+    }
+    const anim = this.applyRoomState(nextState, nextState.moveCount > prevMoveCount);
       if (this.dialog.open) {
         this.syncArenaBoard(anim);
         this.render();
@@ -524,6 +573,7 @@ export class ChessController {
     this.localBlackMs = CLOCK_PRESETS[this.localClockPreset].baseMs;
     this.promoWrap.classList.add('hidden');
     this.arena?.setSelection(null, []);
+    this.recordedOutcome = false;
     this.syncArenaBoard(null);
     this.render();
     this.maybeTriggerBot();
@@ -633,6 +683,50 @@ export class ChessController {
 
     this.renderTrays();
     this.renderClocks();
+    this.maybeRecordOutcome();
+  }
+
+  private maybeRecordOutcome(): void {
+    if (this.recordedOutcome) return;
+    const inRoom = this.mode === 'room' && this.rtc.joined && this.roomState !== null;
+    if (inRoom && this.roomState) {
+      const s = this.roomState.status;
+      if (s !== 'checkmate' && s !== 'resigned' && s !== 'timeout' && s !== 'draw' && s !== 'stalemate') {
+        return;
+      }
+      const mySeat = this.getMyRoomSeat();
+      if (!mySeat) return;
+      this.recordedOutcome = true;
+      const stats = loadChessStats();
+      stats.gamesPlayed += 1;
+      stats.lastPlayedAt = Date.now();
+      if (this.roomState.winner === 'draw') stats.draws += 1;
+      else if (this.roomState.winner === mySeat) stats.wins += 1;
+      else stats.losses += 1;
+      saveChessStats(stats);
+      return;
+    }
+
+    if (!this.localOverStatus && !this.chess.isGameOver()) return;
+    if (this.chess.history().length === 0 && !this.localOverStatus) return;
+    this.recordedOutcome = true;
+    const stats = loadChessStats();
+    stats.gamesPlayed += 1;
+    stats.lastPlayedAt = Date.now();
+    if (this.localOverStatus?.includes('wins on time')) {
+      const winner: Color = this.localOverStatus.startsWith('White') ? 'w' : 'b';
+      if (winner === this.soloHumanColor) stats.wins += 1;
+      else stats.losses += 1;
+    } else if (this.localOverStatus?.includes('resigned')) {
+      stats.losses += 1;
+    } else if (this.chess.isCheckmate()) {
+      const winner: Color = this.chess.turn() === 'w' ? 'b' : 'w';
+      if (winner === this.soloHumanColor) stats.wins += 1;
+      else stats.losses += 1;
+    } else {
+      stats.draws += 1;
+    }
+    saveChessStats(stats);
   }
 
   private renderTrays(): void {

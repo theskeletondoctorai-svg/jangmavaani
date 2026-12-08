@@ -1,5 +1,7 @@
 import { RateLimiterDO, type RateCheckResult } from './rate-limit';
 import { RoomRegistryDO, RoomSessionDO, isTrivialCode } from './room-do';
+import { UserHubDO } from './user-hub-do';
+import { handleMessengerAndAuthRoutes } from './messenger-routes';
 import {
   configuredOrigin,
   isAllowedOrigin,
@@ -7,7 +9,7 @@ import {
   withSecurityHeaders,
 } from './security';
 
-export { RateLimiterDO, RoomRegistryDO, RoomSessionDO };
+export { RateLimiterDO, RoomRegistryDO, RoomSessionDO, UserHubDO };
 
 export interface Env {
   ASSETS: Fetcher;
@@ -15,6 +17,8 @@ export interface Env {
   ROOM_REGISTRY: DurableObjectNamespace;
   ROOM_SESSION: DurableObjectNamespace;
   RATE_LIMITER: DurableObjectNamespace;
+  USER_HUB_DO: DurableObjectNamespace;
+  DB: D1Database;
   AI?: Ai;
   // Secrets configured via `wrangler secret put` or `.dev.vars`
   METERED_API_KEY?: string;
@@ -175,6 +179,17 @@ export default {
           { headers: { 'Cache-Control': 'no-store' } }
         )
       );
+    }
+
+    const messengerRes = await handleMessengerAndAuthRoutes(
+      request,
+      env,
+      url,
+      getClientIp(request),
+      respond
+    );
+    if (messengerRes) {
+      return messengerRes;
     }
 
     // ASH conversational assistant via Cloudflare Workers AI (rate-limited, edge-only)

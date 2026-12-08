@@ -4,6 +4,7 @@ import './styles/main.css';
 import './styles/studio.css';
 import { synth } from './audio/synth';
 import { speakWithAshSettings } from './audio/ash-voice';
+import { fetchMe, type AuthUserProfile } from './net/comms-api';
 import { RoomRtcEngine } from './net/rtc';
 import { LobbyUI } from './ui/lobby';
 import { RoomUI } from './ui/room';
@@ -123,6 +124,66 @@ const getGerman = async () => {
   }
   return germanPromise;
 };
+
+let commsPromise: Promise<import('./ui/comms-drawer').CommsDrawerController> | undefined;
+const commsTriggerBtn = document.getElementById('commsTrigger') as HTMLButtonElement | null;
+const commsTriggerLabel = document.getElementById('commsTriggerLabel');
+const commsUnreadBadge = document.getElementById('commsUnreadBadge');
+
+function updateCommsHud(user: AuthUserProfile | null, unreadTotal: number): void {
+  if (commsTriggerLabel) {
+    commsTriggerLabel.textContent = user ? `@${user.username}` : 'Sign In';
+  }
+  commsTriggerBtn?.classList.toggle('is-signed-in', Boolean(user));
+  if (commsUnreadBadge) {
+    commsUnreadBadge.textContent = unreadTotal > 99 ? '99+' : String(unreadTotal);
+    commsUnreadBadge.classList.toggle('hidden', !user || unreadTotal <= 0);
+  }
+}
+
+const getComms = async () => {
+  if (!commsPromise) {
+    commsPromise = import('./ui/comms-drawer')
+      .then(({ CommsDrawerController }) =>
+        new CommsDrawerController({
+          getRoomCode: () => (rtc.joined && rtc.code ? rtc.code : null),
+          joinRoomCode: async (code) => {
+            if (rtc.joined) room.leave();
+            await lobby.joinRoom(code);
+          },
+          onAuthChange: (user, _memory, unreadTotal) => updateCommsHud(user, unreadTotal),
+          onSyncDeutschMemory: (german) => {
+            void getGerman()
+              .then((g) => g.hydrateFromMemory(german))
+              .catch(() => {});
+          },
+          toast,
+        })
+      )
+      .catch((err) => {
+        commsPromise = undefined;
+        throw err;
+      });
+  }
+  return commsPromise;
+};
+
+commsTriggerBtn?.addEventListener('click', () => {
+  synth.tap();
+  void getComms()
+    .then((c) => c.open())
+    .catch(() => toast('Could not open Messenger right now.'));
+});
+
+void fetchMe()
+  .then(async (me) => {
+    if (me.user) {
+      updateCommsHud(me.user, 0);
+      const c = await getComms();
+      await c.bootstrap(me);
+    }
+  })
+  .catch(() => {});
 document
   .querySelectorAll<HTMLButtonElement>('[data-open-deutsch]')
   .forEach((button) => {
@@ -258,6 +319,7 @@ const room = new RoomUI(
     lobby.renderRecentRooms();
     void thermalPromise?.then((t) => t.syncRoomState()).catch(() => {});
     void germanPromise?.then((g) => g.renderAll()).catch(() => {});
+    void commsPromise?.then((c) => c.syncRoomPresence()).catch(() => {});
   },
   (member, packet) => {
     void getGerman().then((g) => g.handleRoomPacket(member.peerId, member.name, packet));
@@ -266,7 +328,10 @@ const room = new RoomUI(
     studio.setPaused(chessActive);
   }
 );
-lobby = new LobbyUI(rtc, room, toast, () => studio.setLive(true));
+lobby = new LobbyUI(rtc, room, toast, () => {
+  studio.setLive(true);
+  void commsPromise?.then((c) => c.syncRoomPresence()).catch(() => {});
+});
 studio = setupStudio(lobby, rtc, toast);
 let lastPing = -Infinity;
 const ping = (e: MouseEvent) => {
@@ -351,6 +416,11 @@ let cmdSelectedIdx = 0;
 
 function availableCommands(): QuickCommand[] {
   const list: QuickCommand[] = [
+    {
+      label: 'Account & @username Messenger',
+      hint: 'Sign in, saved memory, DMs & 1-tap room invites',
+      run: async () => (await getComms()).open(),
+    },
     {
       label: 'ASH · Studio & German AI Assistant',
       hint: 'Voice/text Jarvis companion for tasks, timers & German',

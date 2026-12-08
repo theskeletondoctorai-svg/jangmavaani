@@ -1,0 +1,937 @@
+import {
+  authenticateRequest,
+  buildSessionCookie,
+  canonicalConversationPair,
+  detectImageMagicBytes,
+  generateSessionToken,
+  hashPassword,
+  hashSessionToken,
+  isAuthorizedMediaKeyFormat,
+  MAX_DM_BODY_LENGTH,
+  MAX_MEDIA_UPLOAD_BYTES,
+  parseCookie,
+  parseStoredMemoryRow,
+  sanitizeUserMemoryPatch,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
+  USERNAME_RE,
+  validateDisplayName,
+  validatePassword,
+  validateUsername,
+  verifyPassword,
+  type UserRow,
+} from './auth.ts';
+import type { RateCheckResult } from './rate-limit.ts';
+import { readBoundedJson } from './security.ts';
+import type { HubPresenceInfo } from './user-hub-do.ts';
+
+export interface MessengerEnv {
+  DB: D1Database;
+  USER_HUB_DO: DurableObjectNamespace;
+  RATE_LIMITER: DurableObjectNamespace;
+  ROOM_REGISTRY: DurableObjectNamespace;
+}
+
+const MEDIA_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+const ORPHAN_UPLOAD_TTL_MS = 30 * 60 * 1000;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 8192;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    for (let j = 0; j < slice.length; j++) {
+      binary += String.fromCharCode(slice[j]);
+    }
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+async function cleanupExpiredMediaAndSessions(db: D1Database, now: number): Promise<void> {
+  const expiredMediaBefore = now - MEDIA_RETENTION_MS;
+  const orphanBefore = now - ORPHAN_UPLOAD_TTL_MS;
+  await db.batch([
+    db.prepare(`DELETE FROM sessions WHERE expires_at <= ?`).bind(now),
+    db
+      .prepare(
+        `DELETE FROM media_blobs
+         WHERE created_at < ?
+            OR (created_at < ? AND media_key NOT IN (SELECT media_key FROM messages WHERE media_key IS NOT NULL))`
+      )
+      .bind(expiredMediaBefore, orphanBefore),
+  ]);
+}
+
+function getHubStub(env: MessengerEnv): DurableObjectStub {
+  return env.USER_HUB_DO.get(env.USER_HUB_DO.idFromName('global-hub'));
+}
+
+async function fetchPresenceMap(
+  env: MessengerEnv,
+  userIds: string[]
+): Promise<Record<string, HubPresenceInfo>> {
+  if (userIds.length === 0) return {};
+  try {
+    const res = await getHubStub(env).fetch('https://hub/presence', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userIds }),
+    });
+    if (!res.ok) return {};
+    const data = (await res.json()) as { presence?: Record<string, HubPresenceInfo> };
+    return data.presence ?? {};
+  } catch {
+    return {};
+  }
+}
+
+async function pushHubEvent(
+  env: MessengerEnv,
+  targetUserId: string,
+  event: Record<string, unknown>
+): Promise<void> {
+  try {
+    await getHubStub(env).fetch('https://hub/push', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ targetUserId, event }),
+    });
+  } catch {
+    // Best-effort real-time push
+  }
+}
+
+async function consumeRateLimit(
+  env: MessengerEnv,
+  key: string,
+  limit: number
+): Promise<RateCheckResult> {
+  const stub = env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName(key));
+  const res = await stub.fetch(`https://limiter/consume?limit=${limit}`, {
+    method: 'POST',
+  });
+  return (await res.json()) as RateCheckResult;
+}
+
+async function createSessionForUser(
+  env: MessengerEnv,
+  userId: string,
+  url: URL
+): Promise<{ cookie: string; expiresAt: number }> {
+  const token = generateSessionToken();
+  const tokenHash = await hashSessionToken(token);
+  const now = Date.now();
+  const expiresAt = now + SESSION_TTL_MS;
+  await env.DB.prepare(
+    `INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`
+  )
+    .bind(tokenHash, userId, expiresAt, now)
+    .run();
+  return {
+    cookie: buildSessionCookie(token, url, Math.floor(SESSION_TTL_MS / 1000)),
+    expiresAt,
+  };
+}
+
+export async function handleMessengerAndAuthRoutes(
+  request: Request,
+  env: MessengerEnv,
+  url: URL,
+  clientIp: string,
+  respond: (res: Response) => Response
+): Promise<Response | null> {
+  // POST /api/auth/register
+  if (url.pathname === '/api/auth/register' && request.method === 'POST') {
+    const rate = await consumeRateLimit(env, `auth-reg:${clientIp}`, 12);
+    if (rate.blocked) {
+      return respond(
+        Response.json(
+          { error: `Too many sign-up attempts. Try again in ${rate.retryAfterSec}s.` },
+          { status: 429, headers: { 'Retry-After': String(rate.retryAfterSec) } }
+        )
+      );
+    }
+
+    const parsed = await readBoundedJson<{
+      username?: unknown;
+      displayName?: unknown;
+      password?: unknown;
+    }>(request, 2048);
+    if (!parsed.ok) {
+      return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+    }
+
+    const uCheck = validateUsername(parsed.data.username);
+    if (!uCheck.ok) {
+      return respond(Response.json({ error: uCheck.error }, { status: 400 }));
+    }
+    const dCheck = validateDisplayName(parsed.data.displayName);
+    if (!dCheck.ok) {
+      return respond(Response.json({ error: dCheck.error }, { status: 400 }));
+    }
+    const pCheck = validatePassword(parsed.data.password);
+    if (!pCheck.ok) {
+      return respond(Response.json({ error: pCheck.error }, { status: 400 }));
+    }
+
+    const existing = await env.DB.prepare(`SELECT id FROM users WHERE username = ?`)
+      .bind(uCheck.username)
+      .first<{ id: string }>();
+    if (existing) {
+      return respond(
+        Response.json({ error: `@${uCheck.username} is already taken.` }, { status: 409 })
+      );
+    }
+
+    const userId = crypto.randomUUID();
+    const now = Date.now();
+    const { hashHex, saltHex } = await hashPassword(pCheck.password);
+
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO users (id, username, display_name, password_hash, password_salt, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        ).bind(userId, uCheck.username, dCheck.displayName, hashHex, saltHex, now),
+        env.DB.prepare(
+          `INSERT INTO user_memory (user_id, german_progress_json, chess_stats_json, preferences_json, updated_at)
+           VALUES (?, '{}', '{}', '{}', ?)`
+        ).bind(userId, now),
+      ]);
+    } catch {
+      return respond(
+        Response.json({ error: `@${uCheck.username} is already taken.` }, { status: 409 })
+      );
+    }
+
+    const session = await createSessionForUser(env, userId, url);
+    return respond(
+      Response.json(
+        {
+          user: {
+            id: userId,
+            username: uCheck.username,
+            displayName: dCheck.displayName,
+            online: true,
+          },
+          memory: { german: {}, chess: {}, preferences: {} },
+        },
+        {
+          status: 201,
+          headers: {
+            'Set-Cookie': session.cookie,
+            'Cache-Control': 'no-store',
+          },
+        }
+      )
+    );
+  }
+
+  // POST /api/auth/login
+  if (url.pathname === '/api/auth/login' && request.method === 'POST') {
+    const limiter = env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName(`auth-login:${clientIp}`));
+    const preCheck = (await (await limiter.fetch('https://limiter/check')).json()) as RateCheckResult;
+    if (preCheck.blocked) {
+      return respond(
+        Response.json(
+          { error: `Too many failed logins. Try again in ${preCheck.retryAfterSec}s.` },
+          { status: 429, headers: { 'Retry-After': String(preCheck.retryAfterSec) } }
+        )
+      );
+    }
+
+    const parsed = await readBoundedJson<{ username?: unknown; password?: unknown }>(request, 1024);
+    if (!parsed.ok) {
+      return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+    }
+
+    const uCheck = validateUsername(parsed.data.username);
+    const password = typeof parsed.data.password === 'string' ? parsed.data.password : '';
+    if (!uCheck.ok || !password) {
+      await limiter.fetch('https://limiter/fail', { method: 'POST' });
+      return respond(Response.json({ error: 'Invalid username or password.' }, { status: 401 }));
+    }
+
+    const userRow = await env.DB.prepare(
+      `SELECT id, username, display_name, password_hash, password_salt, avatar_key, created_at
+       FROM users WHERE username = ?`
+    )
+      .bind(uCheck.username)
+      .first<UserRow>();
+
+    const valid = userRow
+      ? await verifyPassword(password, userRow.password_hash, userRow.password_salt)
+      : false;
+
+    if (!userRow || !valid) {
+      const fail = (await (
+        await limiter.fetch('https://limiter/fail', { method: 'POST' })
+      ).json()) as RateCheckResult;
+      return respond(
+        Response.json(
+          {
+            error: fail.blocked
+              ? `Too many failed logins. Try again in ${fail.retryAfterSec}s.`
+              : 'Invalid username or password.',
+          },
+          { status: fail.blocked ? 429 : 401 }
+        )
+      );
+    }
+
+    const memRow = await env.DB.prepare(
+      `SELECT german_progress_json, chess_stats_json, preferences_json FROM user_memory WHERE user_id = ?`
+    )
+      .bind(userRow.id)
+      .first<{
+        german_progress_json: string;
+        chess_stats_json: string;
+        preferences_json: string;
+      }>();
+
+    const session = await createSessionForUser(env, userRow.id, url);
+    return respond(
+      Response.json(
+        {
+          user: {
+            id: userRow.id,
+            username: userRow.username,
+            displayName: userRow.display_name,
+            online: true,
+          },
+          memory: parseStoredMemoryRow(memRow),
+        },
+        {
+          headers: {
+            'Set-Cookie': session.cookie,
+            'Cache-Control': 'no-store',
+          },
+        }
+      )
+    );
+  }
+
+  // POST /api/auth/logout
+  if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
+    const rawToken = parseCookie(request, SESSION_COOKIE_NAME);
+    if (rawToken) {
+      const tokenHash = await hashSessionToken(rawToken);
+      await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(tokenHash).run();
+    }
+    return respond(
+      Response.json(
+        { ok: true },
+        {
+          headers: {
+            'Set-Cookie': buildSessionCookie('', url, 0),
+            'Cache-Control': 'no-store',
+          },
+        }
+      )
+    );
+  }
+
+  // GET /api/me
+  if (url.pathname === '/api/me' && request.method === 'GET') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(
+        Response.json({ user: null, memory: null }, { headers: { 'Cache-Control': 'no-store' } })
+      );
+    }
+    const memRow = await env.DB.prepare(
+      `SELECT german_progress_json, chess_stats_json, preferences_json FROM user_memory WHERE user_id = ?`
+    )
+      .bind(user.id)
+      .first<{
+        german_progress_json: string;
+        chess_stats_json: string;
+        preferences_json: string;
+      }>();
+    const presenceMap = await fetchPresenceMap(env, [user.id]);
+    return respond(
+      Response.json(
+        {
+          user: {
+            id: user.id,
+            username: user.username,
+            displayName: user.displayName,
+            online: presenceMap[user.id]?.online ?? true,
+          },
+          memory: parseStoredMemoryRow(memRow),
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      )
+    );
+  }
+
+  // PUT /api/me/memory
+  if (url.pathname === '/api/me/memory' && request.method === 'PUT') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+
+    const parsed = await readBoundedJson<unknown>(request, 49_152);
+    if (!parsed.ok) {
+      return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const patch = sanitizeUserMemoryPatch(parsed.data);
+    if (!patch) {
+      return respond(Response.json({ error: 'Invalid memory payload.' }, { status: 400 }));
+    }
+
+    const currentRow = await env.DB.prepare(
+      `SELECT german_progress_json, chess_stats_json, preferences_json FROM user_memory WHERE user_id = ?`
+    )
+      .bind(user.id)
+      .first<{
+        german_progress_json: string;
+        chess_stats_json: string;
+        preferences_json: string;
+      }>();
+    const current = parseStoredMemoryRow(currentRow);
+    const merged = {
+      german: patch.german ? { ...current.german, ...patch.german } : current.german,
+      chess: patch.chess ? { ...current.chess, ...patch.chess } : current.chess,
+      preferences: patch.preferences
+        ? { ...current.preferences, ...patch.preferences }
+        : current.preferences,
+    };
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO user_memory (user_id, german_progress_json, chess_stats_json, preferences_json, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         german_progress_json = excluded.german_progress_json,
+         chess_stats_json = excluded.chess_stats_json,
+         preferences_json = excluded.preferences_json,
+         updated_at = excluded.updated_at`
+    )
+      .bind(
+        user.id,
+        JSON.stringify(merged.german),
+        JSON.stringify(merged.chess),
+        JSON.stringify(merged.preferences),
+        now
+      )
+      .run();
+
+    return respond(
+      Response.json({ memory: merged }, { headers: { 'Cache-Control': 'no-store' } })
+    );
+  }
+
+  // GET /api/users/search?q=
+  if (url.pathname === '/api/users/search' && request.method === 'GET') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const q = (url.searchParams.get('q') ?? '').trim().replace(/^@+/, '').toLowerCase().slice(0, 20);
+    if (!q || !/^[a-z0-9_]{1,20}$/.test(q)) {
+      return respond(Response.json({ users: [] }, { headers: { 'Cache-Control': 'no-store' } }));
+    }
+    const rows = await env.DB.prepare(
+      `SELECT id, username, display_name
+       FROM users
+       WHERE username LIKE ? AND id != ?
+       ORDER BY username ASC
+       LIMIT 10`
+    )
+      .bind(`${q}%`, user.id)
+      .all<{ id: string; username: string; display_name: string }>();
+
+    const results = rows.results ?? [];
+    const presence = await fetchPresenceMap(
+      env,
+      results.map((r) => r.id)
+    );
+    return respond(
+      Response.json(
+        {
+          users: results.map((r) => ({
+            id: r.id,
+            username: r.username,
+            displayName: r.display_name,
+            online: presence[r.id]?.online ?? false,
+            status: presence[r.id]?.status ?? 'offline',
+          })),
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      )
+    );
+  }
+
+  // GET /api/hub/ws
+  if (url.pathname === '/api/hub/ws') {
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+      return respond(new Response('Expected WebSocket upgrade', { status: 426 }));
+    }
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const hubUrl = new URL(request.url);
+    hubUrl.pathname = '/ws';
+    hubUrl.searchParams.set('userId', user.id);
+    hubUrl.searchParams.set('username', user.username);
+    return getHubStub(env).fetch(new Request(hubUrl.toString(), request));
+  }
+
+  // POST /api/messages/upload
+  if (url.pathname === '/api/messages/upload' && request.method === 'POST') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const rate = await consumeRateLimit(env, `upload:${user.id}`, 24);
+    if (rate.blocked) {
+      return respond(
+        Response.json(
+          { error: `Upload limit reached. Try again in ${rate.retryAfterSec}s.` },
+          { status: 429, headers: { 'Retry-After': String(rate.retryAfterSec) } }
+        )
+      );
+    }
+
+    const cl = Number(request.headers.get('Content-Length') ?? '0');
+    if (cl > MAX_MEDIA_UPLOAD_BYTES + 32_768) {
+      return respond(Response.json({ error: 'Image must be 300 KB or smaller.' }, { status: 413 }));
+    }
+
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return respond(Response.json({ error: 'Invalid multipart upload.' }, { status: 400 }));
+    }
+
+    const fileEntry = formData.get('file');
+    if (!(fileEntry instanceof File)) {
+      return respond(Response.json({ error: 'Missing image file.' }, { status: 400 }));
+    }
+    if (fileEntry.size <= 0 || fileEntry.size > MAX_MEDIA_UPLOAD_BYTES) {
+      return respond(
+        Response.json({ error: 'Image must be between 1 byte and 300 KB.' }, { status: 413 })
+      );
+    }
+
+    const bytes = new Uint8Array(await fileEntry.arrayBuffer());
+    if (bytes.byteLength > MAX_MEDIA_UPLOAD_BYTES) {
+      return respond(Response.json({ error: 'Image must be 300 KB or smaller.' }, { status: 413 }));
+    }
+    const detected = detectImageMagicBytes(bytes);
+    if (!detected) {
+      return respond(
+        Response.json({ error: 'Only PNG, JPEG, or WebP images are allowed.' }, { status: 400 })
+      );
+    }
+
+    const now = Date.now();
+    const mediaKey = `dm/${user.id}/${crypto.randomUUID()}.${detected.ext}`;
+    const dataB64 = bytesToBase64(bytes);
+    await env.DB.prepare(
+      `INSERT INTO media_blobs (media_key, uploader_id, mime_type, size_bytes, data_b64, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+      .bind(mediaKey, user.id, detected.mime, bytes.byteLength, dataB64, now)
+      .run();
+    void cleanupExpiredMediaAndSessions(env.DB, now).catch(() => {});
+    return respond(
+      Response.json({ mediaKey }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
+    );
+  }
+
+  // GET /api/media/:key
+  if (url.pathname.startsWith('/api/media/') && request.method === 'GET') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    let key = '';
+    try {
+      key = decodeURIComponent(url.pathname.slice('/api/media/'.length));
+    } catch {
+      return respond(Response.json({ error: 'Invalid media key.' }, { status: 400 }));
+    }
+    if (!isAuthorizedMediaKeyFormat(key)) {
+      return respond(Response.json({ error: 'Not found.' }, { status: 404 }));
+    }
+
+    const authorizedMsg = await env.DB.prepare(
+      `SELECT m.id
+       FROM messages m
+       JOIN conversations c ON c.id = m.conversation_id
+       WHERE m.media_key = ? AND (c.user_a = ? OR c.user_b = ?)
+       LIMIT 1`
+    )
+      .bind(key, user.id, user.id)
+      .first<{ id: string }>();
+
+    if (!authorizedMsg) {
+      return respond(Response.json({ error: 'Forbidden.' }, { status: 403 }));
+    }
+
+    const blob = await env.DB.prepare(
+      `SELECT mime_type, data_b64 FROM media_blobs WHERE media_key = ?`
+    )
+      .bind(key)
+      .first<{ mime_type: string; data_b64: string }>();
+    if (!blob) {
+      return respond(Response.json({ error: 'Media expired or not found.' }, { status: 404 }));
+    }
+
+    const rawBytes = base64ToBytes(blob.data_b64);
+    const headers = new Headers();
+    headers.set('Content-Type', blob.mime_type);
+    headers.set('Content-Length', String(rawBytes.byteLength));
+    headers.set('Cache-Control', 'private, max-age=3600');
+    headers.set('X-Content-Type-Options', 'nosniff');
+    return respond(new Response(rawBytes, { status: 200, headers }));
+  }
+
+  // GET /api/messages/threads
+  if (url.pathname === '/api/messages/threads' && request.method === 'GET') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+
+    const rows = await env.DB.prepare(
+      `SELECT
+         c.id AS conv_id,
+         c.last_message_at,
+         u.id AS peer_id,
+         u.username AS peer_username,
+         u.display_name AS peer_display_name,
+         (
+           SELECT body FROM messages m1
+           WHERE m1.conversation_id = c.id
+           ORDER BY m1.created_at DESC LIMIT 1
+         ) AS last_body,
+         (
+           SELECT kind FROM messages m2
+           WHERE m2.conversation_id = c.id
+           ORDER BY m2.created_at DESC LIMIT 1
+         ) AS last_kind,
+         (
+           SELECT room_code FROM messages m3
+           WHERE m3.conversation_id = c.id
+           ORDER BY m3.created_at DESC LIMIT 1
+         ) AS last_room_code,
+         (
+           SELECT COUNT(*) FROM messages m4
+           WHERE m4.conversation_id = c.id AND m4.sender_id != ? AND m4.read_at IS NULL
+         ) AS unread_count
+       FROM conversations c
+       JOIN users u ON u.id = CASE WHEN c.user_a = ? THEN c.user_b ELSE c.user_a END
+       WHERE c.user_a = ? OR c.user_b = ?
+       ORDER BY c.last_message_at DESC
+       LIMIT 40`
+    )
+      .bind(user.id, user.id, user.id, user.id)
+      .all<{
+        conv_id: string;
+        last_message_at: number;
+        peer_id: string;
+        peer_username: string;
+        peer_display_name: string;
+        last_body: string | null;
+        last_kind: string | null;
+        last_room_code: string | null;
+        unread_count: number;
+      }>();
+
+    const list = rows.results ?? [];
+    const presence = await fetchPresenceMap(
+      env,
+      list.map((r) => r.peer_id)
+    );
+    return respond(
+      Response.json(
+        {
+          threads: list.map((r) => ({
+            conversationId: r.conv_id,
+            lastMessageAt: r.last_message_at,
+            peer: {
+              id: r.peer_id,
+              username: r.peer_username,
+              displayName: r.peer_display_name,
+              online: presence[r.peer_id]?.online ?? false,
+              status: presence[r.peer_id]?.status ?? 'offline',
+            },
+            lastKind: r.last_kind ?? 'text',
+            lastPreview:
+              r.last_kind === 'image'
+                ? 'Sent a photo'
+                : r.last_kind === 'room_invite'
+                  ? `Invited to Room ${r.last_room_code ?? ''}`
+                  : (r.last_body ?? '').slice(0, 80),
+            unreadCount: Number(r.unread_count ?? 0),
+          })),
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      )
+    );
+  }
+
+  // GET / POST /api/messages/:username
+  const dmMatch = url.pathname.match(/^\/api\/messages\/([a-zA-Z0-9_@.-]+)$/);
+  if (dmMatch && dmMatch[1] !== 'threads' && dmMatch[1] !== 'upload') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const targetUsername = decodeURIComponent(dmMatch[1]).trim().replace(/^@+/, '').toLowerCase();
+    if (!USERNAME_RE.test(targetUsername)) {
+      return respond(Response.json({ error: 'Invalid username.' }, { status: 400 }));
+    }
+
+    const peer = await env.DB.prepare(
+      `SELECT id, username, display_name FROM users WHERE username = ?`
+    )
+      .bind(targetUsername)
+      .first<{ id: string; username: string; display_name: string }>();
+    if (!peer) {
+      return respond(Response.json({ error: 'User not found.' }, { status: 404 }));
+    }
+    if (peer.id === user.id) {
+      return respond(
+        Response.json({ error: 'Cannot open a direct message thread with yourself.' }, { status: 400 })
+      );
+    }
+
+    const [userA, userB] = canonicalConversationPair(user.id, peer.id);
+
+    if (request.method === 'GET') {
+      const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit') ?? 50)));
+      const beforeParam = Number(url.searchParams.get('before') ?? '0');
+      const conv = await env.DB.prepare(
+        `SELECT id FROM conversations WHERE user_a = ? AND user_b = ?`
+      )
+        .bind(userA, userB)
+        .first<{ id: string }>();
+
+      const presence = await fetchPresenceMap(env, [peer.id]);
+      if (!conv) {
+        return respond(
+          Response.json(
+            {
+              peer: {
+                id: peer.id,
+                username: peer.username,
+                displayName: peer.display_name,
+                online: presence[peer.id]?.online ?? false,
+                status: presence[peer.id]?.status ?? 'offline',
+              },
+              messages: [],
+            },
+            { headers: { 'Cache-Control': 'no-store' } }
+          )
+        );
+      }
+
+      const now = Date.now();
+      await env.DB.prepare(
+        `UPDATE messages SET read_at = ?
+         WHERE conversation_id = ? AND sender_id = ? AND read_at IS NULL`
+      )
+        .bind(now, conv.id, peer.id)
+        .run();
+
+      const msgQuery =
+        Number.isFinite(beforeParam) && beforeParam > 0
+          ? env.DB.prepare(
+              `SELECT id, sender_id, kind, body, media_key, room_code, created_at, read_at
+               FROM messages
+               WHERE conversation_id = ? AND created_at < ?
+               ORDER BY created_at DESC LIMIT ?`
+            ).bind(conv.id, beforeParam, limit)
+          : env.DB.prepare(
+              `SELECT id, sender_id, kind, body, media_key, room_code, created_at, read_at
+               FROM messages
+               WHERE conversation_id = ?
+               ORDER BY created_at DESC LIMIT ?`
+            ).bind(conv.id, limit);
+
+      const res = await msgQuery.all<{
+        id: string;
+        sender_id: string;
+        kind: string;
+        body: string | null;
+        media_key: string | null;
+        room_code: string | null;
+        created_at: number;
+        read_at: number | null;
+      }>();
+
+      const ordered = (res.results ?? []).reverse().map((m) => ({
+        id: m.id,
+        senderId: m.sender_id,
+        senderUsername: m.sender_id === user.id ? user.username : peer.username,
+        mine: m.sender_id === user.id,
+        kind: m.kind,
+        body: m.body,
+        mediaKey: m.media_key,
+        roomCode: m.room_code,
+        createdAt: m.created_at,
+        readAt: m.read_at,
+      }));
+
+      return respond(
+        Response.json(
+          {
+            peer: {
+              id: peer.id,
+              username: peer.username,
+              displayName: peer.display_name,
+              online: presence[peer.id]?.online ?? false,
+              status: presence[peer.id]?.status ?? 'offline',
+            },
+            messages: ordered,
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        )
+      );
+    }
+
+    if (request.method === 'POST') {
+      const rate = await consumeRateLimit(env, `dm:${user.id}`, 45);
+      if (rate.blocked) {
+        return respond(
+          Response.json(
+            { error: `Messaging too quickly. Try again in ${rate.retryAfterSec}s.` },
+            { status: 429, headers: { 'Retry-After': String(rate.retryAfterSec) } }
+          )
+        );
+      }
+
+      const parsed = await readBoundedJson<{
+        kind?: unknown;
+        body?: unknown;
+        mediaKey?: unknown;
+        roomCode?: unknown;
+      }>(request, 4096);
+      if (!parsed.ok) {
+        return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+      }
+
+      const kind = parsed.data.kind;
+      let bodyText: string | null = null;
+      let mediaKey: string | null = null;
+      let roomCode: string | null = null;
+
+      if (kind === 'text') {
+        const clean = typeof parsed.data.body === 'string' ? parsed.data.body.trim() : '';
+        if (clean.length < 1 || clean.length > MAX_DM_BODY_LENGTH) {
+          return respond(
+            Response.json({ error: 'Message text must be 1–1000 characters.' }, { status: 400 })
+          );
+        }
+        bodyText = clean;
+      } else if (kind === 'image') {
+        const rawKey = typeof parsed.data.mediaKey === 'string' ? parsed.data.mediaKey.trim() : '';
+        if (!isAuthorizedMediaKeyFormat(rawKey) || !rawKey.startsWith(`dm/${user.id}/`)) {
+          return respond(Response.json({ error: 'Invalid or unauthorized image reference.' }, { status: 403 }));
+        }
+        const blobRow = await env.DB.prepare(
+          `SELECT media_key FROM media_blobs WHERE media_key = ? AND uploader_id = ?`
+        )
+          .bind(rawKey, user.id)
+          .first<{ media_key: string }>();
+        if (!blobRow) {
+          return respond(Response.json({ error: 'Uploaded photo not found.' }, { status: 404 }));
+        }
+        mediaKey = rawKey;
+        const caption = typeof parsed.data.body === 'string' ? parsed.data.body.trim().slice(0, 160) : '';
+        bodyText = caption || null;
+      } else if (kind === 'room_invite') {
+        const rawCode = typeof parsed.data.roomCode === 'string' ? parsed.data.roomCode.trim() : '';
+        if (!/^\d{4}$/.test(rawCode)) {
+          return respond(Response.json({ error: 'Valid 4-digit room code is required.' }, { status: 400 }));
+        }
+        const regStub = env.ROOM_REGISTRY.get(env.ROOM_REGISTRY.idFromName('global-registry'));
+        const verifyRes = await regStub.fetch('https://registry/verify', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code: rawCode }),
+        });
+        if (!verifyRes.ok) {
+          return respond(Response.json({ error: `Room ${rawCode} is not active.` }, { status: 404 }));
+        }
+        roomCode = rawCode;
+        bodyText = `Join my Jangamavaani room ${rawCode}`;
+      } else {
+        return respond(Response.json({ error: 'Unsupported message kind.' }, { status: 400 }));
+      }
+
+      const now = Date.now();
+      let conv = await env.DB.prepare(
+        `SELECT id FROM conversations WHERE user_a = ? AND user_b = ?`
+      )
+        .bind(userA, userB)
+        .first<{ id: string }>();
+
+      const convId = conv?.id ?? crypto.randomUUID();
+      const msgId = crypto.randomUUID();
+
+      if (!conv) {
+        await env.DB.prepare(
+          `INSERT INTO conversations (id, user_a, user_b, last_message_at) VALUES (?, ?, ?, ?)`
+        )
+          .bind(convId, userA, userB, now)
+          .run();
+      } else {
+        await env.DB.prepare(`UPDATE conversations SET last_message_at = ? WHERE id = ?`)
+          .bind(now, convId)
+          .run();
+      }
+
+      await env.DB.prepare(
+        `INSERT INTO messages (id, conversation_id, sender_id, kind, body, media_key, room_code, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(msgId, convId, user.id, kind, bodyText, mediaKey, roomCode, now)
+        .run();
+
+      const outbound = {
+        id: msgId,
+        conversationId: convId,
+        senderId: user.id,
+        senderUsername: user.username,
+        senderDisplayName: user.displayName,
+        recipientUsername: peer.username,
+        kind,
+        body: bodyText,
+        mediaKey,
+        roomCode,
+        createdAt: now,
+        readAt: null,
+      };
+
+      await pushHubEvent(env, peer.id, {
+        type: kind === 'room_invite' ? 'dm:invite' : 'dm:message',
+        message: outbound,
+      });
+
+      return respond(
+        Response.json(
+          { message: { ...outbound, mine: true } },
+          { status: 201, headers: { 'Cache-Control': 'no-store' } }
+        )
+      );
+    }
+  }
+
+  return null;
+}

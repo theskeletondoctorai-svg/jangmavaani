@@ -155,6 +155,9 @@ function saveVault(vault: ProgressVault): void {
   } catch {
     // Ignore quota errors
   }
+  document.dispatchEvent(
+    new CustomEvent('jv:memory-dirty', { detail: { section: 'german', data: vault } })
+  );
 }
 
 export class DeutschLabController {
@@ -1391,6 +1394,41 @@ export class DeutschLabController {
     this.renderBlitz();
     this.renderPrompts();
     this.renderPronounce();
+    this.renderVault();
+  }
+
+  hydrateFromMemory(raw: Record<string, unknown>): void {
+    const incomingIds = Array.isArray(raw.masteredIds)
+      ? raw.masteredIds.filter((id): id is string => typeof id === 'string' && NOUN_BY_ID.has(id))
+      : [];
+    const mergedIds = Array.from(new Set([...this.vault.masteredIds, ...incomingIds]));
+    const weakMap: Record<string, number> = { ...this.vault.weakMap };
+    if (raw.weakMap && typeof raw.weakMap === 'object' && !Array.isArray(raw.weakMap)) {
+      for (const [k, v] of Object.entries(raw.weakMap)) {
+        if (NOUN_BY_ID.has(k) && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+          weakMap[k] = Math.max(weakMap[k] ?? 0, Math.min(99, Math.floor(v)));
+        }
+      }
+    }
+    const streakDays = typeof raw.streakDays === 'number' ? Math.floor(raw.streakDays) : 0;
+    const totalCorrect = typeof raw.totalCorrect === 'number' ? Math.floor(raw.totalCorrect) : 0;
+    const totalAttempts = typeof raw.totalAttempts === 'number' ? Math.floor(raw.totalAttempts) : 0;
+    const lastStudyDate = typeof raw.lastStudyDate === 'string' ? raw.lastStudyDate.slice(0, 10) : '';
+
+    this.vault = {
+      masteredIds: mergedIds,
+      weakMap,
+      streakDays: Math.max(this.vault.streakDays, streakDays),
+      lastStudyDate:
+        lastStudyDate > this.vault.lastStudyDate ? lastStudyDate : this.vault.lastStudyDate,
+      totalCorrect: Math.max(this.vault.totalCorrect, totalCorrect),
+      totalAttempts: Math.max(this.vault.totalAttempts, totalAttempts),
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.vault));
+    } catch {
+      // Ignore
+    }
     this.renderVault();
   }
 
