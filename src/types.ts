@@ -36,6 +36,7 @@ export interface RoomMember {
   isSettingRemoteAnswerPending: boolean;
   lastIceRestartAt: number;
   lastDataRate: number[];
+  pendingCandidates?: RTCIceCandidateInit[];
 }
 
 export type ActivityKind = 'poll' | 'riddle' | 'prompt';

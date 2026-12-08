@@ -159,14 +159,21 @@ export class RoomRtcEngine {
 
     const tasks: Promise<void>[] = [];
     for (const m of this.members.values()) {
-      if (!m.pc) continue;
-      const sender = m.pc.getSenders().find((s) => s.track?.kind === kind);
+      if (!m.pc || m.pc.signalingState === 'closed') continue;
+      let sender = m.pc.getSenders().find((s) => s.track?.kind === kind);
+      if (!sender) {
+        sender = m.pc
+          .getTransceivers()
+          .find((t) => t.receiver.track?.kind === kind)?.sender;
+      }
       if (sender) {
         tasks.push(
           sender.replaceTrack(track).catch(() => {
             this.restartPeerIce(m);
           })
         );
+      } else {
+        m.pc.addTrack(track, this.outStream);
       }
     }
     await Promise.allSettled(tasks);
@@ -484,6 +491,9 @@ export class RoomRtcEngine {
     this.ensureBaseMedia();
     this.cb.onStatusChange('connecting', 'Connecting');
     this.iceServers = await fetchIceServers();
+    if (gen !== this.generation) {
+      throw new Error('Room connection cancelled.');
+    }
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -728,6 +738,7 @@ export class RoomRtcEngine {
         isSettingRemoteAnswerPending: false,
         lastIceRestartAt: 0,
         lastDataRate: [],
+        pendingCandidates: [],
       };
       this.members.set(peerId, m);
     }
@@ -752,6 +763,9 @@ export class RoomRtcEngine {
     const polite = this.myPeerId < m.peerId;
 
     pc.onnegotiationneeded = async () => {
+      if (gen !== this.generation || m.pc !== pc) return;
+      if (!createOfferer && !pc.currentRemoteDescription) return;
+      if (m.makingOffer || pc.signalingState !== 'stable') return;
       try {
         m.makingOffer = true;
         await pc.setLocalDescription();
@@ -791,18 +805,26 @@ export class RoomRtcEngine {
 
     pc.ontrack = (ev) => {
       if (gen !== this.generation || m.pc !== pc) return;
-      const stream = ev.streams[0] ?? new MediaStream([ev.track]);
+      let stream = ev.streams[0];
+      if (!stream) {
+        stream = m.stream ?? new MediaStream();
+        if (!stream.getTracks().some((t) => t.id === ev.track.id)) {
+          stream.addTrack(ev.track);
+        }
+      }
       m.stream = stream;
       m.ready = true;
-      try {
-        m.audioSource?.disconnect();
-        const ctx = this.getAudioContext();
-        m.audioSource = ctx.createMediaStreamSource(stream);
-        m.analyser = ctx.createAnalyser();
-        m.analyser.fftSize = 256;
-        m.audioSource.connect(m.analyser);
-      } catch {
-        // Ignore
+      if (ev.track.kind === 'audio' || stream.getAudioTracks().length > 0) {
+        try {
+          m.audioSource?.disconnect();
+          const ctx = this.getAudioContext();
+          m.audioSource = ctx.createMediaStreamSource(stream);
+          m.analyser = ctx.createAnalyser();
+          m.analyser.fftSize = 256;
+          m.audioSource.connect(m.analyser);
+        } catch {
+          // Ignore
+        }
       }
       this.cb.onRemoteStream(m, stream);
       this.cb.onMembersChange();
@@ -935,9 +957,17 @@ export class RoomRtcEngine {
         m.ignoreOffer = !polite && offerCollision;
         if (m.ignoreOffer) return;
 
+        m.ignoreOffer = false;
         m.isSettingRemoteAnswerPending = description.type === 'answer';
         await pc.setRemoteDescription(description);
         m.isSettingRemoteAnswerPending = false;
+
+        if (m.pendingCandidates?.length) {
+          const queued = m.pendingCandidates.splice(0);
+          for (const cand of queued) {
+            await pc.addIceCandidate(cand).catch(() => {});
+          }
+        }
 
         if (description.type === 'offer') {
           await pc.setLocalDescription();
@@ -946,8 +976,14 @@ export class RoomRtcEngine {
           }
         }
       } else if (payload.candidate) {
+        const cand = payload.candidate as RTCIceCandidateInit;
+        if (!pc.remoteDescription) {
+          m.pendingCandidates = m.pendingCandidates ?? [];
+          m.pendingCandidates.push(cand);
+          return;
+        }
         try {
-          await pc.addIceCandidate(payload.candidate as RTCIceCandidateInit);
+          await pc.addIceCandidate(cand);
         } catch (err) {
           if (!m.ignoreOffer) throw err;
         }
@@ -1069,9 +1105,14 @@ export class RoomRtcEngine {
 
   leave(): void {
     this.generation++;
+    this.micSeq++;
+    this.camSeq++;
+    this.shareSeq++;
     this.joined = false;
     this.joining = false;
     this.wsConnected = false;
+    this.myPeerId = '';
+    this.mySlot = 0;
     this.pressed = false;
     this.ptt = false;
     this.micOn = false;
