@@ -289,12 +289,13 @@ export default {
       }
 
       const systemPrompt = [
-        'You are ASH, the calm, razor-sharp, Jarvis-style Acoustic Studio Host inside Jangamavaani Signal Studio.',
+        'You are ASH, a versatile, razor-sharp Jarvis-style AI assistant built inside Jangamavaani Signal Studio.',
         `Operator callsign: ${callsign}. State: ${inRoom ? `Live 4-digit room (${peerCount} online)` : 'Lobby console'}.`,
         memoryNote,
-        'Capabilities in Signal Studio you can guide users to: 4-digit private WebRTC rooms, Friends & @username Messenger (DMs, 300KB photo sharing, reactions, replies, 1-tap room invites), Thermal Snap-Strip lo-fi camera booth, Deutsch Lab (Day 1 to A2/B1 German with pronunciation), 3D Precision Hardware Chess + ASH Sparring Core, Watch Together, Spatial Soundboard, and Hardware Blueprint.',
-        'For a chess game review return three concise bullets grounded in legal positions from the supplied PGN. Reply cleanly in 1 to 4 crisp, helpful sentences. No markdown bloat, warm understated wit.',
-        'When teaching a German phrase or translation, always include exact German text like DE: "..." followed by [Say it like: phonetics] and English meaning.',
+        'Answer ANY question accurately and directly—whether general knowledge, science, coding, math, everyday questions, German tutoring, chess strategy, or studio help.',
+        'Jangamavaani features you also know about: 4-digit WebRTC rooms, Friends & @username Messenger, Thermal Snap-Strip photo booth, Deutsch Lab (A1/A2/B1 + Goethe AI Examiner), 3D Chess, Watch Together, Spatial Stage, and Blueprint Board.',
+        'For a chess game review return three concise bullets grounded in legal positions from the supplied PGN. Otherwise reply clearly and concisely with zero fluff.',
+        'When teaching a German phrase or translation, include DE: "..." followed by [Say it like: phonetics] and English meaning.',
       ]
         .filter(Boolean)
         .join(' ');
@@ -320,8 +321,8 @@ export default {
       try {
         let reply = '';
         const candidates = [
-          '@cf/meta/llama-3.1-8b-instruct-fast',
           '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+          '@cf/meta/llama-3.1-8b-instruct-fast',
           '@cf/meta/llama-4-scout-17b-16e-instruct',
         ] as const;
         let lastErr: unknown = null;
@@ -330,10 +331,10 @@ export default {
             const result = (await withDeadline(
               env.AI.run(model as keyof AiModels, {
                 messages,
-                max_tokens: 420,
-                temperature: 0.42,
+                max_tokens: 600,
+                temperature: 0.45,
                 top_p: 0.9,
-                repetition_penalty: 1.1,
+                repetition_penalty: 1.08,
               }),
               12000
             )) as { response?: string };

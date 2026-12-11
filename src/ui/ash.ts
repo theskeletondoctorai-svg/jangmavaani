@@ -516,8 +516,13 @@ export class AshController {
     const q = raw.toLowerCase().trim();
     const rtc = this.bridge.rtc;
 
+    const isQuestion =
+      /\?\s*$/.test(q) ||
+      /^(what|why|how|when|where|who|which|explain|tell me|can you|could you|help me understand|best|give me)\b/.test(q);
+    const hasOpenVerb = /\b(open|launch|start|show|go to|switch to|enter|toggle)\b/.test(q);
+
     // 1. Room create / join
-    if (/(open|create|start|generate|new)\s+(a\s+)?(room|call|code)/.test(q)) {
+    if ((hasOpenVerb || !isQuestion) && /(open|create|start|generate|new)\s+(a\s+)?(room|call|code)/.test(q)) {
       if (rtc.joined) {
         return { reply: `You are already live inside room ${rtc.code}. Want me to open the Invite card?` };
       }
@@ -558,7 +563,7 @@ export class AshController {
     }
 
     // 3. Hardware & Audio Controls
-    if (/\b(blueprint|wireframe|x-?ray)\b/.test(q)) {
+    if ((hasOpenVerb || !isQuestion) && /\b(blueprint|wireframe|x-?ray)\b/.test(q)) {
       if (rtc.joined) return { reply: 'Hardware blueprint sits in the lobby console while you are in a live call.' };
       this.bridge.toggleBlueprint();
       return { reply: 'Blueprint telemetry view toggled.' };
@@ -600,50 +605,55 @@ export class AshController {
       return { reply: `Interface acoustic effects toggled.` };
     }
 
-    // 4. Studio Modules & Deutsch Lab Launchers
-    if (/\b(day 1|learn german|start german|open deutsch|deutsch lab)\b/.test(q)) {
-      void this.bridge.openDeutsch('pronounce');
-      return { reply: 'Opening Deutsch Lab on Day 1 Survival German.' };
-    }
-    if (/\b(roleplay|speaking prompt|prompts)\b/.test(q)) {
-      void this.bridge.openDeutsch('prompts');
-      return { reply: 'Launching 2-person German Roleplay scripts.' };
-    }
-    if (/\b(der die das|article quiz|quiz german)\b/.test(q)) {
-      void this.bridge.openDeutsch('blitz');
-      return { reply: 'Opening Der / Die / Das article drill.' };
-    }
-    if (/\b(messenger|friends|dm|friend list|add friend)\b/.test(q)) {
-      this.bridge.openComms?.();
-      return { reply: 'Opening Friends & @username Messenger.' };
-    }
-    if (/\b(thermal|snap-?strip|photo booth|camera booth)\b/.test(q)) {
-      this.bridge.openThermalBooth();
-      return { reply: 'Opening Thermal Snap-Strip lo-fi photo booth.' };
-    }
-    if (/\bchess\b/.test(q)) {
-      if (!rtc.joined) return { reply: 'Open or join a 4-digit room first to play peer chess.' };
-      this.bridge.openChess();
-      return { reply: 'Opening Quiet Gambit chess board.' };
-    }
-    if (/\bwatch together\b|\byoutube\b/.test(q)) {
-      if (!rtc.joined) return { reply: 'Join a 4-digit room first to launch Watch Together.' };
-      this.bridge.openWatch();
-      return { reply: 'Watch Together theater is open.' };
-    }
-    if (/\bsoundboard\b/.test(q)) {
-      if (!rtc.joined) return { reply: 'Join a 4-digit room first to use the spatial soundboard.' };
-      this.bridge.openSoundboard();
-      return { reply: 'Spatial soundboard engaged.' };
-    }
-    if (/\bpoll\b|\bactivities\b|\briddle\b/.test(q)) {
-      if (!rtc.joined) return { reply: 'Join a 4-digit room first to start polls or riddles.' };
-      this.bridge.openActivities();
-      return { reply: 'Opened room activities and quick poll creator.' };
+    // 4. Studio Modules & Deutsch Lab Launchers (explicit commands only)
+    if (hasOpenVerb || !isQuestion) {
+      if (/\b(day 1|start german|open deutsch|deutsch lab)\b/.test(q)) {
+        void this.bridge.openDeutsch('pronounce');
+        return { reply: 'Opening Deutsch Lab on Day 1 Survival German.' };
+      }
+      if (/\b(open|start|launch)\s+(roleplay|speaking prompt|prompts)\b/.test(q)) {
+        void this.bridge.openDeutsch('prompts');
+        return { reply: 'Launching 2-person German Roleplay scripts.' };
+      }
+      if (/\b(open|start|launch)\s+(der die das|article quiz|quiz german)\b/.test(q)) {
+        void this.bridge.openDeutsch('blitz');
+        return { reply: 'Opening Der / Die / Das article drill.' };
+      }
+      if (/\b(open|show|launch)\s+(messenger|friends|dm|friend list)\b/.test(q) || /^(messenger|friends|add friend)$/.test(q)) {
+        this.bridge.openComms?.();
+        return { reply: 'Opening Friends & @username Messenger.' };
+      }
+      if (/\b(open|start|launch)\s+(thermal|snap-?strip|photo booth|camera booth)\b/.test(q) || /^(thermal|photo booth|snap strip)$/.test(q)) {
+        this.bridge.openThermalBooth();
+        return { reply: 'Opening Thermal Snap-Strip lo-fi photo booth.' };
+      }
+      if (/\b(open|start|play|launch)\s+(3d\s+)?chess\b/.test(q) || /^chess$/.test(q)) {
+        this.bridge.openChess();
+        return {
+          reply: rtc.joined
+            ? 'Opening 3D Precision Hardware Chess board.'
+            : 'Opening 3D Chess in solo sparring mode against ASH Core.',
+        };
+      }
+      if (/\b(open|start|launch)\s+(watch together|youtube)\b/.test(q) || /^watch together$/.test(q)) {
+        if (!rtc.joined) return { reply: 'Join a 4-digit room first to launch Watch Together.' };
+        this.bridge.openWatch();
+        return { reply: 'Watch Together theater is open.' };
+      }
+      if (/\b(open|start|launch)\s+soundboard\b/.test(q) || /^soundboard$/.test(q)) {
+        if (!rtc.joined) return { reply: 'Join a 4-digit room first to use the spatial soundboard.' };
+        this.bridge.openSoundboard();
+        return { reply: 'Spatial soundboard engaged.' };
+      }
+      if (/\b(open|start|create)\s+(poll|activities|riddle)\b/.test(q)) {
+        if (!rtc.joined) return { reply: 'Join a 4-digit room first to start polls or riddles.' };
+        this.bridge.openActivities();
+        return { reply: 'Opened room activities and quick poll creator.' };
+      }
     }
 
     // 5. Status queries
-    if (/\b(who is online|peer count|status|latency|ping)\b/.test(q)) {
+    if (!isQuestion && /\b(who is online|peer count|latency|ping)\b/.test(q) || /^(status|who is online)$/.test(q)) {
       if (!rtc.joined) {
         return { reply: 'System ready in lobby console. Zero active calls; edge signaling on standby.' };
       }
