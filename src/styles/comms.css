@@ -51,7 +51,7 @@
 
 .comms-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
   padding: 8px 12px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
@@ -348,6 +348,81 @@
 
 .comms-invite-toast.hidden {
   display: none;
+}
+
+.comms-typing-pill {
+  font-size: 12px;
+  color: #00f0a0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 240, 160, 0.1);
+  border: 1px solid rgba(0, 240, 160, 0.3);
+  align-self: flex-start;
+}
+
+.comms-reply-quote {
+  margin: 0;
+  padding: 6px 8px;
+  border-left: 2px solid #38bdf8;
+  background: rgba(6, 8, 11, 0.55);
+  border-radius: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.comms-msg-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.comms-mini-chip {
+  min-height: 32px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(6, 8, 11, 0.65);
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.comms-mini-chip.is-mine {
+  border-color: rgba(0, 240, 160, 0.55);
+  background: rgba(0, 240, 160, 0.15);
+  color: #00f0a0;
+}
+
+.comms-react-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: #090e15;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+
+.comms-reply-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.1);
+  border-left: 3px solid #38bdf8;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.comms-row-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 720px) {

@@ -3,19 +3,26 @@ import { synth } from '../audio/synth';
 import {
   buildHubWsUrl,
   buildMediaUrl,
+  fetchFriends,
   fetchMe,
   fetchMessages,
   fetchThreads,
   loginAccount,
   logoutAccount,
+  reactToDmMessage,
   registerAccount,
+  removeFriend,
+  respondFriendRequest,
   saveUserMemory,
   searchUsers,
   sendDmMessage,
+  sendFriendRequest,
   uploadDmImage,
   type AuthUserProfile,
   type DmMessage,
+  type DmReaction,
   type DmThreadSummary,
+  type FriendsListResponse,
   type UserMemoryData,
 } from '../net/comms-api';
 import { loadChessStats } from './chess';
@@ -32,7 +39,8 @@ export interface CommsBridge {
   toast: (msg: string) => void;
 }
 
-type DrawerTab = 'threads' | 'chat' | 'account';
+export type DrawerTab = 'threads' | 'friends' | 'chat' | 'account';
+const QUICK_REACTIONS = ['👍', '❤️', '🔥', '😂', '⚡', '👏'] as const;
 
 function formatClockTime(ts: number): string {
   try {
@@ -51,6 +59,8 @@ export class CommsDrawerController {
   private tabBtns = new Map<DrawerTab, HTMLButtonElement>();
   private bodyEl!: HTMLElement;
   private composerEl!: HTMLElement;
+  private replyBannerEl!: HTMLElement;
+  private replyBannerTextEl!: HTMLElement;
   private chatInputEl!: HTMLInputElement;
   private photoInputEl!: HTMLInputElement;
   private sendBtnEl!: HTMLButtonElement;
@@ -59,10 +69,15 @@ export class CommsDrawerController {
   private user: AuthUserProfile | null = null;
   private memory: UserMemoryData = { german: {}, chess: {}, preferences: {} };
   private threads: DmThreadSummary[] = [];
+  private friendsData: FriendsListResponse = { friends: [], incoming: [], outgoing: [] };
   private searchHits: AuthUserProfile[] = [];
   private searchQuery = '';
   private activePeer: AuthUserProfile | null = null;
   private activeMessages: DmMessage[] = [];
+  private replyTarget: DmMessage | null = null;
+  private reactingMsgId: string | null = null;
+  private typingFromUsers = new Map<string, number>();
+
   private tab: DrawerTab = 'account';
   private authMode: 'login' | 'register' = 'login';
   private authError = '';
@@ -74,6 +89,8 @@ export class CommsDrawerController {
   private memoryDebounceTimer: number | null = null;
   private pendingMemoryPatch: Partial<UserMemoryData> = {};
   private searchDebounceTimer: number | null = null;
+  private lastTypingSentAt = 0;
+  private typingStopTimer: number | null = null;
 
   constructor(bridge: CommsBridge) {
     this.bridge = bridge;
@@ -100,7 +117,7 @@ export class CommsDrawerController {
 
     const head = this.el('div', 'comms-head');
     const titleBox = this.el('div');
-    const eyebrow = this.el('span', 'comms-eyebrow', 'ACCOUNTS & @USERNAME MESSENGER');
+    const eyebrow = this.el('span', 'comms-eyebrow', 'FRIENDS & @USERNAME MESSENGER');
     this.titleEl = this.el('h2', 'comms-title', 'Sign In or Register');
     titleBox.append(eyebrow, this.titleEl);
 
@@ -117,6 +134,7 @@ export class CommsDrawerController {
     tabs.setAttribute('role', 'tablist');
     const defs: Array<[DrawerTab, string]> = [
       ['threads', 'Messages'],
+      ['friends', 'Friends'],
       ['chat', 'Chat'],
       ['account', 'Account'],
     ];
@@ -135,6 +153,16 @@ export class CommsDrawerController {
     this.bodyEl = this.el('div', 'comms-body');
 
     this.composerEl = this.el('div', 'comms-composer');
+    this.replyBannerEl = this.el('div', 'comms-reply-banner hidden');
+    this.replyBannerTextEl = this.el('span');
+    const cancelReplyBtn = this.el('button', 'comms-mini-chip', 'Cancel');
+    cancelReplyBtn.type = 'button';
+    cancelReplyBtn.addEventListener('click', () => {
+      this.replyTarget = null;
+      this.renderReplyBanner();
+    });
+    this.replyBannerEl.append(this.replyBannerTextEl, cancelReplyBtn);
+
     this.photoInputEl = this.el('input');
     this.photoInputEl.type = 'file';
     this.photoInputEl.accept = 'image/png,image/jpeg,image/webp,image/*';
@@ -167,6 +195,7 @@ export class CommsDrawerController {
     this.chatInputEl.type = 'text';
     this.chatInputEl.maxLength = 1000;
     this.chatInputEl.placeholder = 'Message @user…';
+    this.chatInputEl.addEventListener('input', () => this.notifyTypingActive());
     this.chatInputEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -179,7 +208,7 @@ export class CommsDrawerController {
     this.sendBtnEl.addEventListener('click', () => void this.handleSendText());
 
     row.append(photoBtn, this.composerInviteBtn, this.chatInputEl, this.sendBtnEl);
-    this.composerEl.append(this.photoInputEl, row);
+    this.composerEl.append(this.replyBannerEl, this.photoInputEl, row);
 
     dialog.append(head, tabs, this.bodyEl, this.composerEl);
     dialog.addEventListener('click', (e) => {
@@ -197,16 +226,8 @@ export class CommsDrawerController {
   private showInviteNotification(msg: DmMessage): void {
     const code = msg.roomCode;
     if (!code) return;
-    const title = this.el(
-      'strong',
-      '',
-      `@${msg.senderUsername} invited you to Room ${code}`
-    );
-    const sub = this.el(
-      'p',
-      'comms-muted',
-      '1-tap join switches directly into the 4-digit session.'
-    );
+    const title = this.el('strong', '', `@${msg.senderUsername} invited you to Room ${code}`);
+    const sub = this.el('p', 'comms-muted', '1-tap join switches directly into the 4-digit session.');
     const actions = this.el('div', 'comms-composer-row');
     const joinBtn = this.el('button', 'comms-btn comms-btn-primary', `Join ${code}`);
     joinBtn.type = 'button';
@@ -223,6 +244,71 @@ export class CommsDrawerController {
     actions.append(joinBtn, dismissBtn);
     this.inviteToastEl.replaceChildren(title, sub, actions);
     this.inviteToastEl.classList.remove('hidden');
+  }
+
+  private showFriendRequestToast(username: string, displayName: string): void {
+    const title = this.el('strong', '', `Friend request from @${username}`);
+    const sub = this.el('p', 'comms-muted', `${displayName} wants to join your Friends Circle.`);
+    const actions = this.el('div', 'comms-composer-row');
+    const acceptBtn = this.el('button', 'comms-btn comms-btn-primary', 'Accept');
+    acceptBtn.type = 'button';
+    acceptBtn.addEventListener('click', () => {
+      this.inviteToastEl.classList.add('hidden');
+      void respondFriendRequest(username, true).then(() => {
+        synth.lockIn();
+        this.bridge.toast(`@${username} added to Friends!`);
+        void this.refreshFriends();
+      });
+    });
+    const viewBtn = this.el('button', 'comms-btn', 'View');
+    viewBtn.type = 'button';
+    viewBtn.addEventListener('click', () => {
+      this.inviteToastEl.classList.add('hidden');
+      void this.open('friends');
+    });
+    const dismissBtn = this.el('button', 'comms-btn', '✕');
+    dismissBtn.type = 'button';
+    dismissBtn.addEventListener('click', () => this.inviteToastEl.classList.add('hidden'));
+    actions.append(acceptBtn, viewBtn, dismissBtn);
+    this.inviteToastEl.replaceChildren(title, sub, actions);
+    this.inviteToastEl.classList.remove('hidden');
+  }
+
+  private notifyTypingActive(): void {
+    if (!this.activePeer || !this.hubWs || this.hubWs.readyState !== WebSocket.OPEN) return;
+    const now = Date.now();
+    if (now - this.lastTypingSentAt > 1400) {
+      this.lastTypingSentAt = now;
+      try {
+        this.hubWs.send(
+          JSON.stringify({ type: 'dm:typing', toUserId: this.activePeer.id, active: true })
+        );
+      } catch {}
+    }
+    if (this.typingStopTimer !== null) window.clearTimeout(this.typingStopTimer);
+    const targetId = this.activePeer.id;
+    this.typingStopTimer = window.setTimeout(() => {
+      this.typingStopTimer = null;
+      if (this.hubWs?.readyState === WebSocket.OPEN) {
+        try {
+          this.hubWs.send(JSON.stringify({ type: 'dm:typing', toUserId: targetId, active: false }));
+        } catch {}
+      }
+    }, 2400);
+  }
+
+  private clearTypingStop(): void {
+    if (this.typingStopTimer !== null) {
+      window.clearTimeout(this.typingStopTimer);
+      this.typingStopTimer = null;
+    }
+    if (this.activePeer && this.hubWs?.readyState === WebSocket.OPEN) {
+      try {
+        this.hubWs.send(
+          JSON.stringify({ type: 'dm:typing', toUserId: this.activePeer.id, active: false })
+        );
+      } catch {}
+    }
   }
 
   private wireGlobalMemoryListener(): void {
@@ -251,7 +337,7 @@ export class CommsDrawerController {
       this.memory = res.memory;
       if (this.dialog.open && this.tab === 'account') this.render();
     } catch {
-      // Non-fatal background sync retry on next update
+      // Non-fatal retry on next update
     }
   }
 
@@ -273,11 +359,13 @@ export class CommsDrawerController {
         this.tab = 'threads';
       }
       this.connectHubWs();
-      void this.refreshThreads();
+      void Promise.all([this.refreshThreads(), this.refreshFriends()]);
     } else {
       this.threads = [];
+      this.friendsData = { friends: [], incoming: [], outgoing: [] };
       this.activePeer = null;
       this.activeMessages = [];
+      this.replyTarget = null;
       this.tab = 'account';
       this.disconnectHubWs();
     }
@@ -301,9 +389,7 @@ export class CommsDrawerController {
       };
       try {
         localStorage.setItem('jv.chess.stats.v1', JSON.stringify(merged));
-      } catch {
-        // Ignore
-      }
+      } catch {}
     }
     if (this.memory.preferences && typeof this.memory.preferences === 'object') {
       const prefs = this.memory.preferences;
@@ -315,18 +401,15 @@ export class CommsDrawerController {
           localStorage.setItem('jv.ash.tone', prefs.ashTone);
         }
         if (typeof prefs.finish === 'string') {
-          document
-            .querySelector<HTMLButtonElement>(`[data-finish="${prefs.finish}"]`)
-            ?.click();
+          document.querySelector<HTMLButtonElement>(`[data-finish="${prefs.finish}"]`)?.click();
         }
-      } catch {
-        // Ignore
-      }
+      } catch {}
     }
   }
 
   private totalUnread(): number {
-    return this.threads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
+    const dmUnread = this.threads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
+    return dmUnread + this.friendsData.incoming.length;
   }
 
   private notifyAuth(): void {
@@ -344,15 +427,16 @@ export class CommsDrawerController {
           roomCode: code,
         })
       );
-    } catch {
-      // Ignore
-    }
+    } catch {}
     if (this.dialog.open) this.render();
   }
 
   private connectHubWs(): void {
     if (!this.user) return;
-    if (this.hubWs && (this.hubWs.readyState === WebSocket.OPEN || this.hubWs.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.hubWs &&
+      (this.hubWs.readyState === WebSocket.OPEN || this.hubWs.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
     const ws = new WebSocket(buildHubWsUrl());
@@ -377,28 +461,74 @@ export class CommsDrawerController {
         const status =
           packet.status === 'in_room' ? 'in_room' : packet.status === 'online' ? 'online' : 'offline';
         const online = packet.online === true;
-        for (const t of this.threads) {
-          if (t.peer.id === packet.userId) {
-            t.peer.online = online;
-            t.peer.status = status;
-          }
-        }
-        for (const u of this.searchHits) {
+        const roomCode = typeof packet.roomCode === 'string' ? packet.roomCode : null;
+        const apply = (u: AuthUserProfile, allowRoom: boolean) => {
           if (u.id === packet.userId) {
             u.online = online;
             u.status = status;
+            if (allowRoom) u.roomCode = roomCode;
           }
-        }
-        if (this.activePeer?.id === packet.userId) {
-          this.activePeer.online = online;
-          this.activePeer.status = status;
-        }
+        };
+        for (const t of this.threads) apply(t.peer, false);
+        for (const u of this.searchHits) apply(u, u.friendStatus === 'accepted');
+        for (const u of this.friendsData.friends) apply(u, true);
+        if (this.activePeer) apply(this.activePeer, false);
         if (this.dialog.open) this.render();
+        return;
+      }
+
+      if (packet.type === 'dm:typing' && typeof packet.fromUsername === 'string') {
+        const from = packet.fromUsername;
+        if (packet.active === true) {
+          this.typingFromUsers.set(from, Date.now() + 3000);
+          window.setTimeout(() => {
+            const exp = this.typingFromUsers.get(from) ?? 0;
+            if (exp <= Date.now()) {
+              this.typingFromUsers.delete(from);
+              if (this.dialog.open) this.render();
+            }
+          }, 3100);
+        } else {
+          this.typingFromUsers.delete(from);
+        }
+        if (this.dialog.open && (this.tab === 'chat' || this.tab === 'threads')) {
+          this.render();
+        }
+        return;
+      }
+
+      if (packet.type === 'dm:react' && typeof packet.messageId === 'string') {
+        const target = this.activeMessages.find((m) => m.id === packet.messageId);
+        if (target && Array.isArray(packet.reactions)) {
+          target.reactions = packet.reactions as DmReaction[];
+          if (this.dialog.open && this.tab === 'chat') this.render();
+        }
+        return;
+      }
+
+      if (packet.type === 'friend:request' && packet.user && typeof packet.user === 'object') {
+        const u = packet.user as { username?: string; displayName?: string };
+        if (u.username) {
+          synth.lockIn();
+          this.showFriendRequestToast(u.username, u.displayName || u.username);
+          void this.refreshFriends();
+        }
+        return;
+      }
+
+      if (packet.type === 'friend:accepted' && packet.user && typeof packet.user === 'object') {
+        const u = packet.user as { username?: string };
+        if (u.username) {
+          synth.lockIn();
+          this.bridge.toast(`@${u.username} accepted your friend request!`);
+          void this.refreshFriends();
+        }
         return;
       }
 
       if ((packet.type === 'dm:message' || packet.type === 'dm:invite') && packet.message) {
         const msg = packet.message as DmMessage;
+        this.typingFromUsers.delete(msg.senderUsername);
         const incoming: DmMessage = { ...msg, mine: msg.senderId === this.user?.id };
         if (
           this.activePeer &&
@@ -440,9 +570,7 @@ export class CommsDrawerController {
     }
     try {
       this.hubWs?.close();
-    } catch {
-      // Ignore
-    }
+    } catch {}
     this.hubWs = null;
   }
 
@@ -453,7 +581,7 @@ export class CommsDrawerController {
       this.tab = this.user ? (this.activePeer ? 'chat' : 'threads') : 'account';
     }
     if (this.user) {
-      void this.refreshThreads();
+      void Promise.all([this.refreshThreads(), this.refreshFriends()]);
     }
     this.render();
     if (!this.dialog.open) this.dialog.showModal();
@@ -471,8 +599,9 @@ export class CommsDrawerController {
       return;
     }
     this.tab = tab;
-    if (tab === 'threads' && this.user) {
-      void this.refreshThreads();
+    if (this.user) {
+      if (tab === 'threads') void this.refreshThreads();
+      if (tab === 'friends') void this.refreshFriends();
     }
     this.render();
   }
@@ -483,9 +612,16 @@ export class CommsDrawerController {
       this.threads = await fetchThreads();
       this.notifyAuth();
       if (this.dialog.open && this.tab === 'threads') this.render();
-    } catch {
-      // Ignore background fetch error
-    }
+    } catch {}
+  }
+
+  private async refreshFriends(): Promise<void> {
+    if (!this.user) return;
+    try {
+      this.friendsData = await fetchFriends();
+      this.notifyAuth();
+      if (this.dialog.open && this.tab === 'friends') this.render();
+    } catch {}
   }
 
   private async openConversation(username: string): Promise<void> {
@@ -495,6 +631,8 @@ export class CommsDrawerController {
       const data = await fetchMessages(username);
       this.activePeer = data.peer;
       this.activeMessages = data.messages;
+      this.replyTarget = null;
+      this.reactingMsgId = null;
       this.tab = 'chat';
       await this.refreshThreads();
     } catch (err) {
@@ -505,19 +643,38 @@ export class CommsDrawerController {
     }
   }
 
+  private renderReplyBanner(): void {
+    if (!this.replyTarget) {
+      this.replyBannerEl.classList.add('hidden');
+      return;
+    }
+    const snippet =
+      this.replyTarget.body ||
+      (this.replyTarget.kind === 'image' ? 'Photo' : `Room ${this.replyTarget.roomCode ?? ''}`);
+    this.replyBannerTextEl.textContent = `Replying to @${this.replyTarget.senderUsername}: ${snippet.slice(0, 60)}`;
+    this.replyBannerEl.classList.remove('hidden');
+  }
+
   private async handleSendText(): Promise<void> {
     if (!this.activePeer || this.busy) return;
     const text = this.chatInputEl.value.trim();
     if (!text) return;
+    this.clearTypingStop();
     this.busy = true;
     this.sendBtnEl.disabled = true;
     try {
-      const res = await sendDmMessage(this.activePeer.username, { kind: 'text', body: text });
+      const res = await sendDmMessage(this.activePeer.username, {
+        kind: 'text',
+        body: text,
+        replyToId: this.replyTarget?.id,
+      });
       this.chatInputEl.value = '';
+      this.replyTarget = null;
       if (!this.activeMessages.some((m) => m.id === res.message.id)) {
         this.activeMessages.push(res.message);
       }
       synth.tap();
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(8);
       void this.refreshThreads();
     } catch (err) {
       this.bridge.toast(err instanceof Error ? err.message : 'Failed to send message.');
@@ -531,15 +688,18 @@ export class CommsDrawerController {
   private async handlePhotoUploadAndSend(file: File): Promise<void> {
     if (!this.activePeer || this.busy) return;
     this.busy = true;
-    this.bridge.toast('Compressing & uploading photo…');
+    this.bridge.toast('Compressing photo under 300 KB…');
     try {
       const mediaKey = await uploadDmImage(file);
       const res = await sendDmMessage(this.activePeer.username, {
         kind: 'image',
         mediaKey,
+        replyToId: this.replyTarget?.id,
       });
+      this.replyTarget = null;
       this.activeMessages.push(res.message);
       synth.tap();
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(10);
       void this.refreshThreads();
     } catch (err) {
       this.bridge.toast(err instanceof Error ? err.message : 'Photo upload failed.');
@@ -557,6 +717,7 @@ export class CommsDrawerController {
         if (this.dialog.open) this.render();
       }
       synth.lockIn();
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(12);
       this.bridge.toast(`Invited @${username} to Room ${roomCode}`);
       void this.refreshThreads();
     } catch (err) {
@@ -571,9 +732,13 @@ export class CommsDrawerController {
       this.titleEl.textContent = this.authMode === 'login' ? 'Sign In' : 'Create @username';
     }
 
+    const reqCount = this.friendsData.incoming.length;
     for (const [id, btn] of this.tabBtns.entries()) {
       btn.setAttribute('aria-selected', String(this.tab === id));
       btn.disabled = !this.user && id !== 'account';
+      if (id === 'friends') {
+        btn.textContent = reqCount > 0 ? `Friends (${reqCount})` : 'Friends';
+      }
     }
 
     const showComposer = Boolean(this.user && this.tab === 'chat' && this.activePeer);
@@ -582,6 +747,7 @@ export class CommsDrawerController {
       const code = this.bridge.getRoomCode();
       this.composerInviteBtn.classList.toggle('hidden', !code);
       if (code) this.composerInviteBtn.textContent = `Invite ${code}`;
+      this.renderReplyBanner();
     }
 
     if (!this.user || this.tab === 'account') {
@@ -590,6 +756,10 @@ export class CommsDrawerController {
     }
     if (this.tab === 'threads') {
       this.renderThreadsView();
+      return;
+    }
+    if (this.tab === 'friends') {
+      this.renderFriendsView();
       return;
     }
     this.renderChatView();
@@ -689,7 +859,7 @@ export class CommsDrawerController {
       const guestNote = this.el(
         'p',
         'comms-muted',
-        'Guest rooms stay open with zero sign-in required. Accounts add persistent German/Chess memory and @username messaging.'
+        'Guest rooms stay open with zero sign-in required. Accounts add persistent German/Chess memory, Friends, and @username chat.'
       );
 
       card.append(modeRow, userInput, displayInput, passInput, errEl, submitBtn, guestNote);
@@ -700,13 +870,12 @@ export class CommsDrawerController {
     const german = (this.memory.german ?? {}) as {
       masteredIds?: string[];
       streakDays?: number;
-      totalCorrect?: number;
     };
     const chess = loadChessStats();
 
     const profileCard = this.el('div', 'comms-card');
     const handleLine = this.el('strong', '', `@${this.user.username}`);
-    const nameLine = this.el('p', 'comms-muted', `${this.user.displayName} · Cross-device memory active`);
+    const nameLine = this.el('p', 'comms-muted', `${this.user.displayName} · Cross-device D1 memory active`);
     profileCard.append(handleLine, nameLine);
 
     const grid = this.el('div', 'comms-memory-grid');
@@ -728,10 +897,7 @@ export class CommsDrawerController {
       syncBtn.disabled = true;
       const localGerman = (() => {
         try {
-          return JSON.parse(localStorage.getItem('jv.deutsch.progress.v1') ?? '{}') as Record<
-            string,
-            unknown
-          >;
+          return JSON.parse(localStorage.getItem('jv.deutsch.progress.v1') ?? '{}') as Record<string, unknown>;
         } catch {
           return {};
         }
@@ -740,9 +906,7 @@ export class CommsDrawerController {
       try {
         localPrefs.callsign = localStorage.getItem('jv.name') ?? '';
         localPrefs.ashTone = localStorage.getItem('jv.ash.tone') ?? 'balanced';
-      } catch {
-        // Ignore
-      }
+      } catch {}
       void saveUserMemory({
         german: localGerman,
         chess: loadChessStats() as unknown as Record<string, unknown>,
@@ -773,35 +937,39 @@ export class CommsDrawerController {
     this.bodyEl.replaceChildren(profileCard, grid, syncBtn, logoutBtn);
   }
 
-  private renderThreadsView(): void {
+  private renderSearchInput(onResults: () => void): HTMLInputElement {
     const searchInput = this.el('input', 'comms-input');
     searchInput.type = 'search';
-    searchInput.placeholder = 'Search @username to message or invite…';
+    searchInput.placeholder = 'Search @username to message or add friend…';
     searchInput.value = this.searchQuery;
     searchInput.addEventListener('input', () => {
       this.searchQuery = searchInput.value.trim().replace(/^@+/, '').toLowerCase();
       if (this.searchDebounceTimer !== null) window.clearTimeout(this.searchDebounceTimer);
       if (!this.searchQuery) {
         this.searchHits = [];
-        this.renderListInto(listWrap);
+        onResults();
         return;
       }
       this.searchDebounceTimer = window.setTimeout(() => {
         void searchUsers(this.searchQuery)
           .then((hits) => {
             this.searchHits = hits;
-            this.renderListInto(listWrap);
+            onResults();
           })
           .catch(() => {});
       }, 180);
     });
+    return searchInput;
+  }
 
+  private renderThreadsView(): void {
     const listWrap = this.el('div', 'comms-list');
-    this.renderListInto(listWrap);
+    const searchInput = this.renderSearchInput(() => this.renderThreadsListInto(listWrap));
+    this.renderThreadsListInto(listWrap);
     this.bodyEl.replaceChildren(searchInput, listWrap);
   }
 
-  private renderListInto(container: HTMLElement): void {
+  private renderThreadsListInto(container: HTMLElement): void {
     const nodes: HTMLElement[] = [];
     const activeRoom = this.bridge.getRoomCode();
 
@@ -811,21 +979,159 @@ export class CommsDrawerController {
         nodes.push(this.el('p', 'comms-muted', 'No matching @usernames found.'));
       } else {
         for (const u of this.searchHits) {
-          nodes.push(this.buildUserRow(u, '', 0, activeRoom));
+          nodes.push(this.buildUserRow(u, '', 0, activeRoom, true));
         }
       }
     } else {
       nodes.push(this.el('p', 'comms-muted', 'Recent Conversations'));
       if (this.threads.length === 0) {
         nodes.push(
-          this.el('p', 'comms-muted', 'Search any @username above to start a DM or send a room invite.')
+          this.el('p', 'comms-muted', 'Search any @username above or open Friends to start chatting.')
         );
       } else {
         for (const t of this.threads) {
-          nodes.push(this.buildUserRow(t.peer, t.lastPreview, t.unreadCount, activeRoom));
+          const isTyping = (this.typingFromUsers.get(t.peer.username) ?? 0) > Date.now();
+          const sub = isTyping ? 'Typing…' : t.lastPreview;
+          nodes.push(this.buildUserRow(t.peer, sub, t.unreadCount, activeRoom, false));
         }
       }
     }
+    container.replaceChildren(...nodes);
+  }
+
+  private renderFriendsView(): void {
+    const listWrap = this.el('div', 'comms-list');
+    const searchInput = this.renderSearchInput(() => this.renderFriendsListInto(listWrap));
+    this.renderFriendsListInto(listWrap);
+    this.bodyEl.replaceChildren(searchInput, listWrap);
+  }
+
+  private renderFriendsListInto(container: HTMLElement): void {
+    const nodes: HTMLElement[] = [];
+    const activeRoom = this.bridge.getRoomCode();
+
+    if (this.searchQuery) {
+      nodes.push(this.el('p', 'comms-muted', `Add or message "@${this.searchQuery}"`));
+      if (this.searchHits.length === 0) {
+        nodes.push(this.el('p', 'comms-muted', 'No matching users found.'));
+      } else {
+        for (const u of this.searchHits) {
+          nodes.push(this.buildUserRow(u, '', 0, activeRoom, true));
+        }
+      }
+      container.replaceChildren(...nodes);
+      return;
+    }
+
+    if (this.friendsData.incoming.length > 0) {
+      nodes.push(this.el('p', 'comms-muted', 'Incoming Friend Requests'));
+      for (const u of this.friendsData.incoming) {
+        const row = this.el('div', 'comms-row');
+        const info = this.el('div', 'comms-row-main');
+        const line = this.el('div', 'comms-peer-line');
+        line.append(this.el('strong', '', u.displayName), this.el('span', 'comms-handle', `@${u.username}`));
+        info.append(line, this.el('span', 'comms-muted', 'Wants to connect'));
+
+        const actions = this.el('div', 'comms-row-actions');
+        const accBtn = this.el('button', 'comms-btn comms-btn-primary', 'Accept');
+        accBtn.type = 'button';
+        accBtn.addEventListener('click', () => {
+          void respondFriendRequest(u.username, true).then(() => {
+            synth.lockIn();
+            this.bridge.toast(`@${u.username} added to Friends!`);
+            void this.refreshFriends();
+          });
+        });
+        const decBtn = this.el('button', 'comms-btn', '✕');
+        decBtn.type = 'button';
+        decBtn.setAttribute('aria-label', `Decline @${u.username}`);
+        decBtn.addEventListener('click', () => {
+          void respondFriendRequest(u.username, false).then(() => void this.refreshFriends());
+        });
+        actions.append(accBtn, decBtn);
+        row.append(info, actions);
+        nodes.push(row);
+      }
+    }
+
+    nodes.push(this.el('p', 'comms-muted', `Friends Circle (${this.friendsData.friends.length})`));
+    if (this.friendsData.friends.length === 0) {
+      nodes.push(
+        this.el('p', 'comms-muted', 'Search any @username above to add friends and see live room presence.')
+      );
+    } else {
+      for (const f of this.friendsData.friends) {
+        const row = this.el('div', 'comms-row');
+        const mainBtn = this.el('button', 'comms-row-main');
+        mainBtn.type = 'button';
+        mainBtn.addEventListener('click', () => void this.openConversation(f.username));
+
+        const peerLine = this.el('div', 'comms-peer-line');
+        const dotClass = f.status === 'in_room' ? 'in_room' : f.online ? 'online' : '';
+        peerLine.append(
+          this.el('span', `comms-dot ${dotClass}`),
+          this.el('strong', '', f.displayName),
+          this.el('span', 'comms-handle', `@${f.username}`)
+        );
+        const statusLabel =
+          f.status === 'in_room' && f.roomCode
+            ? `Live in Room ${f.roomCode}`
+            : f.online
+              ? 'Online now · Tap to chat'
+              : 'Offline · Tap to chat';
+        mainBtn.append(peerLine, this.el('span', 'comms-muted', statusLabel));
+        row.appendChild(mainBtn);
+
+        const actions = this.el('div', 'comms-row-actions');
+        if (f.status === 'in_room' && f.roomCode && f.roomCode !== activeRoom) {
+          const code = f.roomCode;
+          const joinBtn = this.el('button', 'comms-btn comms-btn-primary', `Join ${code}`);
+          joinBtn.type = 'button';
+          joinBtn.addEventListener('click', () => {
+            this.dialog.close();
+            void this.bridge.joinRoomCode(code);
+          });
+          actions.appendChild(joinBtn);
+        } else if (activeRoom) {
+          const invBtn = this.el('button', 'comms-btn comms-btn-mint', 'Invite');
+          invBtn.type = 'button';
+          invBtn.addEventListener('click', () => void this.sendRoomInvite(f.username, activeRoom));
+          actions.appendChild(invBtn);
+        }
+        const rmBtn = this.el('button', 'comms-btn', '✕');
+        rmBtn.type = 'button';
+        rmBtn.setAttribute('aria-label', `Remove @${f.username}`);
+        rmBtn.addEventListener('click', () => {
+          void removeFriend(f.username).then(() => {
+            this.bridge.toast(`Removed @${f.username} from Friends.`);
+            void this.refreshFriends();
+          });
+        });
+        actions.appendChild(rmBtn);
+        row.appendChild(actions);
+        nodes.push(row);
+      }
+    }
+
+    if (this.friendsData.outgoing.length > 0) {
+      nodes.push(this.el('p', 'comms-muted', 'Sent Requests'));
+      for (const u of this.friendsData.outgoing) {
+        const row = this.el('div', 'comms-row');
+        const info = this.el('div', 'comms-row-main');
+        info.append(
+          this.el('span', 'comms-handle', `@${u.username}`),
+          this.el('span', 'comms-muted', `${u.displayName} · Pending`)
+        );
+        const cancelBtn = this.el('button', 'comms-btn', 'Cancel');
+        cancelBtn.type = 'button';
+        cancelBtn.addEventListener('click', () => {
+          void removeFriend(u.username).then(() => void this.refreshFriends());
+        });
+        row.append(info, cancelBtn);
+        nodes.push(row);
+      }
+    }
+
     container.replaceChildren(...nodes);
   }
 
@@ -833,7 +1139,8 @@ export class CommsDrawerController {
     peer: AuthUserProfile,
     preview: string,
     unread: number,
-    activeRoom: string | null
+    activeRoom: string | null,
+    showFriendActions: boolean
   ): HTMLElement {
     const row = this.el('div', 'comms-row');
     const mainBtn = this.el('button', 'comms-row-main');
@@ -861,13 +1168,54 @@ export class CommsDrawerController {
     if (unread > 0) {
       row.appendChild(this.el('span', 'comms-badge', String(unread)));
     }
+
+    const actions = this.el('div', 'comms-row-actions');
+    if (showFriendActions) {
+      if (peer.friendStatus === 'none') {
+        const addBtn = this.el('button', 'comms-btn comms-btn-primary', '+ Friend');
+        addBtn.type = 'button';
+        addBtn.addEventListener('click', () => {
+          void sendFriendRequest(peer.username).then((res) => {
+            peer.friendStatus = res.status;
+            synth.lockIn();
+            this.bridge.toast(
+              res.status === 'accepted'
+                ? `@${peer.username} added to Friends!`
+                : `Friend request sent to @${peer.username}`
+            );
+            void this.refreshFriends();
+            this.render();
+          });
+        });
+        actions.appendChild(addBtn);
+      } else if (peer.friendStatus === 'pending_in') {
+        const accBtn = this.el('button', 'comms-btn comms-btn-primary', 'Accept');
+        accBtn.type = 'button';
+        accBtn.addEventListener('click', () => {
+          void respondFriendRequest(peer.username, true).then(() => {
+            peer.friendStatus = 'accepted';
+            synth.lockIn();
+            void this.refreshFriends();
+            this.render();
+          });
+        });
+        actions.appendChild(accBtn);
+      } else if (peer.friendStatus === 'pending_out') {
+        actions.appendChild(this.el('span', 'comms-muted', 'Pending'));
+      } else if (peer.friendStatus === 'accepted') {
+        actions.appendChild(this.el('span', 'comms-muted', 'Friend'));
+      }
+    }
+
     if (activeRoom) {
-      const invBtn = this.el('button', 'comms-btn comms-btn-mint', `Invite`);
+      const invBtn = this.el('button', 'comms-btn comms-btn-mint', 'Invite');
       invBtn.type = 'button';
       invBtn.setAttribute('aria-label', `Invite @${peer.username} to Room ${activeRoom}`);
       invBtn.addEventListener('click', () => void this.sendRoomInvite(peer.username, activeRoom));
-      row.appendChild(invBtn);
+      actions.appendChild(invBtn);
     }
+
+    if (actions.childElementCount > 0) row.appendChild(actions);
     return row;
   }
 
@@ -883,6 +1231,7 @@ export class CommsDrawerController {
     backBtn.type = 'button';
     backBtn.setAttribute('aria-label', 'Back to threads');
     backBtn.addEventListener('click', () => {
+      this.clearTypingStop();
       this.tab = 'threads';
       void this.refreshThreads();
       this.render();
@@ -906,6 +1255,14 @@ export class CommsDrawerController {
     } else {
       for (const m of this.activeMessages) {
         const bubble = this.el('div', `comms-bubble ${m.mine ? 'mine' : ''}`);
+        if (m.replyTo && (m.replyTo.body || m.replyTo.kind)) {
+          const quote = this.el(
+            'blockquote',
+            'comms-reply-quote',
+            `@${m.replyTo.senderUsername}: ${m.replyTo.body || m.replyTo.kind}`
+          );
+          bubble.appendChild(quote);
+        }
         if (m.kind === 'image' && m.mediaKey) {
           const img = this.el('img', 'comms-bubble-img');
           img.src = buildMediaUrl(m.mediaKey);
@@ -932,14 +1289,74 @@ export class CommsDrawerController {
           });
           bubble.appendChild(joinBtn);
         }
+
+        const tools = this.el('div', 'comms-msg-tools');
+        for (const r of m.reactions ?? []) {
+          const chip = this.el(
+            'button',
+            `comms-mini-chip ${r.mine ? 'is-mine' : ''}`,
+            `${r.emoji} ${r.count}`
+          );
+          chip.type = 'button';
+          chip.addEventListener('click', () => {
+            void reactToDmMessage(peer.username, m.id, r.emoji).then((res) => {
+              m.reactions = res.reactions;
+              this.render();
+            });
+          });
+          tools.appendChild(chip);
+        }
+
+        const replyChip = this.el('button', 'comms-mini-chip', '↩');
+        replyChip.type = 'button';
+        replyChip.setAttribute('aria-label', 'Reply to message');
+        replyChip.addEventListener('click', () => {
+          this.replyTarget = m;
+          this.renderReplyBanner();
+          this.chatInputEl.focus();
+        });
+
+        const reactToggle = this.el('button', 'comms-mini-chip', '☺');
+        reactToggle.type = 'button';
+        reactToggle.setAttribute('aria-label', 'React to message');
+        reactToggle.addEventListener('click', () => {
+          this.reactingMsgId = this.reactingMsgId === m.id ? null : m.id;
+          this.render();
+        });
+        tools.append(replyChip, reactToggle);
+        bubble.appendChild(tools);
+
+        if (this.reactingMsgId === m.id) {
+          const picker = this.el('div', 'comms-react-bar');
+          for (const emoji of QUICK_REACTIONS) {
+            const eBtn = this.el('button', 'comms-mini-chip', emoji);
+            eBtn.type = 'button';
+            eBtn.addEventListener('click', () => {
+              this.reactingMsgId = null;
+              synth.tap();
+              void reactToDmMessage(peer.username, m.id, emoji).then((res) => {
+                m.reactions = res.reactions;
+                this.render();
+              });
+            });
+            picker.appendChild(eBtn);
+          }
+          bubble.appendChild(picker);
+        }
+
         const meta = this.el(
           'div',
           'comms-bubble-meta',
-          `${formatClockTime(m.createdAt)}${m.mine && m.readAt ? ' · Read' : ''}`
+          `${formatClockTime(m.createdAt)}${m.mine ? (m.readAt ? ' · Read' : ' · Sent') : ''}`
         );
         bubble.appendChild(meta);
         log.appendChild(bubble);
       }
+    }
+
+    const peerTyping = (this.typingFromUsers.get(peer.username) ?? 0) > Date.now();
+    if (peerTyping) {
+      log.appendChild(this.el('div', 'comms-typing-pill', `@${peer.username} is typing…`));
     }
 
     this.bodyEl.replaceChildren(bar, log);

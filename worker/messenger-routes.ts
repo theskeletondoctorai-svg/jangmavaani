@@ -34,6 +34,38 @@ export interface MessengerEnv {
 
 const MEDIA_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 const ORPHAN_UPLOAD_TTL_MS = 30 * 60 * 1000;
+const ALLOWED_DM_REACTIONS = new Set(['👍', '❤️', '🔥', '😂', '⚡', '👏']);
+
+type FriendStatus = 'none' | 'pending_out' | 'pending_in' | 'accepted';
+
+function buildPairId(userA: string, userB: string): string {
+  return `${userA}:${userB}`;
+}
+
+async function getFriendStatusMap(
+  db: D1Database,
+  myId: string,
+  otherIds: string[]
+): Promise<Map<string, FriendStatus>> {
+  const map = new Map<string, FriendStatus>();
+  if (otherIds.length === 0) return map;
+  const rows = await db
+    .prepare(
+      `SELECT user_a, user_b, requester_id, status
+       FROM friends
+       WHERE user_a = ? OR user_b = ?`
+    )
+    .bind(myId, myId)
+    .all<{ user_a: string; user_b: string; requester_id: string; status: string }>();
+  const allowed = new Set(otherIds);
+  for (const r of rows.results ?? []) {
+    const other = r.user_a === myId ? r.user_b : r.user_a;
+    if (!allowed.has(other)) continue;
+    if (r.status === 'accepted') map.set(other, 'accepted');
+    else map.set(other, r.requester_id === myId ? 'pending_out' : 'pending_in');
+  }
+  return map;
+}
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -452,24 +484,226 @@ export async function handleMessengerAndAuthRoutes(
       .all<{ id: string; username: string; display_name: string }>();
 
     const results = rows.results ?? [];
-    const presence = await fetchPresenceMap(
-      env,
-      results.map((r) => r.id)
-    );
+    const ids = results.map((r) => r.id);
+    const [presence, friendMap] = await Promise.all([
+      fetchPresenceMap(env, ids),
+      getFriendStatusMap(env.DB, user.id, ids),
+    ]);
     return respond(
       Response.json(
         {
-          users: results.map((r) => ({
-            id: r.id,
-            username: r.username,
-            displayName: r.display_name,
-            online: presence[r.id]?.online ?? false,
-            status: presence[r.id]?.status ?? 'offline',
-          })),
+          users: results.map((r) => {
+            const fStatus = friendMap.get(r.id) ?? 'none';
+            return {
+              id: r.id,
+              username: r.username,
+              displayName: r.display_name,
+              online: presence[r.id]?.online ?? false,
+              status: presence[r.id]?.status ?? 'offline',
+              roomCode: fStatus === 'accepted' ? (presence[r.id]?.roomCode ?? null) : null,
+              friendStatus: fStatus,
+            };
+          }),
         },
         { headers: { 'Cache-Control': 'no-store' } }
       )
     );
+  }
+
+  // GET /api/friends
+  if (url.pathname === '/api/friends' && request.method === 'GET') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+
+    const rows = await env.DB.prepare(
+      `SELECT
+         f.pair_id,
+         f.requester_id,
+         f.status,
+         f.updated_at,
+         u.id AS peer_id,
+         u.username AS peer_username,
+         u.display_name AS peer_display_name
+       FROM friends f
+       JOIN users u ON u.id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
+       WHERE f.user_a = ? OR f.user_b = ?
+       ORDER BY f.updated_at DESC
+       LIMIT 100`
+    )
+      .bind(user.id, user.id, user.id)
+      .all<{
+        pair_id: string;
+        requester_id: string;
+        status: string;
+        updated_at: number;
+        peer_id: string;
+        peer_username: string;
+        peer_display_name: string;
+      }>();
+
+    const list = rows.results ?? [];
+    const presence = await fetchPresenceMap(
+      env,
+      list.map((r) => r.peer_id)
+    );
+
+    const friends = [];
+    const incoming = [];
+    const outgoing = [];
+    for (const r of list) {
+      const p = presence[r.peer_id];
+      const profile = {
+        id: r.peer_id,
+        username: r.peer_username,
+        displayName: r.peer_display_name,
+        online: p?.online ?? false,
+        status: p?.status ?? 'offline',
+        roomCode: r.status === 'accepted' ? (p?.roomCode ?? null) : null,
+      };
+      if (r.status === 'accepted') {
+        friends.push(profile);
+      } else if (r.requester_id === user.id) {
+        outgoing.push(profile);
+      } else {
+        incoming.push(profile);
+      }
+    }
+    return respond(
+      Response.json({ friends, incoming, outgoing }, { headers: { 'Cache-Control': 'no-store' } })
+    );
+  }
+
+  // POST /api/friends/request
+  if (url.pathname === '/api/friends/request' && request.method === 'POST') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const parsed = await readBoundedJson<{ username?: unknown }>(request, 512);
+    if (!parsed.ok) {
+      return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const uCheck = validateUsername(parsed.data.username);
+    if (!uCheck.ok) {
+      return respond(Response.json({ error: uCheck.error }, { status: 400 }));
+    }
+    const peer = await env.DB.prepare(
+      `SELECT id, username, display_name FROM users WHERE username = ?`
+    )
+      .bind(uCheck.username)
+      .first<{ id: string; username: string; display_name: string }>();
+    if (!peer) {
+      return respond(Response.json({ error: 'User not found.' }, { status: 404 }));
+    }
+    if (peer.id === user.id) {
+      return respond(Response.json({ error: 'Cannot add yourself.' }, { status: 400 }));
+    }
+
+    const [userA, userB] = canonicalConversationPair(user.id, peer.id);
+    const pairId = buildPairId(userA, userB);
+    const now = Date.now();
+    const existing = await env.DB.prepare(
+      `SELECT requester_id, status FROM friends WHERE pair_id = ?`
+    )
+      .bind(pairId)
+      .first<{ requester_id: string; status: string }>();
+
+    if (existing?.status === 'accepted') {
+      return respond(Response.json({ status: 'accepted' }));
+    }
+    if (existing && existing.requester_id === peer.id) {
+      await env.DB.prepare(`UPDATE friends SET status = 'accepted', updated_at = ? WHERE pair_id = ?`)
+        .bind(now, pairId)
+        .run();
+      await pushHubEvent(env, peer.id, {
+        type: 'friend:accepted',
+        user: { id: user.id, username: user.username, displayName: user.displayName },
+      });
+      return respond(Response.json({ status: 'accepted' }));
+    }
+    if (!existing) {
+      await env.DB.prepare(
+        `INSERT INTO friends (pair_id, user_a, user_b, requester_id, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'pending', ?, ?)`
+      )
+        .bind(pairId, userA, userB, user.id, now, now)
+        .run();
+    }
+    await pushHubEvent(env, peer.id, {
+      type: 'friend:request',
+      user: { id: user.id, username: user.username, displayName: user.displayName },
+    });
+    return respond(Response.json({ status: 'pending_out' }, { status: 201 }));
+  }
+
+  // POST /api/friends/respond
+  if (url.pathname === '/api/friends/respond' && request.method === 'POST') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const parsed = await readBoundedJson<{ username?: unknown; accept?: unknown }>(request, 512);
+    if (!parsed.ok) {
+      return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const uCheck = validateUsername(parsed.data.username);
+    if (!uCheck.ok) {
+      return respond(Response.json({ error: uCheck.error }, { status: 400 }));
+    }
+    const peer = await env.DB.prepare(
+      `SELECT id, username, display_name FROM users WHERE username = ?`
+    )
+      .bind(uCheck.username)
+      .first<{ id: string; username: string; display_name: string }>();
+    if (!peer) {
+      return respond(Response.json({ error: 'User not found.' }, { status: 404 }));
+    }
+    const [userA, userB] = canonicalConversationPair(user.id, peer.id);
+    const pairId = buildPairId(userA, userB);
+    const existing = await env.DB.prepare(
+      `SELECT requester_id, status FROM friends WHERE pair_id = ?`
+    )
+      .bind(pairId)
+      .first<{ requester_id: string; status: string }>();
+    if (!existing || existing.status !== 'pending' || existing.requester_id !== peer.id) {
+      return respond(Response.json({ error: 'Friend request not found.' }, { status: 404 }));
+    }
+    if (parsed.data.accept === true) {
+      await env.DB.prepare(`UPDATE friends SET status = 'accepted', updated_at = ? WHERE pair_id = ?`)
+        .bind(Date.now(), pairId)
+        .run();
+      await pushHubEvent(env, peer.id, {
+        type: 'friend:accepted',
+        user: { id: user.id, username: user.username, displayName: user.displayName },
+      });
+      return respond(Response.json({ status: 'accepted' }));
+    }
+    await env.DB.prepare(`DELETE FROM friends WHERE pair_id = ?`).bind(pairId).run();
+    return respond(Response.json({ status: 'declined' }));
+  }
+
+  // DELETE /api/friends/:username
+  const delFriendMatch = url.pathname.match(/^\/api\/friends\/([a-zA-Z0-9_@.-]+)$/);
+  if (delFriendMatch && request.method === 'DELETE') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const targetUsername = decodeURIComponent(delFriendMatch[1]).trim().replace(/^@+/, '').toLowerCase();
+    if (!USERNAME_RE.test(targetUsername)) {
+      return respond(Response.json({ error: 'Invalid username.' }, { status: 400 }));
+    }
+    const peer = await env.DB.prepare(`SELECT id FROM users WHERE username = ?`)
+      .bind(targetUsername)
+      .first<{ id: string }>();
+    if (!peer) {
+      return respond(Response.json({ error: 'User not found.' }, { status: 404 }));
+    }
+    const [userA, userB] = canonicalConversationPair(user.id, peer.id);
+    await env.DB.prepare(`DELETE FROM friends WHERE pair_id = ?`).bind(buildPairId(userA, userB)).run();
+    return respond(Response.json({ status: 'removed' }));
   }
 
   // GET /api/hub/ws
@@ -752,16 +986,20 @@ export async function handleMessengerAndAuthRoutes(
       const msgQuery =
         Number.isFinite(beforeParam) && beforeParam > 0
           ? env.DB.prepare(
-              `SELECT id, sender_id, kind, body, media_key, room_code, created_at, read_at
-               FROM messages
-               WHERE conversation_id = ? AND created_at < ?
-               ORDER BY created_at DESC LIMIT ?`
+              `SELECT m.id, m.sender_id, m.kind, m.body, m.media_key, m.room_code, m.created_at, m.read_at, m.reply_to_id,
+                      rm.sender_id AS reply_sender_id, rm.kind AS reply_kind, rm.body AS reply_body
+               FROM messages m
+               LEFT JOIN messages rm ON rm.id = m.reply_to_id
+               WHERE m.conversation_id = ? AND m.created_at < ?
+               ORDER BY m.created_at DESC LIMIT ?`
             ).bind(conv.id, beforeParam, limit)
           : env.DB.prepare(
-              `SELECT id, sender_id, kind, body, media_key, room_code, created_at, read_at
-               FROM messages
-               WHERE conversation_id = ?
-               ORDER BY created_at DESC LIMIT ?`
+              `SELECT m.id, m.sender_id, m.kind, m.body, m.media_key, m.room_code, m.created_at, m.read_at, m.reply_to_id,
+                      rm.sender_id AS reply_sender_id, rm.kind AS reply_kind, rm.body AS reply_body
+               FROM messages m
+               LEFT JOIN messages rm ON rm.id = m.reply_to_id
+               WHERE m.conversation_id = ?
+               ORDER BY m.created_at DESC LIMIT ?`
             ).bind(conv.id, limit);
 
       const res = await msgQuery.all<{
@@ -773,20 +1011,63 @@ export async function handleMessengerAndAuthRoutes(
         room_code: string | null;
         created_at: number;
         read_at: number | null;
+        reply_to_id: string | null;
+        reply_sender_id: string | null;
+        reply_kind: string | null;
+        reply_body: string | null;
       }>();
 
-      const ordered = (res.results ?? []).reverse().map((m) => ({
-        id: m.id,
-        senderId: m.sender_id,
-        senderUsername: m.sender_id === user.id ? user.username : peer.username,
-        mine: m.sender_id === user.id,
-        kind: m.kind,
-        body: m.body,
-        mediaKey: m.media_key,
-        roomCode: m.room_code,
-        createdAt: m.created_at,
-        readAt: m.read_at,
-      }));
+      const msgRows = (res.results ?? []).reverse();
+      const reactRows = await env.DB.prepare(
+        `SELECT r.message_id, r.user_id, r.emoji
+         FROM message_reactions r
+         JOIN messages m ON m.id = r.message_id
+         WHERE m.conversation_id = ?`
+      )
+        .bind(conv.id)
+        .all<{ message_id: string; user_id: string; emoji: string }>();
+
+      const reactByMsg = new Map<string, Map<string, { count: number; mine: boolean }>>();
+      for (const rr of reactRows.results ?? []) {
+        let emojiMap = reactByMsg.get(rr.message_id);
+        if (!emojiMap) {
+          emojiMap = new Map();
+          reactByMsg.set(rr.message_id, emojiMap);
+        }
+        const prev = emojiMap.get(rr.emoji) ?? { count: 0, mine: false };
+        emojiMap.set(rr.emoji, {
+          count: prev.count + 1,
+          mine: prev.mine || rr.user_id === user.id,
+        });
+      }
+
+      const ordered = msgRows.map((m) => {
+        const em = reactByMsg.get(m.id);
+        const reactions = em
+          ? Array.from(em.entries()).map(([emoji, info]) => ({ emoji, count: info.count, mine: info.mine }))
+          : [];
+        return {
+          id: m.id,
+          senderId: m.sender_id,
+          senderUsername: m.sender_id === user.id ? user.username : peer.username,
+          mine: m.sender_id === user.id,
+          kind: m.kind,
+          body: m.body,
+          mediaKey: m.media_key,
+          roomCode: m.room_code,
+          replyTo: m.reply_to_id
+            ? {
+                id: m.reply_to_id,
+                senderUsername: m.reply_sender_id === user.id ? user.username : peer.username,
+                kind: m.reply_kind ?? 'text',
+                body: (m.reply_body ?? (m.reply_kind === 'image' ? 'Photo' : '')).slice(0, 100),
+              }
+            : null,
+          reactions,
+          createdAt: m.created_at,
+          readAt: m.read_at,
+        };
+      });
 
       return respond(
         Response.json(
@@ -821,6 +1102,7 @@ export async function handleMessengerAndAuthRoutes(
         body?: unknown;
         mediaKey?: unknown;
         roomCode?: unknown;
+        replyToId?: unknown;
       }>(request, 4096);
       if (!parsed.ok) {
         return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
@@ -897,11 +1179,29 @@ export async function handleMessengerAndAuthRoutes(
           .run();
       }
 
+      let replyTo: { id: string; senderUsername: string; kind: string; body: string } | null = null;
+      const rawReplyId = typeof parsed.data.replyToId === 'string' ? parsed.data.replyToId.trim() : '';
+      if (rawReplyId && conv) {
+        const ref = await env.DB.prepare(
+          `SELECT id, sender_id, kind, body FROM messages WHERE id = ? AND conversation_id = ?`
+        )
+          .bind(rawReplyId, conv.id)
+          .first<{ id: string; sender_id: string; kind: string; body: string | null }>();
+        if (ref) {
+          replyTo = {
+            id: ref.id,
+            senderUsername: ref.sender_id === user.id ? user.username : peer.username,
+            kind: ref.kind,
+            body: (ref.body ?? (ref.kind === 'image' ? 'Photo' : '')).slice(0, 100),
+          };
+        }
+      }
+
       await env.DB.prepare(
-        `INSERT INTO messages (id, conversation_id, sender_id, kind, body, media_key, room_code, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO messages (id, conversation_id, sender_id, kind, body, media_key, room_code, created_at, reply_to_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-        .bind(msgId, convId, user.id, kind, bodyText, mediaKey, roomCode, now)
+        .bind(msgId, convId, user.id, kind, bodyText, mediaKey, roomCode, now, replyTo?.id ?? null)
         .run();
 
       const outbound = {
@@ -915,6 +1215,8 @@ export async function handleMessengerAndAuthRoutes(
         body: bodyText,
         mediaKey,
         roomCode,
+        replyTo,
+        reactions: [] as Array<{ emoji: string; count: number; mine: boolean }>,
         createdAt: now,
         readAt: null,
       };
@@ -931,6 +1233,107 @@ export async function handleMessengerAndAuthRoutes(
         )
       );
     }
+  }
+
+  // POST /api/messages/:username/react
+  const reactMatch = url.pathname.match(/^\/api\/messages\/([a-zA-Z0-9_@.-]+)\/react$/);
+  if (reactMatch && request.method === 'POST') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const targetUsername = decodeURIComponent(reactMatch[1]).trim().replace(/^@+/, '').toLowerCase();
+    if (!USERNAME_RE.test(targetUsername)) {
+      return respond(Response.json({ error: 'Invalid username.' }, { status: 400 }));
+    }
+    const peer = await env.DB.prepare(`SELECT id, username FROM users WHERE username = ?`)
+      .bind(targetUsername)
+      .first<{ id: string; username: string }>();
+    if (!peer) {
+      return respond(Response.json({ error: 'User not found.' }, { status: 404 }));
+    }
+    const parsed = await readBoundedJson<{ messageId?: unknown; emoji?: unknown }>(request, 512);
+    if (!parsed.ok) {
+      return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const messageId = typeof parsed.data.messageId === 'string' ? parsed.data.messageId.trim() : '';
+    const emoji = typeof parsed.data.emoji === 'string' ? parsed.data.emoji.trim() : '';
+    if (!messageId || (emoji !== '' && !ALLOWED_DM_REACTIONS.has(emoji))) {
+      return respond(Response.json({ error: 'Invalid reaction.' }, { status: 400 }));
+    }
+
+    const [userA, userB] = canonicalConversationPair(user.id, peer.id);
+    const conv = await env.DB.prepare(`SELECT id FROM conversations WHERE user_a = ? AND user_b = ?`)
+      .bind(userA, userB)
+      .first<{ id: string }>();
+    if (!conv) {
+      return respond(Response.json({ error: 'Conversation not found.' }, { status: 404 }));
+    }
+    const targetMsg = await env.DB.prepare(
+      `SELECT id FROM messages WHERE id = ? AND conversation_id = ?`
+    )
+      .bind(messageId, conv.id)
+      .first<{ id: string }>();
+    if (!targetMsg) {
+      return respond(Response.json({ error: 'Message not found.' }, { status: 404 }));
+    }
+
+    const existing = await env.DB.prepare(
+      `SELECT emoji FROM message_reactions WHERE message_id = ? AND user_id = ?`
+    )
+      .bind(messageId, user.id)
+      .first<{ emoji: string }>();
+
+    if (!emoji || existing?.emoji === emoji) {
+      await env.DB.prepare(`DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?`)
+        .bind(messageId, user.id)
+        .run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO message_reactions (message_id, user_id, emoji, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(message_id, user_id) DO UPDATE SET
+           emoji = excluded.emoji,
+           updated_at = excluded.updated_at`
+      )
+        .bind(messageId, user.id, emoji, Date.now())
+        .run();
+    }
+
+    const allReacts = await env.DB.prepare(
+      `SELECT user_id, emoji FROM message_reactions WHERE message_id = ?`
+    )
+      .bind(messageId)
+      .all<{ user_id: string; emoji: string }>();
+    const counts = new Map<string, { my: boolean; peer: boolean; total: number }>();
+    for (const r of allReacts.results ?? []) {
+      const prev = counts.get(r.emoji) ?? { my: false, peer: false, total: 0 };
+      counts.set(r.emoji, {
+        my: prev.my || r.user_id === user.id,
+        peer: prev.peer || r.user_id === peer.id,
+        total: prev.total + 1,
+      });
+    }
+
+    const myReactions = Array.from(counts.entries()).map(([em, c]) => ({
+      emoji: em,
+      count: c.total,
+      mine: c.my,
+    }));
+    const peerReactions = Array.from(counts.entries()).map(([em, c]) => ({
+      emoji: em,
+      count: c.total,
+      mine: c.peer,
+    }));
+
+    await pushHubEvent(env, peer.id, {
+      type: 'dm:react',
+      messageId,
+      fromUsername: user.username,
+      reactions: peerReactions,
+    });
+
+    return respond(Response.json({ reactions: myReactions }));
   }
 
   return null;

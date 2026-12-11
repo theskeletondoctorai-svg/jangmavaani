@@ -221,6 +221,9 @@ const getAsh = async () => {
             openThermalBooth: () => {
               document.querySelector<HTMLButtonElement>('[data-open-thermal]')?.click();
             },
+            openComms: () => {
+              void getComms().then((c) => c.open('friends'));
+            },
             openDeutsch: async (tab) => {
               (await getGerman()).open(tab);
             },
@@ -326,6 +329,9 @@ const room = new RoomUI(
   },
   (chessActive) => {
     studio.setPaused(chessActive);
+  },
+  () => {
+    void getComms().then((c) => c.open('friends'));
   }
 );
 lobby = new LobbyUI(rtc, room, toast, () => {

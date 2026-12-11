@@ -22,6 +22,7 @@ export interface AshBridge {
   toggleBlueprint: () => void;
   toggleSound: () => void;
   openThermalBooth: () => void;
+  openComms?: () => void;
   openDeutsch: (tab?: 'pronounce' | 'prompts' | 'blitz' | 'vault') => Promise<void>;
   openChess: () => void;
   openWatch: () => void;
@@ -381,7 +382,12 @@ export class AshController {
     }
   }
 
-  private appendMessage(who: 'user' | 'ash', text: string, germanSpeakText?: string): void {
+  private appendMessage(
+    who: 'user' | 'ash',
+    text: string,
+    germanSpeakText?: string,
+    suggestedActions?: string[]
+  ): void {
     const box = this.el('div', `ash-msg ${who === 'user' ? 'is-user' : 'is-ash'}`);
     const meta = this.el('span', 'ash-msg-meta', who === 'user' ? 'YOU' : 'ASH');
     const body = this.el('div', '', text);
@@ -389,16 +395,37 @@ export class AshController {
 
     const extracted =
       germanSpeakText || text.match(/DE:\s*"([^"]{1,120})"/i)?.[1] || '';
-    if (who === 'ash' && extracted) {
+    const hasActions = Boolean(who === 'ash' && (extracted || (suggestedActions && suggestedActions.length > 0)));
+    if (hasActions) {
       const actions = this.el('div', 'ash-msg-actions');
-      const hearDe = this.el('button', 'ash-mini-btn', `Hear (de-DE): "${extracted}"`);
-      hearDe.type = 'button';
-      hearDe.addEventListener('click', () => {
-        synth.tap();
-        this.speak(extracted, 'de-DE', true);
-      });
-      actions.appendChild(hearDe);
-      box.appendChild(actions);
+      if (extracted) {
+        const hearDe = this.el('button', 'ash-mini-btn', `Hear (de-DE): "${extracted}"`);
+        hearDe.type = 'button';
+        hearDe.addEventListener('click', () => {
+          synth.tap();
+          this.speak(extracted, 'de-DE', true);
+        });
+        actions.appendChild(hearDe);
+      }
+      const actionDefs: Record<string, { label: string; run: () => void }> = {
+        comms: { label: 'Open Friends & Chat', run: () => this.bridge.openComms?.() },
+        deutsch: { label: 'Open Deutsch Lab', run: () => void this.bridge.openDeutsch('pronounce') },
+        chess: { label: 'Open 3D Chess', run: () => this.bridge.openChess() },
+        thermal: { label: 'Thermal Booth', run: () => this.bridge.openThermalBooth() },
+        create_room: { label: 'Start 4-Digit Room', run: () => void this.bridge.createRoom() },
+      };
+      for (const actKey of suggestedActions ?? []) {
+        const def = actionDefs[actKey];
+        if (!def) continue;
+        const btn = this.el('button', 'ash-mini-btn', def.label);
+        btn.type = 'button';
+        btn.addEventListener('click', () => {
+          synth.tap();
+          def.run();
+        });
+        actions.appendChild(btn);
+      }
+      if (actions.childElementCount > 0) box.appendChild(actions);
     }
 
     this.feedEl.appendChild(box);
@@ -585,6 +612,10 @@ export class AshController {
       void this.bridge.openDeutsch('blitz');
       return { reply: 'Opening Der / Die / Das article drill.' };
     }
+    if (/\b(messenger|friends|dm|friend list|add friend)\b/.test(q)) {
+      this.bridge.openComms?.();
+      return { reply: 'Opening Friends & @username Messenger.' };
+    }
     if (/\b(thermal|snap-?strip|photo booth|camera booth)\b/.test(q)) {
       this.bridge.openThermalBooth();
       return { reply: 'Opening Thermal Snap-Strip lo-fi photo booth.' };
@@ -685,7 +716,7 @@ export class AshController {
 
   async ask(prompt: string): Promise<void> {
     if (this.busy) return;
-    const clean = prompt.trim().slice(0, 320);
+    const clean = prompt.trim().slice(0, 800);
     if (!clean) return;
 
     this.appendMessage('user', clean);
@@ -696,20 +727,28 @@ export class AshController {
       synth.ashPing();
       this.appendMessage('ash', local.reply, local.deSpeak);
       this.history.push({ role: 'user', content: clean }, { role: 'assistant', content: local.reply });
-      if (this.history.length > 8) this.history = this.history.slice(-8);
+      if (this.history.length > 16) this.history = this.history.slice(-16);
       this.speak(local.reply);
       return;
     }
 
     this.busy = true;
     this.setOrbState('thinking');
+    const thinkingEl = this.el('div', 'ash-msg is-ash');
+    thinkingEl.append(
+      this.el('span', 'ash-msg-meta', 'ASH'),
+      this.el('span', '', 'Thinking with Studio AI…')
+    );
+    this.feedEl.appendChild(thinkingEl);
+    this.feedEl.scrollTop = this.feedEl.scrollHeight;
+
     try {
       const res = await fetch('/api/ash', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: clean,
-          history: this.history.slice(-4),
+          history: this.history.slice(-8),
           context: {
             callsign: this.bridge.getCallsign() || 'Operator',
             inRoom: this.bridge.rtc.joined,
@@ -717,17 +756,23 @@ export class AshController {
           },
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
+      thinkingEl.remove();
+      const data = (await res.json().catch(() => ({}))) as {
+        reply?: string;
+        error?: string;
+        suggestedActions?: string[];
+      };
       const reply =
         data.reply ||
         data.error ||
         'Signal clear, though my neural link paused. Try a studio command or Day 1 German lookup.';
       synth.ashPing();
-      this.appendMessage('ash', reply);
+      this.appendMessage('ash', reply, undefined, data.suggestedActions);
       this.history.push({ role: 'user', content: clean }, { role: 'assistant', content: reply });
-      if (this.history.length > 8) this.history = this.history.slice(-8);
+      if (this.history.length > 16) this.history = this.history.slice(-16);
       this.speak(reply);
     } catch {
+      thinkingEl.remove();
       const fallback = 'Network unreachable — local ASH studio commands and Day 1 German lookups still work.';
       this.appendMessage('ash', fallback);
       this.setOrbState('idle');

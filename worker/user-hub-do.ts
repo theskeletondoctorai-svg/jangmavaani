@@ -171,6 +171,27 @@ export class UserHubDO extends DurableObject {
       return;
     }
 
+    if (data.type === 'dm:typing' && typeof data.toUserId === 'string') {
+      const targetId = data.toUserId.trim().slice(0, 64);
+      if (!targetId || targetId === meta.userId) return;
+      const payload = JSON.stringify({
+        type: 'dm:typing',
+        fromUserId: meta.userId,
+        fromUsername: meta.username,
+        active: data.active === true,
+        ts: Date.now(),
+      });
+      const list = this.socketsByUser().get(targetId) ?? [];
+      for (const item of list) {
+        try {
+          item.ws.send(payload);
+        } catch {
+          // Ignore stale socket
+        }
+      }
+      return;
+    }
+
     if (data.type === 'presence') {
       const nextStatus = data.status === 'in_room' ? 'in_room' : 'online';
       const rawCode = typeof data.roomCode === 'string' ? data.roomCode.trim() : '';

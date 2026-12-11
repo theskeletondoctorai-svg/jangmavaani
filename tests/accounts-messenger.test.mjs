@@ -182,4 +182,64 @@ test('media authorization rejects unauthenticated and non-participant requests',
     (r) => r
   );
   assert.equal(tooLargeRes?.status, 413);
+
+  // Friend request without auth returns 401
+  const unauthFriend = await handleMessengerAndAuthRoutes(
+    new Request('http://127.0.0.1:8799/api/friends/request', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'alice_01' }),
+    }),
+    env,
+    new URL('http://127.0.0.1:8799/api/friends/request'),
+    '127.0.0.1',
+    (r) => r
+  );
+  assert.equal(unauthFriend?.status, 401);
+
+  // Disallowed DM reaction emoji returns 400
+  const envWithUser = {
+    ...env,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async first() {
+                if (sql.includes('FROM sessions s')) {
+                  return args[0] === tokenHash
+                    ? {
+                        id: 'user-carol-id',
+                        username: 'carol',
+                        display_name: 'Carol',
+                        avatar_key: null,
+                        expires_at: Date.now() + 60_000,
+                      }
+                    : null;
+                }
+                if (sql.includes('SELECT id, username FROM users WHERE username = ?')) {
+                  return { id: 'user-alice-id', username: 'alice_01' };
+                }
+                return null;
+              },
+              async run() {
+                return { success: true };
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const badReact = await handleMessengerAndAuthRoutes(
+    new Request('http://127.0.0.1:8799/api/messages/alice_01/react', {
+      method: 'POST',
+      headers: { Cookie: `jv_session=${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messageId: 'm1', emoji: '<script>' }),
+    }),
+    envWithUser,
+    new URL('http://127.0.0.1:8799/api/messages/alice_01/react'),
+    '127.0.0.1',
+    (r) => r
+  );
+  assert.equal(badReact?.status, 400);
 });

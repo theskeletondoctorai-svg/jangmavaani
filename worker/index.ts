@@ -2,6 +2,7 @@ import { RateLimiterDO, type RateCheckResult } from './rate-limit';
 import { RoomRegistryDO, RoomSessionDO, isTrivialCode } from './room-do';
 import { UserHubDO } from './user-hub-do';
 import { handleMessengerAndAuthRoutes } from './messenger-routes';
+import { authenticateRequest, parseStoredMemoryRow } from './auth';
 import {
   configuredOrigin,
   isAllowedOrigin,
@@ -222,14 +223,14 @@ export default {
         prompt?: unknown;
         history?: unknown;
         context?: { inRoom?: unknown; peerCount?: unknown; callsign?: unknown };
-      }>(request, 2048);
+      }>(request, 8192);
       if (!parsed.ok) {
         return respond(
           Response.json({ error: parsed.error }, { status: parsed.status })
         );
       }
 
-      const prompt = String(parsed.data.prompt ?? '').trim().slice(0, 320);
+      const prompt = String(parsed.data.prompt ?? '').trim().slice(0, 800);
       if (!prompt) {
         return respond(
           Response.json({ error: 'Ask ASH a question first.' }, { status: 400 })
@@ -257,27 +258,54 @@ export default {
           ? Math.max(1, Math.min(10, ctx.peerCount))
           : 1;
 
+      let memoryNote = '';
+      try {
+        const authUser = env.DB ? await authenticateRequest(request, env.DB) : null;
+        if (authUser) {
+          const memRow = await env.DB.prepare(
+            `SELECT german_progress_json, chess_stats_json, preferences_json FROM user_memory WHERE user_id = ?`
+          )
+            .bind(authUser.id)
+            .first<{
+              german_progress_json: string;
+              chess_stats_json: string;
+              preferences_json: string;
+            }>();
+          const mem = parseStoredMemoryRow(memRow);
+          const gMastered = Array.isArray(mem.german.masteredIds) ? mem.german.masteredIds.length : 0;
+          const gStreak = Number(mem.german.streakDays ?? 0) || 0;
+          const cWins = Number(mem.chess.wins ?? 0) || 0;
+          const cGames = Number(mem.chess.gamesPlayed ?? 0) || 0;
+          memoryNote = `Signed-in user: @${authUser.username} (${authUser.displayName}). Saved progress: ${gMastered} German words mastered (${gStreak}d streak), ${cWins}/${cGames} Chess wins.`;
+        }
+      } catch {
+        // Non-fatal memory context fallback
+      }
+
       const systemPrompt = [
         'You are ASH, the calm, razor-sharp, Jarvis-style Acoustic Studio Host inside Jangamavaani Signal Studio.',
         `Operator callsign: ${callsign}. State: ${inRoom ? `Live 4-digit room (${peerCount} online)` : 'Lobby console'}.`,
-        'Reply in 1 to 3 concise sentences. No markdown bloat, no fluff, warm understated wit.',
-        'You help with simple everyday tasks, quick explanations, Signal Studio features (4-digit WebRTC rooms, Blueprint wireframe, Thermal Snap-Strip booth, Deutsch Lab, Chess), and beginner German.',
-        'When teaching a German phrase or answering a translation, include the exact German text in quotes like DE: "..." followed by [Say it like: simple phonetics] and the English meaning.',
-      ].join(' ');
+        memoryNote,
+        'Capabilities in Signal Studio you can guide users to: 4-digit private WebRTC rooms, Friends & @username Messenger (DMs, 300KB photo sharing, reactions, replies, 1-tap room invites), Thermal Snap-Strip lo-fi camera booth, Deutsch Lab (Day 1 to A2/B1 German with pronunciation), 3D Precision Hardware Chess + ASH Sparring Core, Watch Together, Spatial Soundboard, and Hardware Blueprint.',
+        'Reply cleanly in 1 to 4 crisp, helpful sentences. No markdown bloat, warm understated wit.',
+        'When teaching a German phrase or translation, always include exact German text like DE: "..." followed by [Say it like: phonetics] and English meaning.',
+      ]
+        .filter(Boolean)
+        .join(' ');
 
       const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
         { role: 'system', content: systemPrompt },
       ];
 
       if (Array.isArray(parsed.data.history)) {
-        for (const item of parsed.data.history.slice(-4)) {
+        for (const item of parsed.data.history.slice(-8)) {
           if (
             item &&
             typeof item === 'object' &&
             (item.role === 'user' || item.role === 'assistant') &&
             typeof item.content === 'string'
           ) {
-            messages.push({ role: item.role, content: item.content.slice(0, 240) });
+            messages.push({ role: item.role, content: item.content.slice(0, 500) });
           }
         }
       }
@@ -286,16 +314,19 @@ export default {
       try {
         let reply = '';
         const candidates = [
-          '@cf/meta/llama-3.2-3b-instruct',
+          '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
           '@cf/meta/llama-3.1-8b-instruct-fp8',
+          '@cf/meta/llama-3.2-3b-instruct',
         ] as const;
         let lastErr: unknown = null;
         for (const model of candidates) {
           try {
             const result = (await env.AI.run(model, {
               messages,
-              max_tokens: 180,
-              temperature: 0.55,
+              max_tokens: 420,
+              temperature: 0.42,
+              top_p: 0.9,
+              repetition_penalty: 1.1,
             })) as { response?: string };
             reply = String(result?.response ?? '').trim();
             if (reply) break;
@@ -309,12 +340,22 @@ export default {
             lastErr instanceof Error ? lastErr.message : String(lastErr)
           );
         }
+
+        const qLower = `${prompt} ${reply}`.toLowerCase();
+        const suggestedActions: string[] = [];
+        if (/\b(friend|friends|messenger|message|dm|chat|@\w+)\b/.test(qLower)) suggestedActions.push('comms');
+        if (/\b(german|deutsch|article|pronounc|der|die|das)\b/.test(qLower)) suggestedActions.push('deutsch');
+        if (/\b(chess|gambit|checkmate|pawn)\b/.test(qLower)) suggestedActions.push('chess');
+        if (/\b(thermal|photo booth|snap|dither)\b/.test(qLower)) suggestedActions.push('thermal');
+        if (!inRoom && /\b(create room|new room|start room|call)\b/.test(qLower)) suggestedActions.push('create_room');
+
         return respond(
           Response.json(
             {
               reply:
                 reply ||
                 'Remote AI core is resting at the moment. Local commands, timers, and German deck lookups are still ready.',
+              suggestedActions: suggestedActions.slice(0, 3),
               fallback: !reply,
             },
             { headers: { 'Cache-Control': 'no-store' } }

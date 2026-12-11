@@ -370,6 +370,7 @@
 
           <section id="chatPane" class="side-pane">
             <div id="chatLog" class="chat-log" role="log" aria-live="polite"></div>
+            <div id="roomTyping" class="mono hidden" style="padding:0 16px 6px;font-size:11px;color:#00F0A0;"></div>
             <div id="attachmentStatus" style="padding:0 16px 4px;font-size:12px;color:var(--ink-muted);"></div>
             <div id="replyBanner" class="reply-banner hidden">
               <span id="replyLabel"></span>
@@ -449,6 +450,7 @@
     <div style="display:grid;gap:8px;">
       <button type="button" class="btn-accent" id="exportPass">Download / Share Pass</button><button id="copyCodeInvite" type="button" class="btn-glass">Copy 4-digit code</button>
       <button id="copyInvite" type="button" class="btn-accent">Copy direct link</button>
+      <button id="inviteFriendQuick" type="button" class="btn-glass" style="min-height:48px;">Invite @username friend</button>
       <button id="shareInvite" type="button" class="btn-glass">Share via apps</button>
     </div>
   </dialog>

@@ -1,9 +1,32 @@
+export type FriendStatus = 'none' | 'pending_out' | 'pending_in' | 'accepted';
+
 export interface AuthUserProfile {
   id: string;
   username: string;
   displayName: string;
   online: boolean;
   status?: 'online' | 'in_room' | 'offline';
+  roomCode?: string | null;
+  friendStatus?: FriendStatus;
+}
+
+export interface DmReaction {
+  emoji: string;
+  count: number;
+  mine: boolean;
+}
+
+export interface DmReplyQuote {
+  id: string;
+  senderUsername: string;
+  kind: string;
+  body: string;
+}
+
+export interface FriendsListResponse {
+  friends: AuthUserProfile[];
+  incoming: AuthUserProfile[];
+  outgoing: AuthUserProfile[];
 }
 
 export interface UserMemoryData {
@@ -37,6 +60,8 @@ export interface DmMessage {
   body: string | null;
   mediaKey: string | null;
   roomCode: string | null;
+  replyTo?: DmReplyQuote | null;
+  reactions?: DmReaction[];
   createdAt: number;
   readAt: number | null;
 }
@@ -137,8 +162,8 @@ export async function fetchMessages(
 export async function sendDmMessage(
   username: string,
   payload:
-    | { kind: 'text'; body: string }
-    | { kind: 'image'; mediaKey: string; body?: string }
+    | { kind: 'text'; body: string; replyToId?: string }
+    | { kind: 'image'; mediaKey: string; body?: string; replyToId?: string }
     | { kind: 'room_invite'; roomCode: string }
 ): Promise<{ message: DmMessage }> {
   const res = await fetch(`/api/messages/${encodeURIComponent(username)}`, {
@@ -148,6 +173,59 @@ export async function sendDmMessage(
     body: JSON.stringify(payload),
   });
   return readJsonOrThrow<{ message: DmMessage }>(res);
+}
+
+export async function reactToDmMessage(
+  username: string,
+  messageId: string,
+  emoji: string
+): Promise<{ reactions: DmReaction[] }> {
+  const res = await fetch(`/api/messages/${encodeURIComponent(username)}/react`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messageId, emoji }),
+  });
+  return readJsonOrThrow<{ reactions: DmReaction[] }>(res);
+}
+
+export async function fetchFriends(): Promise<FriendsListResponse> {
+  const res = await fetch('/api/friends', {
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  return readJsonOrThrow<FriendsListResponse>(res);
+}
+
+export async function sendFriendRequest(username: string): Promise<{ status: FriendStatus }> {
+  const res = await fetch('/api/friends/request', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username }),
+  });
+  return readJsonOrThrow<{ status: FriendStatus }>(res);
+}
+
+export async function respondFriendRequest(
+  username: string,
+  accept: boolean
+): Promise<{ status: string }> {
+  const res = await fetch('/api/friends/respond', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username, accept }),
+  });
+  return readJsonOrThrow<{ status: string }>(res);
+}
+
+export async function removeFriend(username: string): Promise<{ status: string }> {
+  const res = await fetch(`/api/friends/${encodeURIComponent(username)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+  });
+  return readJsonOrThrow<{ status: string }>(res);
 }
 
 export async function compressImageForDm(file: File): Promise<File> {

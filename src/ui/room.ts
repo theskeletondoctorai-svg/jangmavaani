@@ -63,7 +63,11 @@ export class RoomUI {
   private onLeaveDone: () => void;
   private onDeutschPacket?: (member: RoomMember, packet: Record<string, unknown>) => void;
   private onChessActiveChange?: (active: boolean) => void;
+  private onOpenFriendsInvite?: () => void;
   private pendingChessPacket: Record<string, unknown> | null = null;
+  private peerTypingMap = new Map<string, { name: string; until: number }>();
+  private lastTypingSentAt = 0;
+  private typingStopTimer: number | null = null;
 
   private roomSection = document.getElementById('room')!;
   private grid = document.getElementById('grid')!;
@@ -88,6 +92,7 @@ export class RoomUI {
   private reactionPicker = document.getElementById('reactionPicker')!;
   private reactionFloat = document.getElementById('reactionFloat')!;
   private attachmentStatus = document.getElementById('attachmentStatus')!;
+  private roomTypingEl = document.getElementById('roomTyping');
   private sidebar = document.getElementById('sidebar')!;
 
   private pinnedId: string | null = null;
@@ -123,13 +128,15 @@ export class RoomUI {
     onToast: (msg: string) => void,
     onLeaveDone: () => void,
     onDeutschPacket?: (member: RoomMember, packet: Record<string, unknown>) => void,
-    onChessActiveChange?: (active: boolean) => void
+    onChessActiveChange?: (active: boolean) => void,
+    onOpenFriendsInvite?: () => void
   ) {
     this.rtc = rtc;
     this.onToast = onToast;
     this.onLeaveDone = onLeaveDone;
     this.onDeutschPacket = onDeutschPacket;
     this.onChessActiveChange = onChessActiveChange;
+    this.onOpenFriendsInvite = onOpenFriendsInvite;
     this.wireUi();
   }
 
@@ -340,11 +347,17 @@ export class RoomUI {
       e.preventDefault();
       this.sendChat();
     });
+    this.msgInput?.addEventListener('input', () => this.notifyRoomTyping());
     this.msgInput?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         this.sendChat();
       }
+    });
+    document.getElementById('inviteFriendQuick')?.addEventListener('click', () => {
+      synth.tap();
+      (document.getElementById('inviteDialog') as HTMLDialogElement | null)?.close();
+      this.onOpenFriendsInvite?.();
     });
     document.getElementById('cancelReply')?.addEventListener('click', () => this.clearReply());
 
@@ -406,6 +419,8 @@ export class RoomUI {
     this.grid.replaceChildren();
     this.messages.clear();
     this.activities.clear();
+    this.peerTypingMap.clear();
+    this.renderRoomTyping();
 
     document.getElementById('lobby')?.classList.add('hidden');
     document.getElementById('showcaseTrack')?.classList.add('hidden');
@@ -851,6 +866,7 @@ export class RoomUI {
       return;
     }
     this.lastSendAt = Date.now();
+    this.stopRoomTyping();
     const id = `${this.rtc.myPeerId}.${crypto.randomUUID()}`;
     const msg = this.addMessageCard(id, this.rtc.name, text, true, this.rtc.myPeerId, this.replyTarget);
     for (const m of this.rtc.members.values()) {
@@ -1126,6 +1142,8 @@ export class RoomUI {
 
   handleDataPacket(member: RoomMember, d: Record<string, unknown>): void {
     if (d.t === 'chat' && typeof d.id === 'string' && typeof d.text === 'string') {
+      this.peerTypingMap.delete(member.peerId);
+      this.renderRoomTyping();
       const rawReply = d.reply as Record<string, unknown> | null | undefined;
       const safeReply: ChatQuote | null =
         rawReply &&
@@ -1258,8 +1276,64 @@ export class RoomUI {
       void this.getWatch().then((w) => w.handlePacket(member, d));
       return;
     }
+    if (d.t === 'typing') {
+      if (d.active === true) {
+        this.peerTypingMap.set(member.peerId, {
+          name: member.name,
+          until: Date.now() + 2800,
+        });
+        window.setTimeout(() => this.renderRoomTyping(), 2900);
+      } else {
+        this.peerTypingMap.delete(member.peerId);
+      }
+      this.renderRoomTyping();
+      return;
+    }
     if (d.t === 'de-sync') {
       this.onDeutschPacket?.(member, d);
+    }
+  }
+
+  private notifyRoomTyping(): void {
+    if (!this.rtc.joined) return;
+    const now = Date.now();
+    if (now - this.lastTypingSentAt > 1400) {
+      this.lastTypingSentAt = now;
+      this.rtc.broadcast({ t: 'typing', active: true });
+    }
+    if (this.typingStopTimer !== null) window.clearTimeout(this.typingStopTimer);
+    this.typingStopTimer = window.setTimeout(() => {
+      this.typingStopTimer = null;
+      if (this.rtc.joined) this.rtc.broadcast({ t: 'typing', active: false });
+    }, 2400);
+  }
+
+  private stopRoomTyping(): void {
+    if (this.typingStopTimer !== null) {
+      window.clearTimeout(this.typingStopTimer);
+      this.typingStopTimer = null;
+    }
+    if (this.rtc.joined) this.rtc.broadcast({ t: 'typing', active: false });
+  }
+
+  private renderRoomTyping(): void {
+    if (!this.roomTypingEl) return;
+    const now = Date.now();
+    const names: string[] = [];
+    for (const [id, info] of this.peerTypingMap.entries()) {
+      if (info.until <= now || !this.rtc.members.has(id)) {
+        this.peerTypingMap.delete(id);
+      } else {
+        names.push(info.name);
+      }
+    }
+    if (names.length === 0) {
+      this.roomTypingEl.classList.add('hidden');
+      this.roomTypingEl.textContent = '';
+    } else {
+      this.roomTypingEl.textContent =
+        names.length === 1 ? `${names[0]} is typing…` : `${names.join(', ')} are typing…`;
+      this.roomTypingEl.classList.remove('hidden');
     }
   }
 
@@ -1313,6 +1387,8 @@ export class RoomUI {
 
     this.messages.clear();
     this.activities.clear();
+    this.peerTypingMap.clear();
+    this.renderRoomTyping();
     this.grid.replaceChildren();
     this.chatLog.replaceChildren();
     this.roomSection.classList.add('hidden');
