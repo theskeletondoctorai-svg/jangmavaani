@@ -64,6 +64,25 @@ async function resolveIceServers(
   return ice;
 }
 
+function buildLocalAshFallback(prompt: string, callsign: string, inRoom: boolean): string {
+  const q = prompt.trim().toLowerCase();
+  if (/^(hi|hello|hey|yo|servus|hallo|moin|good morning|good evening)/.test(q)) {
+    return `${callsign}, online and ready. Tell me what you need—room setup, 3D Chess, German practice, or studio commands.`;
+  }
+  if (/\b(german|deutsch|sprechen|schreiben|der|die|das|phrase|translate)\b/.test(q)) {
+    return `Deutsch quick cue: DE: "Wie geht es Ihnen?" [Say it like: vee gayt es EE-nen] — How are you? Open Deutsch Lab for full A1/A2 cards and the Goethe AI Examiner.`;
+  }
+  if (/\b(chess|opening|gambit|checkmate|elo|endgame)\b/.test(q)) {
+    return `Control the center early, develop knights before bishops, and castle before opening central files. Open 3D Chess to spar ASH Core or copy your PGN for review.`;
+  }
+  if (/\b(spatial|stage|audio|sound)\b/.test(q)) {
+    return `Spatial Stage places each room peer's voice on a 2D pan disc so you can separate speakers in stereo. Open it from the room controls once peers join.`;
+  }
+  return inRoom
+    ? `${callsign}, room telemetry is live. Ask me to open 3D Chess, Deutsch Lab, Thermal Booth, Spatial Stage, or set a study sprint.`
+    : `${callsign}, studio console is ready. I can launch a 4-digit room, 3D Chess, Deutsch Lab, Thermal Booth, or @username Messenger.`;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -301,20 +320,23 @@ export default {
       try {
         let reply = '';
         const candidates = [
-          
-          '@cf/meta/llama-3.1-8b-instruct-fp8',
-          
+          '@cf/meta/llama-3.1-8b-instruct-fast',
+          '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+          '@cf/meta/llama-4-scout-17b-16e-instruct',
         ] as const;
         let lastErr: unknown = null;
         for (const model of candidates) {
           try {
-            const result = (await withDeadline(env.AI.run(model, {
-              messages,
-              max_tokens: 420,
-              temperature: 0.42,
-              top_p: 0.9,
-              repetition_penalty: 1.1,
-            }))) as { response?: string };
+            const result = (await withDeadline(
+              env.AI.run(model as keyof AiModels, {
+                messages,
+                max_tokens: 420,
+                temperature: 0.42,
+                top_p: 0.9,
+                repetition_penalty: 1.1,
+              }),
+              12000
+            )) as { response?: string };
             reply = String(result?.response ?? '').trim();
             if (reply) break;
           } catch (innerErr) {
@@ -339,9 +361,7 @@ export default {
         return respond(
           Response.json(
             {
-              reply:
-                reply ||
-                'Remote AI core is resting at the moment. Local commands, timers, and German deck lookups are still ready.',
+              reply: reply || buildLocalAshFallback(prompt, callsign, inRoom),
               suggestedActions: suggestedActions.slice(0, 3),
               fallback: !reply,
             },
@@ -356,8 +376,7 @@ export default {
         return respond(
           Response.json(
             {
-              reply:
-                'Remote AI core is resting at the moment. Local commands, timers, and German deck lookups are still ready.',
+              reply: buildLocalAshFallback(prompt, callsign, inRoom),
               fallback: true,
             },
             { headers: { 'Cache-Control': 'no-store' } }

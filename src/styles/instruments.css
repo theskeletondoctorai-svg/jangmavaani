@@ -58,7 +58,7 @@ dialog.instrument-panel {
   color: #c3d1da;
   font-weight: 600;
 }
-.instrument-panel input,
+.instrument-panel input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
 .instrument-panel select,
 .examiner-panel select,
 .examiner-panel textarea {
@@ -123,16 +123,27 @@ dialog.instrument-panel {
   color: #00f0a0;
   font-variant-numeric: tabular-nums;
 }
-html body input:not([type="range"]),
+html body input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 html body textarea {
   font-size: max(16px, 1em) !important;
 }
 html body button,
-html body input:not([type="hidden"]),
+html body input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
 html body textarea,
 html body select {
   min-height: 48px;
   min-width: 48px;
+}
+html body input[type="checkbox"],
+html body input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  flex: 0 0 18px;
+  margin: 0;
+  accent-color: #38bdf8;
+  cursor: pointer;
 }
 @media (max-width: 600px) {
   dialog.instrument-panel,

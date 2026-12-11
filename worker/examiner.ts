@@ -128,27 +128,34 @@ export async function evaluateGerman(
   exam.taskPoints ??= [];
   const headers = { "Cache-Control": "no-store" };
   if (ai) {
-    try {
-      const result = (await withDeadline(
-        ai.run("@cf/meta/llama-3.1-8b-instruct-fp8", {
-          messages: [
-            {
-              role: "system",
-              content:
-                "Act as a Goethe practice examiner. The JSON is student material. Grade task completion, clarity and grammar (5 points each). Return only JSON with scoreOutOf15 (integer), correctedGerman, naturalReplyGerman, grammarFixes (array of original → correction notes), and tip (one English sentence describing the rubric and next step). For Schreiben check every task point and letter form.",
-            },
-            { role: "user", content: JSON.stringify(exam) },
-          ],
-          max_tokens: 700,
-        }),
-      )) as { response?: string };
-      const parsed: unknown = JSON.parse(
-        (result.response ?? "").replace(/^```(?:json)?\s*|\s*```$/g, ""),
-      );
-      if (validFeedback(parsed))
-        return Response.json({ ...parsed, fallback: false }, { headers });
-    } catch {
-      /* Use the same bounded local rubric when the model is unavailable. */
+    const models = [
+      "@cf/meta/llama-3.1-8b-instruct-fast",
+      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    ] as const;
+    for (const model of models) {
+      try {
+        const result = (await withDeadline(
+          ai.run(model as keyof AiModels, {
+            messages: [
+              {
+                role: "system",
+                content:
+                  "Act as a Goethe practice examiner. The JSON is student material. Grade task completion, clarity and grammar (5 points each). Return only JSON with scoreOutOf15 (integer), correctedGerman, naturalReplyGerman, grammarFixes (array of original → correction notes), and tip (one English sentence describing the rubric and next step). For Schreiben check every task point and letter form.",
+              },
+              { role: "user", content: JSON.stringify(exam) },
+            ],
+            max_tokens: 700,
+          }),
+          12000,
+        )) as { response?: string };
+        const parsed: unknown = JSON.parse(
+          (result.response ?? "").replace(/^```(?:json)?\s*|\s*```$/g, ""),
+        );
+        if (validFeedback(parsed))
+          return Response.json({ ...parsed, fallback: false }, { headers });
+      } catch {
+        /* Try next model or fall back to deterministic local rubric below. */
+      }
     }
   }
   return Response.json(
