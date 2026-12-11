@@ -1,5 +1,6 @@
 import '../styles/german.css';
 import { synth } from '../audio/synth';
+import { pickGermanVoice } from '../audio/ash-voice';
 import type { RoomRtcEngine } from '../net/rtc';
 import {
   ARTICLE_RULES,
@@ -426,11 +427,18 @@ export class DeutschLabController {
     this.blitzRuleEl = this.el('p', 'de-rule-note hidden');
 
     const actions = this.el('div', 'de-actions');
-    const hearBtn = this.el('button', 'btn-glass', 'Hear (de-DE)');
+    const hearBtn = this.el('button', 'btn-glass', 'Play 1.0x');
     hearBtn.type = 'button';
     hearBtn.addEventListener('click', () => {
       const noun = this.currentNoun();
-      if (noun) this.speak(`${noun.article} ${noun.noun}`, 0.9);
+      if (noun) this.speak(`${noun.article} ${noun.noun}`, 1.0);
+    });
+
+    const hearSlowBtn = this.el('button', 'btn-glass', '0.85x Slow');
+    hearSlowBtn.type = 'button';
+    hearSlowBtn.addEventListener('click', () => {
+      const noun = this.currentNoun();
+      if (noun) this.speak(`${noun.article} ${noun.noun}`, 0.85);
     });
 
     this.blitzAutoBtn = this.el('button', 'de-chip', 'Auto-speak: ON');
@@ -466,7 +474,7 @@ export class DeutschLabController {
       this.renderBlitz();
       this.toast('Synced new Deutsch round to room peers.');
     });
-    actions.append(hearBtn, this.blitzAutoBtn, this.blitzNextBtn, this.blitzSyncBtn);
+    actions.append(hearBtn, hearSlowBtn, this.blitzAutoBtn, this.blitzNextBtn, this.blitzSyncBtn);
 
     this.scoreboardWrap = this.el('div', 'de-scoreboard hidden');
     const sbHead = this.el('span', 'de-badge is-live', 'LIVE ROOM SCOREBOARD');
@@ -528,11 +536,18 @@ export class DeutschLabController {
       this.promptEnEl.classList.toggle('hidden', !this.showPromptEn);
     });
 
-    const hearBtn = this.el('button', 'btn-glass', 'Read prompt (de-DE)');
+    const hearBtn = this.el('button', 'btn-glass', 'Play 1.0x');
     hearBtn.type = 'button';
     hearBtn.addEventListener('click', () => {
       const p = this.currentPrompt();
-      this.speak(p.promptDe, 0.95);
+      this.speak(p.promptDe, 1.0);
+    });
+
+    const hearSlowBtn = this.el('button', 'btn-glass', '0.85x Slow');
+    hearSlowBtn.type = 'button';
+    hearSlowBtn.addEventListener('click', () => {
+      const p = this.currentPrompt();
+      this.speak(p.promptDe, 0.85);
     });
 
     this.promptNextBtn = this.el('button', 'btn-accent', 'Next prompt');
@@ -551,7 +566,7 @@ export class DeutschLabController {
       }
     });
 
-    actions.append(toggleEnBtn, hearBtn, this.promptNextBtn);
+    actions.append(toggleEnBtn, hearBtn, hearSlowBtn, this.promptNextBtn);
     panel.append(toolbar, card, actions);
     return panel;
   }
@@ -628,7 +643,7 @@ export class DeutschLabController {
       this.meterBarsWrap.appendChild(bar);
     }
 
-    this.pronResultEl = this.el('div', 'de-feedback', 'Start here: play 0.75x Slow, read the phonetic line, then repeat aloud.');
+    this.pronResultEl = this.el('div', 'de-feedback', 'Start here: play 0.85x Slow, read the phonetic line, then repeat aloud.');
     card.append(meta, this.pronDeEl, this.pronEnEl, this.pronPhoneticEl, this.meterBarsWrap, this.pronResultEl);
 
     const actions = this.el('div', 'de-actions');
@@ -639,11 +654,11 @@ export class DeutschLabController {
       this.speak(p.de, 1.0);
     });
 
-    const slowBtn = this.el('button', 'btn-glass', 'Play 0.75x Slow');
+    const slowBtn = this.el('button', 'btn-glass', 'Play 0.85x Slow');
     slowBtn.type = 'button';
     slowBtn.addEventListener('click', () => {
       const p = this.currentPhrase();
-      this.speak(p.de, 0.75);
+      this.speak(p.de, 0.85);
     });
 
     this.speakCheckBtn = this.el('button', 'btn-accent', 'Speak & Check');
@@ -658,7 +673,7 @@ export class DeutschLabController {
       const list = this.filteredPhrases();
       this.phraseIndex = (this.phraseIndex + 1) % list.length;
       this.pronResultEl.className = 'de-feedback';
-      this.pronResultEl.textContent = 'Play 0.75x Slow, read the phonetic line, then repeat aloud.';
+      this.pronResultEl.textContent = 'Play 0.85x Slow, read the phonetic line, then repeat aloud.';
       this.renderPronounce();
     });
 
@@ -1059,24 +1074,36 @@ export class DeutschLabController {
   }
 
   private speak(text: string, rate = 1): void {
+    synth.tick(rate < 1 ? 0.96 : 1.18);
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      this.toast('Speech synthesis is unavailable in this browser.');
+      synth.pop();
+      this.startMeterPulse();
+      globalThis.setTimeout(() => this.stopMeterPulse(), 850);
+      this.toast(`Phonetic cue active · "${text}"`);
       return;
     }
     this.stopSpeech();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'de-DE';
-    utter.rate = rate;
-    const voices = window.speechSynthesis.getVoices();
-    const deVoice =
-      voices.find((v) => v.lang.toLowerCase() === 'de-de') ??
-      voices.find((v) => v.lang.toLowerCase().startsWith('de'));
-    if (deVoice) utter.voice = deVoice;
+    try {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'de-DE';
+      utter.rate = rate;
+      const voices = window.speechSynthesis.getVoices();
+      const deVoice = pickGermanVoice(voices);
+      if (deVoice) utter.voice = deVoice;
 
-    this.startMeterPulse();
-    utter.onend = () => this.stopMeterPulse();
-    utter.onerror = () => this.stopMeterPulse();
-    window.speechSynthesis.speak(utter);
+      this.startMeterPulse();
+      utter.onend = () => this.stopMeterPulse();
+      utter.onerror = () => {
+        synth.pop();
+        this.stopMeterPulse();
+        this.toast(`Visual cue · "${text}"`);
+      };
+      window.speechSynthesis.speak(utter);
+    } catch {
+      synth.pop();
+      this.stopMeterPulse();
+      this.toast(`Visual cue · "${text}"`);
+    }
   }
 
   private stopSpeech(): void {

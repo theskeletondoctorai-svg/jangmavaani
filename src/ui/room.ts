@@ -152,6 +152,16 @@ export class RoomUI {
     this.chessCtrl?.resetRoomOnLeave();
   }
 
+  openChess(): void {
+    synth.tap(8);
+    void this.getChess().then((c) => c.open());
+  }
+
+  openWatch(): void {
+    synth.tap(8);
+    void this.getWatch().then((w) => w.openPanel());
+  }
+
   private async getChess(): Promise<ChessController> {
     if (this.chessCtrl) return this.chessCtrl;
     if (!this.chessLoading) {

@@ -1,5 +1,6 @@
 import '../styles/comms.css';
 import { synth } from '../audio/synth';
+import { GERMAN_NOUNS } from '../data/german-deck';
 import {
   buildHubWsUrl,
   buildMediaUrl,
@@ -30,6 +31,8 @@ import { loadChessStats } from './chess';
 export interface CommsBridge {
   getRoomCode: () => string | null;
   joinRoomCode: (code: string) => Promise<void>;
+  startRoomAndChallenge?: () => Promise<string | null>;
+  openChess?: () => void;
   onAuthChange: (
     user: AuthUserProfile | null,
     memory: UserMemoryData | null,
@@ -91,6 +94,7 @@ export class CommsDrawerController {
   private searchDebounceTimer: number | null = null;
   private lastTypingSentAt = 0;
   private typingStopTimer: number | null = null;
+  private pendingShareMedia: { file: File; caption: string } | null = null;
 
   constructor(bridge: CommsBridge) {
     this.bridge = bridge;
@@ -587,6 +591,17 @@ export class CommsDrawerController {
     if (!this.dialog.open) this.dialog.showModal();
   }
 
+  async openWithMediaBlob(file: File, caption = ''): Promise<void> {
+    this.pendingShareMedia = { file, caption };
+    if (!this.user) {
+      this.bridge.toast('Sign in with @username to send Thermal Strips to friends.');
+      await this.open('account');
+      return;
+    }
+    this.activePeer = null;
+    await this.open('threads');
+  }
+
   private switchTab(tab: DrawerTab): void {
     if (!this.user && tab !== 'account') {
       this.tab = 'account';
@@ -626,6 +641,8 @@ export class CommsDrawerController {
 
   private async openConversation(username: string): Promise<void> {
     if (!this.user) return;
+    const queuedShare = this.pendingShareMedia;
+    this.pendingShareMedia = null;
     this.busy = true;
     try {
       const data = await fetchMessages(username);
@@ -640,6 +657,9 @@ export class CommsDrawerController {
     } finally {
       this.busy = false;
       this.render();
+    }
+    if (queuedShare && this.activePeer) {
+      await this.handlePhotoUploadAndSend(queuedShare.file, queuedShare.caption || 'Thermal Snap-Strip');
     }
   }
 
@@ -685,7 +705,7 @@ export class CommsDrawerController {
     }
   }
 
-  private async handlePhotoUploadAndSend(file: File): Promise<void> {
+  private async handlePhotoUploadAndSend(file: File, captionBody?: string): Promise<void> {
     if (!this.activePeer || this.busy) return;
     this.busy = true;
     this.bridge.toast('Compressing photo under 300 KB…');
@@ -694,6 +714,7 @@ export class CommsDrawerController {
       const res = await sendDmMessage(this.activePeer.username, {
         kind: 'image',
         mediaKey,
+        body: captionBody?.trim() || undefined,
         replyToId: this.replyTarget?.id,
       });
       this.replyTarget = null;
@@ -722,6 +743,37 @@ export class CommsDrawerController {
       void this.refreshThreads();
     } catch (err) {
       this.bridge.toast(err instanceof Error ? err.message : 'Could not send invite.');
+    }
+  }
+
+  private async sendChessChallenge(username: string): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const existing = this.bridge.getRoomCode();
+      const code = existing ?? (await this.bridge.startRoomAndChallenge?.()) ?? null;
+      if (!code) {
+        this.bridge.toast('Could not allocate a 4-digit room for 3D Chess.');
+        return;
+      }
+      const inviteRes = await sendDmMessage(username, { kind: 'room_invite', roomCode: code });
+      const noteRes = await sendDmMessage(username, {
+        kind: 'text',
+        body: `♟️ 3D Chess Challenge · Join Room ${code} and open 3D Chess.`,
+      });
+      if (this.activePeer?.username === username) {
+        this.activeMessages.push(inviteRes.message, noteRes.message);
+      }
+      synth.lockIn();
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(12);
+      this.dialog.close();
+      this.bridge.openChess?.();
+      this.bridge.toast(`3D Chess Challenge sent to @${username} (Room ${code})`);
+      void this.refreshThreads();
+    } catch (err) {
+      this.bridge.toast(err instanceof Error ? err.message : 'Could not send Chess challenge.');
+    } finally {
+      this.busy = false;
     }
   }
 
@@ -872,15 +924,25 @@ export class CommsDrawerController {
       streakDays?: number;
     };
     const chess = loadChessStats();
+    const masteredCount = Array.isArray(german.masteredIds) ? german.masteredIds.length : 0;
+    const masteryPct = Math.min(
+      100,
+      Math.round((masteredCount / Math.max(1, GERMAN_NOUNS.length)) * 100)
+    );
 
     const profileCard = this.el('div', 'comms-card');
     const handleLine = this.el('strong', '', `@${this.user.username}`);
     const nameLine = this.el('p', 'comms-muted', `${this.user.displayName} · Cross-device D1 memory active`);
-    profileCard.append(handleLine, nameLine);
+    const badgeRow = this.el('div', 'comms-composer-row');
+    badgeRow.append(
+      this.el('span', 'comms-badge', `Deutsch ${masteryPct}% (${masteredCount}/${GERMAN_NOUNS.length})`),
+      this.el('span', 'comms-badge', `Chess ${chess.wins}W·${chess.losses}L·${chess.draws}D`)
+    );
+    profileCard.append(handleLine, nameLine, badgeRow);
 
     const grid = this.el('div', 'comms-memory-grid');
     const stats: Array<[string, string]> = [
-      ['Deutsch Mastered', String(Array.isArray(german.masteredIds) ? german.masteredIds.length : 0)],
+      ['Deutsch A1/A2 Mastery', `${masteryPct}% (${masteredCount})`],
       ['Study Streak', `${Number(german.streakDays ?? 0)} d`],
       ['Chess W / L / D', `${chess.wins} / ${chess.losses} / ${chess.draws}`],
       ['Games Played', String(chess.gamesPlayed)],
@@ -972,6 +1034,21 @@ export class CommsDrawerController {
   private renderThreadsListInto(container: HTMLElement): void {
     const nodes: HTMLElement[] = [];
     const activeRoom = this.bridge.getRoomCode();
+
+    if (this.pendingShareMedia) {
+      const shareBanner = this.el('div', 'comms-card');
+      const label = this.pendingShareMedia.caption
+        ? `Thermal Strip Ready ("${this.pendingShareMedia.caption}") — Tap any @username below to send.`
+        : 'Thermal Strip Ready — Tap any @username below to deliver directly.';
+      const cancelBtn = this.el('button', 'comms-btn', 'Cancel');
+      cancelBtn.type = 'button';
+      cancelBtn.addEventListener('click', () => {
+        this.pendingShareMedia = null;
+        this.render();
+      });
+      shareBanner.append(this.el('p', 'comms-muted', label), cancelBtn);
+      nodes.push(shareBanner);
+    }
 
     if (this.searchQuery) {
       nodes.push(this.el('p', 'comms-muted', `Directory matches for "@${this.searchQuery}"`));
@@ -1098,6 +1175,13 @@ export class CommsDrawerController {
           invBtn.addEventListener('click', () => void this.sendRoomInvite(f.username, activeRoom));
           actions.appendChild(invBtn);
         }
+        if (this.bridge.startRoomAndChallenge) {
+          const chessBtn = this.el('button', 'comms-btn', '♟️ Chess');
+          chessBtn.type = 'button';
+          chessBtn.setAttribute('aria-label', `Challenge @${f.username} to 3D Chess`);
+          chessBtn.addEventListener('click', () => void this.sendChessChallenge(f.username));
+          actions.appendChild(chessBtn);
+        }
         const rmBtn = this.el('button', 'comms-btn', '✕');
         rmBtn.type = 'button';
         rmBtn.setAttribute('aria-label', `Remove @${f.username}`);
@@ -1215,6 +1299,15 @@ export class CommsDrawerController {
       actions.appendChild(invBtn);
     }
 
+    if (this.bridge.startRoomAndChallenge) {
+      const chessBtn = this.el('button', 'comms-btn', '♟️');
+      chessBtn.type = 'button';
+      chessBtn.title = `3D Chess Challenge @${peer.username}`;
+      chessBtn.setAttribute('aria-label', `Challenge @${peer.username} to 3D Chess`);
+      chessBtn.addEventListener('click', () => void this.sendChessChallenge(peer.username));
+      actions.appendChild(chessBtn);
+    }
+
     if (actions.childElementCount > 0) row.appendChild(actions);
     return row;
   }
@@ -1246,6 +1339,13 @@ export class CommsDrawerController {
       this.el('span', 'comms-handle', `@${peer.username}`)
     );
     bar.append(backBtn, info);
+    if (this.bridge.startRoomAndChallenge) {
+      const headerChessBtn = this.el('button', 'comms-btn comms-btn-mint', '♟️ Chess');
+      headerChessBtn.type = 'button';
+      headerChessBtn.setAttribute('aria-label', `Challenge @${peer.username} to 3D Chess`);
+      headerChessBtn.addEventListener('click', () => void this.sendChessChallenge(peer.username));
+      bar.appendChild(headerChessBtn);
+    }
 
     const log = this.el('div', 'comms-chat-log');
     if (this.activeMessages.length === 0) {

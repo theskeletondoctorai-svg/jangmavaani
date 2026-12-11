@@ -1,3 +1,5 @@
+import { synth } from './synth';
+
 export type AshTone = 'studio' | 'deep' | 'crisp' | 'warm';
 
 export const ASH_VOICE_KEY = 'jv.ashVoice';
@@ -62,6 +64,34 @@ export function listEnglishVoices(): SpeechSynthesisVoice[] {
   });
 }
 
+export function scoreGermanVoice(v: SpeechSynthesisVoice): number {
+  const lang = v.lang.toLowerCase().replace('_', '-');
+  const name = v.name.toLowerCase();
+  let score = 100;
+  if (lang === 'de-de') score -= 40;
+  else if (lang.startsWith('de')) score -= 20;
+  else score += 80;
+
+  if (/neural|natural|enhanced|premium|online|siri|google deutsch/.test(name)) score -= 24;
+  if (/anna|helena|petra|markus|yannick|katja|conrad|vicki|martin/.test(name)) score -= 12;
+  if (v.localService) score -= 6;
+  if (/compact|espeak/.test(name)) score += 18;
+  return score;
+}
+
+export function listGermanVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  const all = window.speechSynthesis.getVoices();
+  const de = all.filter((v) => v.lang.toLowerCase().startsWith('de'));
+  return [...de].sort((a, b) => scoreGermanVoice(a) - scoreGermanVoice(b) || a.name.localeCompare(b.name));
+}
+
+export function pickGermanVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
+  const de = voices.filter((v) => v.lang.toLowerCase().startsWith('de'));
+  if (!de.length) return undefined;
+  return [...de].sort((a, b) => scoreGermanVoice(a) - scoreGermanVoice(b) || a.name.localeCompare(b.name))[0];
+}
+
 export function pickAshEnglishVoice(
   voices: SpeechSynthesisVoice[],
   savedUri: string
@@ -70,7 +100,7 @@ export function pickAshEnglishVoice(
     const exact = voices.find((v) => v.voiceURI === savedUri);
     if (exact) return exact;
   }
-  const preferredNames = /daniel|arthur|oliver|google uk english male|rishi|samantha/i;
+  const preferredNames = /daniel|arthur|oliver|google uk english male|rishi|samantha|natural|neural/i;
   return (
     voices.find((v) => v.lang.toLowerCase() === 'en-gb' && preferredNames.test(v.name)) ??
     voices.find((v) => v.lang.toLowerCase() === 'en-gb') ??
@@ -84,32 +114,44 @@ export function speakWithAshSettings(
   options: {
     force?: boolean;
     lang?: 'en' | 'de-DE';
+    rate?: number;
     onStart?: () => void;
     onEnd?: () => void;
+    onFallback?: () => void;
   } = {}
 ): void {
   const cfg = readAshVoiceConfig();
-  if ((!cfg.enabled && !options.force) || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (!cfg.enabled && !options.force) {
+    options.onEnd?.();
+    return;
+  }
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    synth.pop();
+    options.onFallback?.();
     options.onEnd?.();
     return;
   }
   try {
     window.speechSynthesis.cancel();
     const clean = text.replace(/\[Say it like:[^\]]+\]/gi, '').replace(/DE:\s*/gi, '').trim();
-    const utter = new SpeechSynthesisUtterance(clean);
     const voices = window.speechSynthesis.getVoices();
+    if (!clean) {
+      options.onEnd?.();
+      return;
+    }
+
+    const utter = new SpeechSynthesisUtterance(clean);
 
     if (options.lang === 'de-DE') {
+      synth.tick(1.08);
       utter.lang = 'de-DE';
-      utter.rate = 0.92;
-      const de =
-        voices.find((v) => v.lang.toLowerCase() === 'de-de') ??
-        voices.find((v) => v.lang.toLowerCase().startsWith('de'));
+      utter.rate = typeof options.rate === 'number' ? options.rate : 0.96;
+      const de = pickGermanVoice(voices);
       if (de) utter.voice = de;
     } else {
       const preset = ASH_TONES[cfg.tone];
       utter.pitch = preset.pitch;
-      utter.rate = preset.rate;
+      utter.rate = typeof options.rate === 'number' ? options.rate : preset.rate;
       const chosen = pickAshEnglishVoice(voices, cfg.voiceUri);
       utter.lang = chosen?.lang || 'en-GB';
       if (chosen) utter.voice = chosen;
@@ -117,9 +159,15 @@ export function speakWithAshSettings(
 
     utter.onstart = () => options.onStart?.();
     utter.onend = () => options.onEnd?.();
-    utter.onerror = () => options.onEnd?.();
+    utter.onerror = () => {
+      synth.pop();
+      options.onFallback?.();
+      options.onEnd?.();
+    };
     window.speechSynthesis.speak(utter);
   } catch {
+    synth.pop();
+    options.onFallback?.();
     options.onEnd?.();
   }
 }

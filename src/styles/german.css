@@ -619,7 +619,8 @@
   #deutschDialog {
     width: calc(100vw - 16px);
     max-width: calc(100vw - 16px);
-    padding: 16px;
+    max-height: 100dvh;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
   }
   .de-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));

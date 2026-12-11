@@ -86,7 +86,11 @@ const getThermal = async () => {
   if (!thermalPromise) {
     thermalPromise = import('./ui/thermal-booth')
       .then(({ ThermalBoothController }) => {
-        const ctrl = new ThermalBoothController(rtc, toast);
+        const ctrl = new ThermalBoothController(rtc, toast, (file, caption) => {
+          void getComms()
+            .then((c) => c.openWithMediaBlob(file, caption))
+            .catch(() => toast('Could not open @username Messenger.'));
+        });
         if (pendingThermalWall) {
           ctrl.handleRoomPacket({ type: 'thermal-wall', strips: pendingThermalWall });
           pendingThermalWall = null;
@@ -151,6 +155,13 @@ const getComms = async () => {
             if (rtc.joined) room.leave();
             await lobby.joinRoom(code);
           },
+          startRoomAndChallenge: async () => {
+            if (!rtc.joined || !rtc.code) {
+              await lobby.createAndEnterRoom();
+            }
+            return rtc.joined && rtc.code ? rtc.code : null;
+          },
+          openChess: () => room.openChess(),
           onAuthChange: (user, _memory, unreadTotal) => updateCommsHud(user, unreadTotal),
           onSyncDeutschMemory: (german) => {
             void getGerman()
@@ -454,6 +465,16 @@ function availableCommands(): QuickCommand[] {
       run: async () => (await getGerman()).open('vault'),
     },
     {
+      label: 'Start 3D Precision Hardware Chess',
+      hint: rtc.joined ? 'Play room opponent or ASH Core' : 'Solo sparring vs ASH Core (Staunton 3D)',
+      run: () => room.openChess(),
+    },
+    {
+      label: 'Open Watch Party Theater',
+      hint: rtc.joined ? 'Synced peer cinema player' : 'Open Watch Party controls',
+      run: () => room.openWatch(),
+    },
+    {
       label: 'Thermal Snap-Strip · Lo-Fi Photo Booth',
       hint: '1-bit dithering, burst strip & ephemeral room wall',
       run: async () => (await getThermal()).open(),
@@ -474,8 +495,13 @@ function availableCommands(): QuickCommand[] {
   if (!rtc.joined) {
     list.push(
       {
+        label: 'Create 4-Digit Room',
+        hint: 'Allocate & enter a private 4-digit frequency',
+        run: () => void lobby.createAndEnterRoom(),
+      },
+      {
         label: 'Generate new 4-digit room code',
-        hint: 'Allocate a fresh frequency',
+        hint: 'Preview a fresh room frequency',
         run: () => void lobby.generateCode(),
       },
       {
@@ -483,6 +509,21 @@ function availableCommands(): QuickCommand[] {
         hint: 'X-ray CAD mesh mode',
         shortcut: 'B',
         run: () => studio.toggleBlueprint(),
+      },
+      {
+        label: 'Switch Hardware Chassis Finish · Titanium',
+        hint: 'Brushed satin titanium chassis',
+        run: () => document.querySelector<HTMLButtonElement>('[data-finish="titanium"]')?.click(),
+      },
+      {
+        label: 'Switch Hardware Chassis Finish · Carbon',
+        hint: 'Stealth anodized matte carbon chassis',
+        run: () => document.querySelector<HTMLButtonElement>('[data-finish="carbon"]')?.click(),
+      },
+      {
+        label: 'Switch Hardware Chassis Finish · Gold',
+        hint: 'Warm anodized champagne gold chassis',
+        run: () => document.querySelector<HTMLButtonElement>('[data-finish="gold"]')?.click(),
       }
     );
   } else {
