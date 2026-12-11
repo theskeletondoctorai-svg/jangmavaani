@@ -1,5 +1,12 @@
-const CACHE_NAME = 'jangamavaani-studio-2026-v1';
-const SHELL_URLS = ['/', '/manifest.json', '/icons/icon.svg', '/icons/apple-touch-icon.svg'];
+const CACHE_NAME = 'jangamavaani-studio-2026-v2';
+const SHELL_URLS = [
+  '/',
+  '/manifest.json',
+  '/icons/icon.svg',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/apple-touch-icon.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

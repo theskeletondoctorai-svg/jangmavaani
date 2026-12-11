@@ -542,6 +542,13 @@ export default {
 
       // Static assets fallback (Vite build in ./dist) with security headers
       const assetRes = await env.ASSETS.fetch(request);
+      if (url.pathname === '/downloads/jangamavaani.apk' && assetRes.ok) {
+        const apkHeaders = new Headers(assetRes.headers);
+        apkHeaders.set('Content-Type', 'application/vnd.android.package-archive');
+        apkHeaders.set('Content-Disposition', 'attachment; filename="Jangamavaani.apk"');
+        apkHeaders.set('Cache-Control', 'public, max-age=3600');
+        return respond(new Response(assetRes.body, { status: assetRes.status, headers: apkHeaders }));
+      }
       return respond(assetRes);
     } catch (err) {
       console.error('Worker request failure:', err instanceof Error ? err.name : 'Error');
