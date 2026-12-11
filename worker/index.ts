@@ -23,10 +23,44 @@ export interface Env {
   DB: D1Database;
   AI?: Ai;
   // Secrets configured via `wrangler secret put` or `.dev.vars`
+  NVIDIA_API_KEY?: string;
+  NVIDIA_MODEL?: string;
   TURN_URL?: string;
   TURN_USERNAME?: string;
   TURN_CREDENTIAL?: string;
   STUN_URL?: string;
+}
+
+async function callNvidiaAsh(
+  apiKey: string,
+  model: string,
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+): Promise<string> {
+  const res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.6,
+      top_p: 0.95,
+      max_tokens: 700,
+      stream: false,
+      chat_template_kwargs: { enable_thinking: false },
+    }),
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) {
+    throw new Error(`NVIDIA NIM HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string | null } }>;
+  };
+  const raw = String(data?.choices?.[0]?.message?.content ?? '');
+  return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 }
 
 function getClientIp(request: Request): string {
@@ -106,7 +140,12 @@ export default {
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
       return respond(
-        Response.json({ ok: true, version: '5.0-apex', codeDigits: 4, ash: Boolean(env.AI) })
+        Response.json({
+          ok: true,
+          version: '5.0-apex',
+          codeDigits: 4,
+          ash: Boolean(env.AI || env.NVIDIA_API_KEY),
+        })
       );
     }
 
@@ -243,7 +282,7 @@ export default {
         );
       }
 
-      if (!env.AI) {
+      if (!env.AI && !env.NVIDIA_API_KEY) {
         return respond(
           Response.json(
             {
@@ -320,28 +359,43 @@ export default {
 
       try {
         let reply = '';
-        const candidates = [
-          '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-          '@cf/meta/llama-3.1-8b-instruct-fast',
-          '@cf/meta/llama-4-scout-17b-16e-instruct',
-        ] as const;
         let lastErr: unknown = null;
-        for (const model of candidates) {
+
+        if (env.NVIDIA_API_KEY?.trim()) {
           try {
-            const result = (await withDeadline(
-              env.AI.run(model as keyof AiModels, {
-                messages,
-                max_tokens: 600,
-                temperature: 0.45,
-                top_p: 0.9,
-                repetition_penalty: 1.08,
-              }),
-              12000
-            )) as { response?: string };
-            reply = String(result?.response ?? '').trim();
-            if (reply) break;
-          } catch (innerErr) {
-            lastErr = innerErr;
+            reply = await callNvidiaAsh(
+              env.NVIDIA_API_KEY.trim(),
+              env.NVIDIA_MODEL?.trim() || 'nvidia/nemotron-3-ultra-550b-a55b',
+              messages
+            );
+          } catch (nvErr) {
+            lastErr = nvErr;
+          }
+        }
+
+        if (!reply && env.AI) {
+          const candidates = [
+            '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+            '@cf/meta/llama-3.1-8b-instruct-fast',
+            '@cf/meta/llama-4-scout-17b-16e-instruct',
+          ] as const;
+          for (const model of candidates) {
+            try {
+              const result = (await withDeadline(
+                env.AI.run(model as keyof AiModels, {
+                  messages,
+                  max_tokens: 600,
+                  temperature: 0.45,
+                  top_p: 0.9,
+                  repetition_penalty: 1.08,
+                }),
+                12000
+              )) as { response?: string };
+              reply = String(result?.response ?? '').trim();
+              if (reply) break;
+            } catch (innerErr) {
+              lastErr = innerErr;
+            }
           }
         }
         if (!reply && lastErr) {

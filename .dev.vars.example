@@ -4,6 +4,10 @@
 # Optional browser-facing origin when testing behind an HTTPS reverse proxy
 # PUBLIC_ORIGIN=https://your-preview-host.example
 
+# Optional NVIDIA NIM configuration for ASH (`npx wrangler secret put NVIDIA_API_KEY`)
+# NVIDIA_API_KEY=
+# NVIDIA_MODEL=nvidia/nemotron-3-ultra-550b-a55b
+
 # Optional ICE / STUN / TURN server configuration
 STUN_URL=stun:stun.l.google.com:19302
 # TURN_URL=turn:your-turn-host.example:443?transport=tcp
