@@ -1,3 +1,4 @@
+import { visibleInterval } from './visible-interval';
 import { synth } from '../audio/synth';
 import type { RoomRtcEngine } from '../net/rtc';
 import type { RoomMember } from '../types';
@@ -63,7 +64,7 @@ export class WatchTogetherController {
   private iframe: HTMLIFrameElement | null = null;
   private videoEl: HTMLVideoElement | null = null;
   private localBlobUrl: string | null = null;
-  private clockTimer: number | null = null;
+  private clockTimer: (()=>void) | null = null;
   private applyingRemote = false;
 
   private state: WatchState = {
@@ -152,8 +153,8 @@ export class WatchTogetherController {
   }
 
   private startClockUi(): void {
-    if (this.clockTimer) window.clearInterval(this.clockTimer);
-    this.clockTimer = window.setInterval(() => {
+    if (this.clockTimer) this.clockTimer();
+    this.clockTimer = visibleInterval(() => {
       if (!this.state.active) return;
       this.timeEl.textContent = formatTime(this.currentPosition());
     }, 500);
@@ -375,7 +376,7 @@ export class WatchTogetherController {
 
   private cleanupMedia(): void {
     if (this.clockTimer) {
-      window.clearInterval(this.clockTimer);
+      this.clockTimer();
       this.clockTimer = null;
     }
     this.iframe = null;

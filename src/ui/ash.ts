@@ -99,13 +99,6 @@ export class AshController {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.addEventListener?.('voiceschanged', () => this.populateVoices());
     }
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        this.stopOrbLoop();
-      } else if (this.dialog.open) {
-        this.startOrbLoop();
-      }
-    });
   }
 
   private el<K extends keyof HTMLElementTagNameMap>(
@@ -367,7 +360,7 @@ export class AshController {
       ctx.fill();
       ctx.stroke();
 
-      if (!reduced && this.dialog.open && !document.hidden) {
+      if (!reduced && this.dialog.open) {
         this.raf = window.requestAnimationFrame(draw);
       }
     };
@@ -498,6 +491,7 @@ export class AshController {
       const mm = String(Math.floor(left / 60)).padStart(2, '0');
       const ss = String(left % 60).padStart(2, '0');
       const label = `TIMER ${mm}:${ss}`;
+      if (document.hidden && left>0) return;
       this.timerBadgeEl.textContent = label;
       this.timerBadgeEl.classList.remove('hidden');
       this.bridge.onTimerTick?.(label);

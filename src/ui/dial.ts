@@ -61,8 +61,7 @@ export function wireDial(
       notch = next;
       tune(slot, ((next % 10) + 10) % 10);
       show(next);
-      synth.tick();
-      if (!lightMode()) navigator.vibrate?.(6);
+      synth.tap(8);
     }
   };
   const coords = (e: PointerEvent) => {

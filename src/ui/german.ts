@@ -1,6 +1,7 @@
+import { visibleInterval } from './visible-interval';
+import { pickGermanVoice } from '../audio/ash-voice';
 import '../styles/german.css';
 import { synth } from '../audio/synth';
-import { pickGermanVoice } from '../audio/ash-voice';
 import type { RoomRtcEngine } from '../net/rtc';
 import {
   ARTICLE_RULES,
@@ -17,7 +18,7 @@ import {
   type PromptTopic,
 } from '../data/german-deck';
 
-type DeutschTab = 'blitz' | 'prompts' | 'pronounce' | 'vault';
+type DeutschTab = 'blitz' | 'prompts' | 'pronounce' | 'vault' | 'examiner';
 type LevelFilter = 'ALL' | CefrLevel;
 type TopicFilter = 'All' | PromptTopic;
 type PhraseFilter = 'DAY1' | 'A1' | 'A2' | 'B1' | 'ALL';
@@ -32,7 +33,12 @@ interface PeerScore {
   seed: number;
 }
 
+type ExamScore = {scoreOutOf15:number; mode:string; at:number};
+function validScores(raw:unknown): ExamScore[] {
+  return Array.isArray(raw) ? raw.filter(v=>v && Number.isInteger(v.scoreOutOf15) && v.scoreOutOf15>=0 && v.scoreOutOf15<=15 && ['sprechen','schreiben'].includes(v.mode) && Number.isFinite(v.at)).slice(-20) : [];
+}
 interface ProgressVault {
+  exams?: ExamScore[];
   masteredIds: string[];
   weakMap: Record<string, number>;
   streakDays: number;
@@ -41,7 +47,7 @@ interface ProgressVault {
   totalAttempts: number;
 }
 
-interface SpeechRecInstance {
+export interface SpeechRecInstance {
   lang: string;
   interimResults: boolean;
   maxAlternatives: number;
@@ -129,6 +135,7 @@ function loadVault(): ProgressVault {
         ? raw.masteredIds.filter((id): id is string => typeof id === 'string' && NOUN_BY_ID.has(id))
         : [];
       return {
+        exams: validScores(raw.exams),
         masteredIds: Array.from(new Set(masteredIds)),
         weakMap,
         streakDays: typeof raw.streakDays === 'number' && raw.streakDays >= 0 ? Math.floor(raw.streakDays) : 0,
@@ -190,7 +197,7 @@ export class DeutschLabController {
   // Audio & Pronunciation state
   private phraseFilter: PhraseFilter = 'DAY1';
   private phraseIndex = 0;
-  private meterTimer: number | null = null;
+  private meterTimer: (()=>void) | null = null;
   private recActive = false;
   private rec: SpeechRecInstance | null = null;
 
@@ -301,6 +308,7 @@ export class DeutschLabController {
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', 'Deutsch Lab modes');
     const tabDefs: Array<[DeutschTab, string]> = [
+      ['examiner', 'AI Examiner'],
       ['pronounce', 'Day 1 · Speak'],
       ['prompts', 'Roleplay'],
       ['blitz', 'Der / Die / Das'],
@@ -333,7 +341,9 @@ export class DeutschLabController {
       panel.hidden = id !== this.activeTab;
     }
 
-    dialog.append(head, tabs, pronouncePanel, promptsPanel, blitzPanel, vaultPanel);
+    const exam = this.el('section','examiner-panel'); exam.hidden = true;
+    this.tabPanels.set('examiner',exam);
+    dialog.append(head, tabs, pronouncePanel, promptsPanel, blitzPanel, vaultPanel, exam);
 
     dialog.addEventListener('click', (e) => {
       if (e.target === dialog) this.close();
@@ -427,20 +437,19 @@ export class DeutschLabController {
     this.blitzRuleEl = this.el('p', 'de-rule-note hidden');
 
     const actions = this.el('div', 'de-actions');
-    const hearBtn = this.el('button', 'btn-glass', 'Play 1.0x');
+    const hearBtn = this.el('button', 'btn-glass', 'Hear 1.0× Normal');
     hearBtn.type = 'button';
     hearBtn.addEventListener('click', () => {
       const noun = this.currentNoun();
-      if (noun) this.speak(`${noun.article} ${noun.noun}`, 1.0);
+      if (noun) this.speak(`${noun.article} ${noun.noun}`, 1);
     });
 
-    const hearSlowBtn = this.el('button', 'btn-glass', '0.85x Slow');
-    hearSlowBtn.type = 'button';
-    hearSlowBtn.addEventListener('click', () => {
+    const slowHear = this.el('button','btn-glass','0.8× Slow Learner');
+    slowHear.onclick = () => {
       const noun = this.currentNoun();
-      if (noun) this.speak(`${noun.article} ${noun.noun}`, 0.85);
-    });
-
+      if (noun) this.speak(noun.article+' '+noun.noun,0.8);
+    };
+    actions.append(slowHear);
     this.blitzAutoBtn = this.el('button', 'de-chip', 'Auto-speak: ON');
     this.blitzAutoBtn.type = 'button';
     this.blitzAutoBtn.setAttribute('aria-pressed', 'true');
@@ -474,7 +483,7 @@ export class DeutschLabController {
       this.renderBlitz();
       this.toast('Synced new Deutsch round to room peers.');
     });
-    actions.append(hearBtn, hearSlowBtn, this.blitzAutoBtn, this.blitzNextBtn, this.blitzSyncBtn);
+    actions.append(hearBtn, this.blitzAutoBtn, this.blitzNextBtn, this.blitzSyncBtn);
 
     this.scoreboardWrap = this.el('div', 'de-scoreboard hidden');
     const sbHead = this.el('span', 'de-badge is-live', 'LIVE ROOM SCOREBOARD');
@@ -536,18 +545,11 @@ export class DeutschLabController {
       this.promptEnEl.classList.toggle('hidden', !this.showPromptEn);
     });
 
-    const hearBtn = this.el('button', 'btn-glass', 'Play 1.0x');
+    const hearBtn = this.el('button', 'btn-glass', 'Read prompt (de-DE)');
     hearBtn.type = 'button';
     hearBtn.addEventListener('click', () => {
       const p = this.currentPrompt();
-      this.speak(p.promptDe, 1.0);
-    });
-
-    const hearSlowBtn = this.el('button', 'btn-glass', '0.85x Slow');
-    hearSlowBtn.type = 'button';
-    hearSlowBtn.addEventListener('click', () => {
-      const p = this.currentPrompt();
-      this.speak(p.promptDe, 0.85);
+      this.speak(p.promptDe, 1);
     });
 
     this.promptNextBtn = this.el('button', 'btn-accent', 'Next prompt');
@@ -566,7 +568,7 @@ export class DeutschLabController {
       }
     });
 
-    actions.append(toggleEnBtn, hearBtn, hearSlowBtn, this.promptNextBtn);
+    actions.append(toggleEnBtn, hearBtn, this.promptNextBtn);
     panel.append(toolbar, card, actions);
     return panel;
   }
@@ -643,22 +645,22 @@ export class DeutschLabController {
       this.meterBarsWrap.appendChild(bar);
     }
 
-    this.pronResultEl = this.el('div', 'de-feedback', 'Start here: play 0.85x Slow, read the phonetic line, then repeat aloud.');
+    this.pronResultEl = this.el('div', 'de-feedback', 'Start here: play 0.8× Slow Learner, read the phonetic line, then repeat aloud.');
     card.append(meta, this.pronDeEl, this.pronEnEl, this.pronPhoneticEl, this.meterBarsWrap, this.pronResultEl);
 
     const actions = this.el('div', 'de-actions');
-    const normalBtn = this.el('button', 'btn-glass', 'Play 1.0x');
+    const normalBtn = this.el('button', 'btn-glass', '1.0× Normal');
     normalBtn.type = 'button';
     normalBtn.addEventListener('click', () => {
       const p = this.currentPhrase();
       this.speak(p.de, 1.0);
     });
 
-    const slowBtn = this.el('button', 'btn-glass', 'Play 0.85x Slow');
+    const slowBtn = this.el('button', 'btn-glass', 'Play 0.8× Slow Learner');
     slowBtn.type = 'button';
     slowBtn.addEventListener('click', () => {
       const p = this.currentPhrase();
-      this.speak(p.de, 0.85);
+      this.speak(p.de, 0.8);
     });
 
     this.speakCheckBtn = this.el('button', 'btn-accent', 'Speak & Check');
@@ -673,7 +675,7 @@ export class DeutschLabController {
       const list = this.filteredPhrases();
       this.phraseIndex = (this.phraseIndex + 1) % list.length;
       this.pronResultEl.className = 'de-feedback';
-      this.pronResultEl.textContent = 'Play 0.85x Slow, read the phonetic line, then repeat aloud.';
+      this.pronResultEl.textContent = 'Play 0.8× Slow Learner, read the phonetic line, then repeat aloud.';
       this.renderPronounce();
     });
 
@@ -813,6 +815,17 @@ export class DeutschLabController {
   }
 
   private switchTab(tab: DeutschTab): void {
+    if (tab === 'examiner') {
+      const panel = this.tabPanels.get(tab)!;
+      if (!panel.dataset.loaded) {
+        panel.dataset.loaded = '1';
+        void import('./examiner').then(({ mountExaminer }) => mountExaminer(panel,(score,mode) => {
+          this.recordStudyDay();
+          this.vault.exams=[...(this.vault.exams ?? []),{scoreOutOf15:score,mode,at:Date.now()}].slice(-20);
+          saveVault(this.vault);
+        })).catch(() => { delete panel.dataset.loaded; this.toast('Could not load the examiner.'); });
+      }
+    }
     this.activeTab = tab;
     for (const [id, btn] of this.tabButtons.entries()) {
       btn.setAttribute('aria-selected', String(id === tab));
@@ -937,7 +950,7 @@ export class DeutschLabController {
     this.blitzRuleEl.classList.remove('hidden');
 
     if (this.autoSpeakBlitz) {
-      this.speak(`${noun.article} ${noun.noun}`, 0.9);
+      this.speak(`${noun.article} ${noun.noun}`, 1);
     }
 
     this.blitzNextBtn.textContent =
@@ -1074,36 +1087,22 @@ export class DeutschLabController {
   }
 
   private speak(text: string, rate = 1): void {
-    synth.tick(rate < 1 ? 0.96 : 1.18);
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      synth.pop();
-      this.startMeterPulse();
-      globalThis.setTimeout(() => this.stopMeterPulse(), 850);
-      this.toast(`Phonetic cue active · "${text}"`);
+      this.toast('Speech synthesis is unavailable in this browser.');
       return;
     }
     this.stopSpeech();
-    try {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'de-DE';
-      utter.rate = rate;
-      const voices = window.speechSynthesis.getVoices();
-      const deVoice = pickGermanVoice(voices);
-      if (deVoice) utter.voice = deVoice;
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'de-DE';
+    utter.rate = rate;
+    const voices = window.speechSynthesis.getVoices();
+    const deVoice = pickGermanVoice(voices);
+    if (deVoice) utter.voice = deVoice;
 
-      this.startMeterPulse();
-      utter.onend = () => this.stopMeterPulse();
-      utter.onerror = () => {
-        synth.pop();
-        this.stopMeterPulse();
-        this.toast(`Visual cue · "${text}"`);
-      };
-      window.speechSynthesis.speak(utter);
-    } catch {
-      synth.pop();
-      this.stopMeterPulse();
-      this.toast(`Visual cue · "${text}"`);
-    }
+    this.startMeterPulse();
+    utter.onend = () => this.stopMeterPulse();
+    utter.onerror = () => this.stopMeterPulse();
+    window.speechSynthesis.speak(utter);
   }
 
   private stopSpeech(): void {
@@ -1127,7 +1126,7 @@ export class DeutschLabController {
       });
       return;
     }
-    this.meterTimer = window.setInterval(() => {
+    this.meterTimer = visibleInterval(() => {
       this.meterBars.forEach((b) => {
         b.style.height = `${4 + Math.floor(Math.random() * 18)}px`;
       });
@@ -1136,7 +1135,7 @@ export class DeutschLabController {
 
   private stopMeterPulse(): void {
     if (this.meterTimer !== null) {
-      window.clearInterval(this.meterTimer);
+      this.meterTimer();
       this.meterTimer = null;
     }
     this.meterBarsWrap?.classList.remove('is-active');
@@ -1443,6 +1442,7 @@ export class DeutschLabController {
     const lastStudyDate = typeof raw.lastStudyDate === 'string' ? raw.lastStudyDate.slice(0, 10) : '';
 
     this.vault = {
+      exams: Array.from(new Map([...validScores(raw.exams), ...validScores(this.vault.exams)].map(v=>[v.at,v])).values()).sort((a,b)=>a.at-b.at).slice(-20),
       masteredIds: mergedIds,
       weakMap,
       streakDays: Math.max(this.vault.streakDays, streakDays),

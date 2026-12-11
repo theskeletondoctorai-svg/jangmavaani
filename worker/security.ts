@@ -121,26 +121,41 @@ export function withSecurityHeaders(
   });
 }
 
+export async function boundedBody(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (Number(request.headers.get('Content-Length')) > limit) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) { void reader.cancel(); return null; }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+  return out;
+}
+
 export async function readBoundedJson<T>(
   request: Request,
   maxBytes = 2048
 ): Promise<
   { ok: true; data: T } | { ok: false; status: number; error: string }
 > {
-  const cl = request.headers.get('Content-Length');
-  if (cl && Number(cl) > maxBytes) {
-    return { ok: false, status: 413, error: 'Request payload too large.' };
-  }
-  const raw = await request.text();
-  if (raw.length > maxBytes) {
-    return { ok: false, status: 413, error: 'Request payload too large.' };
-  }
-  if (!raw.trim()) {
-    return { ok: true, data: {} as T };
-  }
   try {
-    return { ok: true, data: JSON.parse(raw) as T };
+    const bytes = await boundedBody(request, maxBytes);
+    if (!bytes) return { ok: false, status: 413, error: 'Request payload too large.' };
+    const raw = new TextDecoder().decode(bytes).trim();
+    const data = raw ? JSON.parse(raw) : {};
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error();
+    return { ok: true, data };
   } catch {
-    return { ok: false, status: 400, error: 'Invalid JSON request body.' };
+    return { ok: false, status: 400, error: 'Expected a JSON object.' };
   }
 }

@@ -22,7 +22,6 @@ interface LocalStrip {
 export class ThermalBoothController {
   private rtc: RoomRtcEngine;
   private toast: (msg: string) => void;
-  private onShareToDm?: (file: File, caption: string) => void;
   private dialog: HTMLDialogElement;
 
   private previewCanvas!: HTMLCanvasElement;
@@ -63,14 +62,9 @@ export class ThermalBoothController {
   private localTray: LocalStrip[] = [];
   private roomWall: ThermalStrip[] = [];
 
-  constructor(
-    rtc: RoomRtcEngine,
-    toast: (msg: string) => void,
-    onShareToDm?: (file: File, caption: string) => void
-  ) {
+  constructor(rtc: RoomRtcEngine, toast: (msg: string) => void) {
     this.rtc = rtc;
     this.toast = toast;
-    this.onShareToDm = onShareToDm;
     this.video = document.createElement('video');
     this.video.playsInline = true;
     this.video.muted = true;
@@ -502,11 +496,6 @@ export class ThermalBoothController {
         }
         this.triggerFlash();
         synth.shutterClick();
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          try {
-            navigator.vibrate(8);
-          } catch {}
-        }
         shots.push(this.captureSingleFrame());
         if (i < count - 1) await new Promise((r) => window.setTimeout(r, 380));
       }
@@ -591,7 +580,9 @@ export class ThermalBoothController {
           a.click();
         });
 
-        actions.appendChild(dlBtn);
+        const dm = this.el('button', 'btn-glass', 'Send to @friend');
+        dm.onclick = () => { void import('./send-print').then(m => m.sendPrint(item.blob)); };
+        actions.append(dlBtn, dm);
 
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
           const shareBtn = this.el('button', 'btn-glass', 'Share');
@@ -614,19 +605,6 @@ export class ThermalBoothController {
           postBtn.style.padding = '0 12px';
           postBtn.addEventListener('click', () => this.postStripToWall(item));
           actions.appendChild(postBtn);
-        }
-
-        if (this.onShareToDm) {
-          const dmBtn = this.el('button', 'btn-glass', 'Send to @friend');
-          dmBtn.type = 'button';
-          dmBtn.style.minHeight = '48px';
-          dmBtn.style.padding = '0 12px';
-          dmBtn.addEventListener('click', () => {
-            synth.tap(8);
-            const file = new File([item.blob], `thermal-${item.id}.png`, { type: 'image/png' });
-            this.onShareToDm?.(file, item.caption);
-          });
-          actions.appendChild(dmBtn);
         }
 
         card.append(img, meta, actions);

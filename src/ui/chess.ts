@@ -1,3 +1,4 @@
+import { visibleInterval } from './visible-interval';
 import '../styles/chess.css';
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'chess.js';
 import { Chess3DArena, type ChessBoardSquareState, type ChessMoveVisual } from '../three/chess-3d';
@@ -42,50 +43,7 @@ function formatClock(ms: number, preset: ChessClockPreset): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-export interface ChessStatsMemory {
-  wins: number;
-  losses: number;
-  draws: number;
-  gamesPlayed: number;
-  lastPlayedAt: number;
-}
-
-const CHESS_STATS_KEY = 'jv.chess.stats.v1';
-
-export function loadChessStats(): ChessStatsMemory {
-  try {
-    const raw = JSON.parse(localStorage.getItem(CHESS_STATS_KEY) ?? 'null') as Partial<ChessStatsMemory> | null;
-    if (raw && typeof raw === 'object') {
-      return {
-        wins: typeof raw.wins === 'number' && raw.wins >= 0 ? Math.floor(raw.wins) : 0,
-        losses: typeof raw.losses === 'number' && raw.losses >= 0 ? Math.floor(raw.losses) : 0,
-        draws: typeof raw.draws === 'number' && raw.draws >= 0 ? Math.floor(raw.draws) : 0,
-        gamesPlayed:
-          typeof raw.gamesPlayed === 'number' && raw.gamesPlayed >= 0
-            ? Math.floor(raw.gamesPlayed)
-            : 0,
-        lastPlayedAt:
-          typeof raw.lastPlayedAt === 'number' && raw.lastPlayedAt >= 0
-            ? Math.floor(raw.lastPlayedAt)
-            : 0,
-      };
-    }
-  } catch {
-    // Ignore storage error
-  }
-  return { wins: 0, losses: 0, draws: 0, gamesPlayed: 0, lastPlayedAt: 0 };
-}
-
-function saveChessStats(stats: ChessStatsMemory): void {
-  try {
-    localStorage.setItem(CHESS_STATS_KEY, JSON.stringify(stats));
-  } catch {
-    // Ignore
-  }
-  document.dispatchEvent(
-    new CustomEvent('jv:memory-dirty', { detail: { section: 'chess', data: stats } })
-  );
-}
+import { saveChessStats, loadChessStats, type ChessStatsMemory } from '../net/chess-memory';
 
 export class ChessController {
   private rtc: RoomRtcEngine;
@@ -148,7 +106,7 @@ export class ChessController {
 
   private roomState: ChessRoomState | null = null;
   private roomServerOffsetMs = 0;
-  private clockTimer: number | null = null;
+  private clockTimer: (()=>void) | null = null;
   private botTimer: number | null = null;
   private recordedOutcome = false;
 
@@ -159,6 +117,17 @@ export class ChessController {
   }
 
   private wireUi(): void {
+    const review = document.querySelector<HTMLButtonElement>('#reviewChess')!;
+    const output = document.getElementById('chessReviewText')!;
+    review.onclick = async () => {
+      review.disabled=true; output.textContent='Reviewing moves…';
+      try {
+        const pgn=this.chess.pgn({maxWidth:0}).replace(/\[[^\]]*\]/g,'').trim();
+        const r=await fetch('/api/ash',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'Review this PGN in three bullets: turning point, best move missed, one concrete next-game tip. '+pgn})});
+        const data=await r.json();
+        output.textContent=r.ok ? data.reply : data.error || 'Review unavailable.';
+      } catch { output.textContent='Could not reach ASH.'; } finally { review.disabled=false; }
+    };
     this.dialog.addEventListener('close', () => {
       this.cleanupOnClose();
     });
@@ -329,7 +298,7 @@ export class ChessController {
     }
 
     if (this.clockTimer === null) {
-      this.clockTimer = window.setInterval(() => this.renderClocks(), 250);
+      this.clockTimer = visibleInterval(() => this.renderClocks(), 250);
     }
 
     this.render();
@@ -338,7 +307,7 @@ export class ChessController {
 
   private cleanupOnClose(): void {
     if (this.clockTimer !== null) {
-      clearInterval(this.clockTimer);
+      this.clockTimer();
       this.clockTimer = null;
     }
     if (this.botTimer !== null) {
@@ -379,7 +348,8 @@ export class ChessController {
       if (prevMoveCount > nextState.moveCount) {
       this.recordedOutcome = false;
     }
-    const anim = this.applyRoomState(nextState, nextState.moveCount > prevMoveCount);
+      const anim = this.applyRoomState(nextState, nextState.moveCount > prevMoveCount);
+      this.maybeRecordOutcome();
       if (this.dialog.open) {
         this.syncArenaBoard(anim);
         this.render();
@@ -684,6 +654,7 @@ export class ChessController {
     this.renderTrays();
     this.renderClocks();
     this.maybeRecordOutcome();
+    document.getElementById('reviewChess')!.hidden = this.chess.history().length < 6 && !this.recordedOutcome && !this.chess.isGameOver() && !(this.mode === 'room' && this.roomState && !['waiting','active'].includes(this.roomState.status));
   }
 
   private maybeRecordOutcome(): void {
@@ -703,7 +674,7 @@ export class ChessController {
       if (this.roomState.winner === 'draw') stats.draws += 1;
       else if (this.roomState.winner === mySeat) stats.wins += 1;
       else stats.losses += 1;
-      saveChessStats(stats);
+      this.saveOutcome(stats);
       return;
     }
 
@@ -726,9 +697,14 @@ export class ChessController {
     } else {
       stats.draws += 1;
     }
-    saveChessStats(stats);
+    this.saveOutcome(stats);
   }
 
+  private saveOutcome(stats: ChessStatsMemory) {
+    const status = this.mode === 'room' ? this.roomState?.status : this.localOverStatus || this.chess.pgn().split(' ').pop();
+    stats.recentGames = [...(stats.recentGames ?? []), String(status) + ' · ' + this.chess.history().slice(-8).join(' ')].slice(-5);
+    saveChessStats(stats);
+  }
   private renderTrays(): void {
     const cap = computeCaptured(this.chess);
     const wScore = cap.b.reduce((sum, p) => sum + PIECE_VALUES[p], 0);

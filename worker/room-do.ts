@@ -1,3 +1,4 @@
+import { emptyStage, updateStage, type StageState } from './stage-protocol';
 import { DurableObject } from 'cloudflare:workers';
 import {
   applyChessPacket,
@@ -208,6 +209,15 @@ export interface RoomEnv {
  * Per-room Durable Object managing WebSocket signaling, slot assignment (1..10), and presence.
  */
 export class RoomSessionDO extends DurableObject<RoomEnv> {
+  private stage = emptyStage();
+  private stageRates = new Map<string, { window: number; count: number }>();
+  constructor(ctx: DurableObjectState, env: RoomEnv) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.stage = await ctx.storage.get<StageState>('stage') ?? emptyStage();
+      this.chessState = await ctx.storage.get<ChessRoomState>('chess') ?? createInitialChessRoomState();
+    });
+  }
   private thermalWall: ThermalStrip[] = [];
   private chessState: ChessRoomState = createInitialChessRoomState();
 
@@ -275,6 +285,7 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
           slot: p.meta.slot,
           name: p.meta.name,
         })),
+        stage: this.stage, serverNow: Date.now(),
         thermalWall: this.thermalWall,
         chessState: this.chessState,
       })
@@ -374,11 +385,32 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
       return;
     }
 
+    if (typeof data.type === 'string' && /^(?:blueprint|sprint):/.test(data.type)) {
+      if (message.length > 768) return;
+      const now = Date.now();
+      const window = Math.floor(now / 1000);
+      let rate = this.stageRates.get(sender.peerId);
+      if (rate?.window !== window) {
+        rate = { window, count: 0 };
+        this.stageRates.set(sender.peerId, rate);
+      }
+      if (++rate.count > 16) return;
+      const event = updateStage(this.stage, data, sender.peerId, now);
+      if (!event) return;
+      const serialized = JSON.stringify(event);
+      this.ctx.storage.put('stage', this.stage);
+      for (const peer of this.getPeers()) {
+        try { peer.ws.send(serialized); } catch { /* Closing peer */ }
+      }
+      return;
+    }
+
     if (data.type === 'chess') {
       if (message.length > 2048) return;
       const next = applyChessPacket(this.chessState, data, sender);
       if (!next) return;
       this.chessState = next;
+      this.ctx.storage.put('chess', next);
       const packet = JSON.stringify({
         type: 'chess',
         state: this.chessState,
@@ -441,13 +473,17 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     if (!sender) return;
 
     const remaining = this.getPeers().filter((p) => p.meta.peerId !== sender.peerId);
+    this.stageRates.delete(sender.peerId);
     if (remaining.length === 0) {
+      this.stage = emptyStage();
+      this.ctx.storage.delete(['stage','chess']);
       this.thermalWall = [];
       this.chessState = createInitialChessRoomState();
     } else {
       const vacated = vacateChessSeat(this.chessState, sender.peerId);
       if (vacated) {
         this.chessState = vacated;
+        this.ctx.storage.put('chess', vacated);
         const chessUpdate = JSON.stringify({
           type: 'chess',
           state: this.chessState,

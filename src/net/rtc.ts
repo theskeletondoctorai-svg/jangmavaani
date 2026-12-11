@@ -1,3 +1,4 @@
+import { RoomStage } from './room-stage';
 import { buildSignalingWsUrl, fetchIceServers } from './api';
 import type { ConnectionStatus, RoomMember, VideoQuality } from '../types';
 
@@ -15,6 +16,56 @@ export interface RtcCallbacks {
 }
 
 export class RoomRtcEngine {
+  readonly stage = new RoomStage();
+  spatial = false;
+  readonly positions = new Map<string, [number, number]>();
+  private routes = new Map<string, { node: PannerNode | StereoPannerNode; gain: GainNode }>();
+  async setSpatial(on: boolean) {
+    if (on) {
+      const ctx = this.getAudioContext();
+      await ctx.resume();
+      if (ctx.state !== 'running') throw Error('Tap again to unlock audio.');
+    }
+    this.spatial = on;
+    for (const member of this.members.values()) this.routeSpatial(member);
+  }
+  isSpatial(id: string) { return this.routes.has(id); }
+  setPosition(id: string, x: number, y: number) {
+    this.positions.set(id, [x,y]);
+    const node = this.routes.get(id)?.node;
+    if (!node) return;
+    if ('pan' in node) node.pan.value = x;
+    else node.setPosition(x*2, 0, y*2 - 0.01);
+  }
+  setPeerVolume(id: string, volume: number) {
+    const route = this.routes.get(id);
+    if (route) route.gain.gain.value = volume;
+  }
+  private clearRoute(id: string) {
+    const route = this.routes.get(id);
+    if (!route) return;
+    try { this.members.get(id)?.audioSource?.disconnect(route.node); } catch { /* Replaced stream */ }
+    route.node.disconnect(); route.gain.disconnect(); this.routes.delete(id);
+  }
+  private routeSpatial(member: RoomMember) {
+    const id = member.peerId;
+    this.clearRoute(id);
+    const ctx = this.audioCtx;
+    if (this.spatial && ctx && member.audioSource) {
+      try {
+        let node: PannerNode | StereoPannerNode;
+        try {
+          node = ctx.createPanner(); node.panningModel = 'HRTF'; node.distanceModel = 'inverse';
+        } catch { node = ctx.createStereoPanner(); }
+        const gain = ctx.createGain(); gain.gain.value = member.volume;
+        member.audioSource.connect(node); node.connect(gain); gain.connect(ctx.destination);
+        this.routes.set(id,{node,gain});
+        this.setPosition(id,...(this.positions.get(id) ?? [0,0]));
+      } catch { this.clearRoute(id); }
+    }
+    if (member.stream) this.cb.onRemoteStream(member, member.stream);
+  }
+
   joined = false;
   joining = false;
   generation = 0;
@@ -583,6 +634,7 @@ export class RoomRtcEngine {
         if (Array.isArray(msg.thermalWall)) {
           this.cb.onWsPacket?.({ type: 'thermal-wall', strips: msg.thermalWall });
         }
+        if (msg.stage) this.cb.onWsPacket?.({ type: 'stage:snapshot', stage: msg.stage, now: msg.serverNow });
         if (msg.chessState && typeof msg.chessState === 'object') {
           this.cb.onWsPacket?.({ type: 'chess', state: msg.chessState, serverNow: Date.now() });
         }
@@ -592,7 +644,7 @@ export class RoomRtcEngine {
         return;
       }
 
-      if (msg.type === 'deutsch' || msg.type === 'thermal' || msg.type === 'chess') {
+      if (/^(blueprint|sprint):/.test(String(msg.type)) || msg.type === 'deutsch' || msg.type === 'thermal' || msg.type === 'chess') {
         this.cb.onWsPacket?.(msg);
         return;
       }
@@ -826,7 +878,7 @@ export class RoomRtcEngine {
           // Ignore
         }
       }
-      this.cb.onRemoteStream(m, stream);
+      this.routeSpatial(m);
       this.cb.onMembersChange();
     };
 
@@ -1015,6 +1067,7 @@ export class RoomRtcEngine {
   private removeMember(peerId: string): void {
     const m = this.members.get(peerId);
     if (!m) return;
+    this.clearRoute(peerId); this.positions.delete(peerId);
     this.members.delete(peerId);
     try {
       m.audioSource?.disconnect();
@@ -1104,6 +1157,9 @@ export class RoomRtcEngine {
   }
 
   leave(): void {
+    this.stage.reset();
+    for (const id of this.routes.keys()) this.clearRoute(id);
+    this.positions.clear(); this.spatial = false;
     this.generation++;
     this.micSeq++;
     this.camSeq++;

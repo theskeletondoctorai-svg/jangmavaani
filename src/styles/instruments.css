@@ -1,0 +1,146 @@
+dialog.instrument-panel {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid #324555;
+  border-radius: 1rem;
+  background: #0b1016;
+  color: #e9f1f5;
+  box-shadow:
+    inset 0 1px #40505c,
+    0 1.5rem 5rem #0009;
+  overflow-y: auto;
+}
+.instrument-panel header,
+.panel-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.instrument-panel header {
+  border-bottom: 1px solid #263742;
+  padding-bottom: 0.75rem;
+  margin-bottom: 1rem;
+}
+.instrument-panel h2 {
+  font-size: clamp(1.25rem, 4vw, 1.7rem);
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.instrument-panel button,
+.examiner-panel button {
+  margin: 0.2rem;
+}
+.instrument-panel [aria-pressed="true"] {
+  color: #38bdf8;
+  border-color: #38bdf8;
+}
+.instrument-panel > canvas {
+  display: block;
+  width: 100%;
+  margin: 0.75rem 0;
+  touch-action: none;
+  border: 1px solid #354956;
+  border-radius: 0.4rem;
+}
+.instrument-panel section canvas {
+  display: block;
+  width: min(16rem, 100%);
+  margin: 1rem auto;
+}
+.instrument-panel label,
+.examiner-panel label {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.7rem 0;
+  color: #c3d1da;
+  font-weight: 600;
+}
+.instrument-panel input,
+.instrument-panel select,
+.examiner-panel select,
+.examiner-panel textarea {
+  background: #06080b;
+  color: #edf2f6;
+  border: 1px solid #3a4e60;
+  padding: 0.65rem;
+  border-radius: 0.5rem;
+  width: 100%;
+}
+.examiner-panel {
+  padding: 1rem;
+}
+.examiner-panel [hidden],
+[hidden].instrument-panel {
+  display: none !important;
+}
+.examiner-panel section,
+#chessReviewText {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.acoustic-stage {
+  position: relative;
+  isolation: isolate;
+  width: min(23rem, 85%);
+  aspect-ratio: 1;
+  margin: 1rem auto;
+  border-radius: 50%;
+  border: 1px solid #38bdf8;
+  background:
+    repeating-radial-gradient(
+      circle,
+      transparent 0 15%,
+      #243746 15.5% 16%,
+      transparent 16.5% 20%
+    ),
+    #06080b;
+  display: grid;
+  place-items: center;
+  color: #00f0a0;
+}
+.acoustic-stage button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: #172634;
+  color: #eff9ff;
+  border-radius: 0.5rem;
+  border: 1px solid #38bdf8;
+  touch-action: none;
+  cursor: grab;
+}
+.sprint-clock {
+  display: block;
+  padding: 1rem 0;
+  font:
+    600 2.3rem "JetBrains Mono Variable",
+    monospace;
+  color: #00f0a0;
+  font-variant-numeric: tabular-nums;
+}
+html body input:not([type="range"]),
+html body textarea {
+  font-size: max(16px, 1em) !important;
+}
+html body button,
+html body input:not([type="hidden"]),
+html body textarea,
+html body select {
+  min-height: 48px;
+  min-width: 48px;
+}
+@media (max-width: 600px) {
+  dialog.instrument-panel,
+  dialog#commsDialog,
+  dialog#deutschDialog,
+  dialog#thermalDialog {
+    max-height: 100dvh;
+    padding-top: max(1rem, env(safe-area-inset-top));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+}

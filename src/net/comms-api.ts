@@ -5,7 +5,7 @@ export interface AuthUserProfile {
   username: string;
   displayName: string;
   online: boolean;
-  status?: 'online' | 'in_room' | 'offline';
+  status?: 'online' | 'in_room' | 'chess_match' | 'watch_party' | 'german_drill' | 'offline';
   roomCode?: string | null;
   friendStatus?: FriendStatus;
 }
@@ -118,13 +118,13 @@ export async function logoutAccount(): Promise<void> {
 }
 
 export async function saveUserMemory(
-  patch: Partial<UserMemoryData>
+  patch: Partial<UserMemoryData>, owner?:string
 ): Promise<{ memory: UserMemoryData }> {
   const res = await fetch('/api/me/memory', {
     method: 'PUT',
     credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(patch),
+    body: JSON.stringify({...patch, owner}),
   });
   return readJsonOrThrow<{ memory: UserMemoryData }>(res);
 }
@@ -164,7 +164,7 @@ export async function sendDmMessage(
   payload:
     | { kind: 'text'; body: string; replyToId?: string }
     | { kind: 'image'; mediaKey: string; body?: string; replyToId?: string }
-    | { kind: 'room_invite'; roomCode: string }
+    | { kind: 'room_invite'; roomCode: string; chess?: boolean }
 ): Promise<{ message: DmMessage }> {
   const res = await fetch(`/api/messages/${encodeURIComponent(username)}`, {
     method: 'POST',
@@ -230,7 +230,7 @@ export async function removeFriend(username: string): Promise<{ status: string }
 
 export async function compressImageForDm(file: File): Promise<File> {
   const maxBytes = 295 * 1024;
-  const bitmap = await createImageBitmap(file).catch(() => null);
+  const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(file).catch(() => null) : null;
   if (!bitmap) {
     if (file.size <= maxBytes) return file;
     throw new Error('Could not decode image file under 300 KB.');
@@ -252,14 +252,14 @@ export async function compressImageForDm(file: File): Promise<File> {
           canvas.toBlob(resolve, 'image/webp', q)
         );
         if (blob && blob.size > 0 && blob.size <= maxBytes) {
-          return new File([blob], 'photo.webp', { type: 'image/webp' });
+          return new File([blob], blob.type === 'image/png' ? 'photo.png' : 'photo.webp', { type: blob.type });
         }
       }
-      const jpgFallback = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, 'image/jpeg', 0.56)
+      const pngFallback = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/png')
       );
-      if (jpgFallback && jpgFallback.size > 0 && jpgFallback.size <= maxBytes) {
-        return new File([jpgFallback], 'photo.jpg', { type: 'image/jpeg' });
+      if (pngFallback && pngFallback.size > 0 && pngFallback.size <= maxBytes) {
+        return new File([pngFallback], 'photo.png', { type: 'image/png' });
       }
     }
     throw new Error('Image is still over 300 KB after compression.');

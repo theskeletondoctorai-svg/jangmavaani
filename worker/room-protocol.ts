@@ -1,4 +1,5 @@
 export const ROOM_IDLE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export { updateStage, emptyStage } from './stage-protocol.ts';
 import { Chess } from 'chess.js';
 
 export const MAX_ROOM_PEERS = 10;

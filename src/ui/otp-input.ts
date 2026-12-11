@@ -141,8 +141,6 @@ export function createOtpInput(
     },
     tune(slot, digit) {
       inputs[slot].value = String(digit);
-      springOtpBox(inputs[slot]);
-      synth.tap(8);
       emit(false);
     },
     clear() {

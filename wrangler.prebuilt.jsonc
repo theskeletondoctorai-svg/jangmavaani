@@ -1,0 +1,66 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jangamavaani",
+  "main": "compiled/index.js",
+  "compatibility_date": "2025-03-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ROOM_REGISTRY",
+        "class_name": "RoomRegistryDO"
+      },
+      {
+        "name": "ROOM_SESSION",
+        "class_name": "RoomSessionDO"
+      },
+      {
+        "name": "RATE_LIMITER",
+        "class_name": "RateLimiterDO"
+      },
+      {
+        "name": "USER_HUB_DO",
+        "class_name": "UserHubDO"
+      }
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jangamavaani-db",
+      "database_id": "b22f624e-dd3c-4b8b-a9d6-936c660fa00c",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "RoomRegistryDO",
+        "RoomSessionDO",
+        "RateLimiterDO"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "UserHubDO"
+      ]
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": true
+  },
+  "no_bundle": true
+}

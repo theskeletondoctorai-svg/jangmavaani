@@ -22,7 +22,7 @@ import {
   type UserRow,
 } from './auth.ts';
 import type { RateCheckResult } from './rate-limit.ts';
-import { readBoundedJson } from './security.ts';
+import { boundedBody, readBoundedJson } from './security.ts';
 import type { HubPresenceInfo } from './user-hub-do.ts';
 
 export interface MessengerEnv {
@@ -422,42 +422,18 @@ export async function handleMessengerAndAuthRoutes(
       return respond(Response.json({ error: 'Invalid memory payload.' }, { status: 400 }));
     }
 
-    const currentRow = await env.DB.prepare(
-      `SELECT german_progress_json, chess_stats_json, preferences_json FROM user_memory WHERE user_id = ?`
-    )
-      .bind(user.id)
-      .first<{
-        german_progress_json: string;
-        chess_stats_json: string;
-        preferences_json: string;
-      }>();
-    const current = parseStoredMemoryRow(currentRow);
-    const merged = {
-      german: patch.german ? { ...current.german, ...patch.german } : current.german,
-      chess: patch.chess ? { ...current.chess, ...patch.chess } : current.chess,
-      preferences: patch.preferences
-        ? { ...current.preferences, ...patch.preferences }
-        : current.preferences,
-    };
-    const now = Date.now();
-    await env.DB.prepare(
-      `INSERT INTO user_memory (user_id, german_progress_json, chess_stats_json, preferences_json, updated_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET
-         german_progress_json = excluded.german_progress_json,
-         chess_stats_json = excluded.chess_stats_json,
-         preferences_json = excluded.preferences_json,
-         updated_at = excluded.updated_at`
-    )
-      .bind(
-        user.id,
-        JSON.stringify(merged.german),
-        JSON.stringify(merged.chess),
-        JSON.stringify(merged.preferences),
-        now
-      )
-      .run();
-
+    const owner = (parsed.data as {owner?:unknown}).owner;
+    if (owner !== undefined && owner !== user.id) return respond(Response.json({error:'Account changed.'},{status:409}));
+    const row = await env.DB.prepare(
+      `INSERT INTO user_memory (user_id,german_progress_json,chess_stats_json,preferences_json,updated_at)
+       VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET
+       german_progress_json=json_patch(german_progress_json,excluded.german_progress_json),
+       chess_stats_json=json_patch(chess_stats_json,excluded.chess_stats_json),
+       preferences_json=json_patch(preferences_json,excluded.preferences_json), updated_at=excluded.updated_at
+       RETURNING german_progress_json,chess_stats_json,preferences_json`
+    ).bind(user.id,JSON.stringify(patch.german ?? {}),JSON.stringify(patch.chess ?? {}),JSON.stringify(patch.preferences ?? {}),Date.now())
+      .first<{german_progress_json:string;chess_stats_json:string;preferences_json:string}>();
+    const merged = parseStoredMemoryRow(row);
     return respond(
       Response.json({ memory: merged }, { headers: { 'Cache-Control': 'no-store' } })
     );
@@ -745,7 +721,9 @@ export async function handleMessengerAndAuthRoutes(
 
     let formData: FormData;
     try {
-      formData = await request.formData();
+      const body = await boundedBody(request, MAX_MEDIA_UPLOAD_BYTES + 32_768);
+      if (!body) return respond(Response.json({ error: 'Image is too large.' }, { status: 413 }));
+      formData = await new Response(body, { headers: request.headers }).formData();
     } catch {
       return respond(Response.json({ error: 'Invalid multipart upload.' }, { status: 400 }));
     }
@@ -802,34 +780,20 @@ export async function handleMessengerAndAuthRoutes(
       return respond(Response.json({ error: 'Not found.' }, { status: 404 }));
     }
 
-    const authorizedMsg = await env.DB.prepare(
-      `SELECT m.id
-       FROM messages m
-       JOIN conversations c ON c.id = m.conversation_id
-       WHERE m.media_key = ? AND (c.user_a = ? OR c.user_b = ?)
-       LIMIT 1`
-    )
-      .bind(key, user.id, user.id)
-      .first<{ id: string }>();
-
-    if (!authorizedMsg) {
-      return respond(Response.json({ error: 'Forbidden.' }, { status: 403 }));
-    }
-
     const blob = await env.DB.prepare(
-      `SELECT mime_type, data_b64 FROM media_blobs WHERE media_key = ?`
-    )
-      .bind(key)
-      .first<{ mime_type: string; data_b64: string }>();
-    if (!blob) {
-      return respond(Response.json({ error: 'Media expired or not found.' }, { status: 404 }));
-    }
+      `SELECT mime_type, data_b64 FROM media_blobs AS media
+       WHERE media.media_key = ? AND (media.uploader_id = ? OR EXISTS (
+         SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
+         WHERE m.media_key = media.media_key AND (c.user_a = ? OR c.user_b = ?)
+       ))`
+    ).bind(key, user.id, user.id, user.id).first<{ mime_type: string; data_b64: string }>();
+    if (!blob) return respond(Response.json({ error: 'Forbidden.' }, { status: 403 }));
 
     const rawBytes = base64ToBytes(blob.data_b64);
     const headers = new Headers();
     headers.set('Content-Type', blob.mime_type);
     headers.set('Content-Length', String(rawBytes.byteLength));
-    headers.set('Cache-Control', 'private, max-age=3600');
+    headers.set('Cache-Control', 'private, no-store');
     headers.set('X-Content-Type-Options', 'nosniff');
     return respond(new Response(rawBytes, { status: 200, headers }));
   }
@@ -1100,6 +1064,7 @@ export async function handleMessengerAndAuthRoutes(
       const parsed = await readBoundedJson<{
         kind?: unknown;
         body?: unknown;
+        chess?: unknown;
         mediaKey?: unknown;
         roomCode?: unknown;
         replyToId?: unknown;
@@ -1152,7 +1117,7 @@ export async function handleMessengerAndAuthRoutes(
           return respond(Response.json({ error: `Room ${rawCode} is not active.` }, { status: 404 }));
         }
         roomCode = rawCode;
-        bodyText = `Join my Jangamavaani room ${rawCode}`;
+        bodyText = parsed.data.chess === true ? `Chess challenge · Room ${rawCode}` : `Join my Jangamavaani room ${rawCode}`;
       } else {
         return respond(Response.json({ error: 'Unsupported message kind.' }, { status: 400 }));
       }

@@ -1,12 +1,15 @@
 # Jangamavani
 
-> Private 4-digit audio, video, chat, chess, and German study rooms for closed circles—no accounts, no downloads, and automatic 15-minute idle expiry.
+> Private 4-digit audio, video, chat, chess, and German study rooms for closed circles with optional accounts, and automatic 15-minute idle expiry.
 
 ## Canonical URL
 - https://jangamavaani.theskeletondoctorai.workers.dev/
 
 ## Creator
 - **ASH** — Creator and engineer of Jangamavani Signal Studio.
+
+## Version 5
+Guests can join by room code and position voices on the spatial stage. The room shares vector blueprints, study sprints and live spectator chess. Focus radio synthesizes ambient sound locally. ASH reviews games and evaluates Goethe A1/A2 speaking and writing practice. Signed-in users can sync progress, send thermal prints and invite friends to rooms or chess matches. Command-K or Control-K opens the command palette.
 
 ## Core Capabilities
 - **4-Digit Collision-Safe Rooms:** Generates non-trivial 4-digit codes (`1000`–`9999`) backed by Cloudflare Durable Objects with 15-minute automatic idle expiry and per-IP brute-force protection (max 5 failed attempts per minute, HTTP 429).

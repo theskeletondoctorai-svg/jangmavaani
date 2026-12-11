@@ -4,17 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" content="#06080B" />
-  <meta name="description" content="Jangamavani — private 4-digit rooms for voice, video, chat, chess, and Deutsch Lab. Zero accounts and 15-minute auto-expiry." />
+  <meta name="description" content="Guest 4-digit rooms with spatial voice, shared blueprints, focus radio and chess. Practice Goethe German with ASH or share thermal prints with friends." />
   <meta name="author" content="ASH" />
   <title>Jangamavaani Signal Studio · Private 4-Digit Rooms</title>
   <link rel="canonical" href="https://jangamavaani.theskeletondoctorai.workers.dev/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://jangamavaani.theskeletondoctorai.workers.dev/" />
   <meta property="og:title" content="Jangamavaani Signal Studio · Private 4-Digit Rooms" />
-  <meta property="og:description" content="Open a collision-safe 4-digit room in seconds. Peer-to-peer audio, video, chat, polls, chess, and Deutsch Lab." />
+  <meta property="og:description" content="Guest 4-digit rooms with spatial voice, shared blueprints, focus radio and chess. Practice Goethe German with ASH or share thermal prints with friends." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Jangamavaani Signal Studio · Private 4-Digit Rooms" />
-  <meta name="twitter:description" content="Open a collision-safe 4-digit room in seconds for voice, video, chat, and chess." />
+  <meta name="twitter:description" content="Guest 4-digit rooms with spatial voice, shared blueprints, focus radio and chess. Practice Goethe German with ASH or share thermal prints with friends." />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
@@ -27,10 +27,12 @@
         "@type": "WebApplication",
         "name": "Jangamavani",
         "url": "https://jangamavaani.theskeletondoctorai.workers.dev/",
+        "softwareVersion": "5.0",
+        "featureList": ["Spatial audio", "Collaborative blueprint board", "Focus radio and study sprints", "Goethe examiner", "Live chess spectators and ASH review", "Thermal photo messages", "Keyboard command palette"],
         "applicationCategory": "CommunicationApplication",
         "operatingSystem": "Web, Android, iOS",
         "inLanguage": "en-IN",
-        "description": "Private 4-digit room voice, video, chat, chess, and German study app with zero accounts and 15-minute idle expiry.",
+        "description": "Guest 4-digit rooms with spatial voice, shared blueprints, focus radio and chess. Practice Goethe German with ASH or share thermal prints with friends.",
         "author": {
           "@type": "Person",
           "name": "ASH"
@@ -290,6 +292,9 @@
               <svg class="icon"><use href="#i-cam"/></svg>
               <span>Camera</span>
             </button>
+            <button id="openBoard" type="button" class="btn-glass">Blueprint board</button>
+            <button id="openFocus" type="button" class="btn-glass">Focus radio</button>
+            <button id="openSpatial" type="button" class="btn-glass">Spatial stage</button>
             <button id="openWatch" type="button" class="btn-glass">
               <svg class="icon"><use href="#i-film"/></svg>
               <span>Watch</span>
@@ -614,6 +619,8 @@
       <button id="chessFlip" type="button" class="btn-glass chess-dock-btn">Flip</button>
       <button id="chessOfferDraw" type="button" class="btn-glass chess-dock-btn">Offer Draw</button>
       <button id="chessResign" type="button" class="btn-glass chess-dock-btn">Resign</button>
+      <button id="reviewChess" type="button" class="btn-glass" hidden>Review Game with ASH</button>
+      <p id="chessReviewText" aria-live="polite"></p>
       <button id="chessNew" type="button" class="btn-accent chess-dock-btn">Rematch</button>
     </div>
 

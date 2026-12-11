@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jangamavaani-studio-2026-v3';
+const CACHE_NAME = 'jangamavaani-studio-2026-v5';
 const SHELL_URLS = [
   '/',
   '/manifest.json',
@@ -18,7 +18,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith('jangamavaani-studio-') && k !== CACHE_NAME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -32,6 +32,7 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
+  if (event.request.headers.get('Upgrade')?.toLowerCase() === 'websocket') return;
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/downloads/')) return;
 

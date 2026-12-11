@@ -9,7 +9,3 @@ STUN_URL=stun:stun.l.google.com:19302
 # TURN_URL=turn:your-turn-host.example:443?transport=tcp
 # TURN_USERNAME=
 # TURN_CREDENTIAL=
-
-# Optional Metered TURN credentials proxy (keep API key strictly in Worker secrets)
-# METERED_API_KEY=
-# METERED_APP_DOMAIN=jangamavani.metered.live

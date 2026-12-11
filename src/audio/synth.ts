@@ -107,10 +107,11 @@ class AudioSynth {
 
   /** Subtle tactile UI key click (OTP digit, button tap) */
   tap(hapticMs = 10): void {
+    if (!this.enabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     this.tick(1.15);
     if (hapticMs > 0 && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
-        navigator.vibrate(hapticMs);
+        navigator.vibrate(8);
       } catch {
         // Ignore
       }
@@ -361,9 +362,10 @@ class AudioSynth {
 
   /** Mechanical leaf-shutter snap for Thermal Snap-Strip */
   shutterClick(): void {
+    if (!this.enabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
-        navigator.vibrate(14);
+        navigator.vibrate(8);
       } catch {}
     }
     if (!this.enabled) return;
@@ -454,7 +456,7 @@ class AudioSynth {
   paperTear(): void {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
-        navigator.vibrate(12);
+        navigator.vibrate(8);
       } catch {}
     }
     if (!this.enabled) return;
@@ -488,6 +490,7 @@ class AudioSynth {
 
   /** Tactile metallic-stone clack for 3D Chess placement */
   chessMove(): void {
+    if (!this.enabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
         navigator.vibrate(8);
@@ -515,9 +518,10 @@ class AudioSynth {
 
   /** Deeper resonant thud for captures */
   chessCapture(): void {
+    if (!this.enabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
-        navigator.vibrate(12);
+        navigator.vibrate(8);
       } catch {}
     }
     if (!this.enabled) return;

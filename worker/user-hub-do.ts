@@ -1,11 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 
-export type HubPresenceStatus = 'online' | 'in_room' | 'offline';
+export type HubPresenceStatus = 'online' | 'in_room' | 'chess_match' | 'german_drill' | 'watch_party' | 'offline';
 
 interface HubAttachment {
+  seen?:number;
   userId: string;
   username: string;
-  status: 'online' | 'in_room';
+  status: Exclude<HubPresenceStatus, 'offline'>;
   roomCode: string | null;
 }
 
@@ -23,7 +24,7 @@ export class UserHubDO extends DurableObject {
     const map = new Map<string, Array<{ ws: WebSocket; meta: HubAttachment }>>();
     for (const ws of this.ctx.getWebSockets()) {
       const meta = ws.deserializeAttachment() as HubAttachment | null;
-      if (!meta?.userId) continue;
+      if (!meta?.userId || ws.readyState !== WebSocket.OPEN) continue;
       const list = map.get(meta.userId) ?? [];
       list.push({ ws, meta });
       map.set(meta.userId, list);
@@ -57,11 +58,8 @@ export class UserHubDO extends DurableObject {
     if (!list || list.length === 0) {
       return { online: false, status: 'offline', roomCode: null };
     }
-    const inRoom = list.find((item) => item.meta.status === 'in_room');
-    if (inRoom) {
-      return { online: true, status: 'in_room', roomCode: inRoom.meta.roomCode };
-    }
-    return { online: true, status: 'online', roomCode: null };
+    const active = list.find(item => item.meta.status !== 'online');
+    return { online: true, status: active?.meta.status ?? 'online', roomCode: null };
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -82,11 +80,13 @@ export class UserHubDO extends DurableObject {
       const meta: HubAttachment = {
         userId,
         username,
+        seen:Date.now(),
         status: 'online',
         roomCode: null,
       };
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment(meta);
+      if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now()+90000);
 
       try {
         server.send(
@@ -101,11 +101,7 @@ export class UserHubDO extends DurableObject {
         // Ignore
       }
 
-      this.broadcastPresence(userId, username, {
-        online: true,
-        status: 'online',
-        roomCode: null,
-      });
+      this.broadcastPresence(userId, username, this.summarizeUser(this.socketsByUser().get(userId)));
 
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -162,6 +158,7 @@ export class UserHubDO extends DurableObject {
       return;
     }
 
+    meta.seen=Date.now(); ws.serializeAttachment(meta);
     if (data.type === 'ping') {
       try {
         ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
@@ -193,21 +190,21 @@ export class UserHubDO extends DurableObject {
     }
 
     if (data.type === 'presence') {
-      const nextStatus = data.status === 'in_room' ? 'in_room' : 'online';
-      const rawCode = typeof data.roomCode === 'string' ? data.roomCode.trim() : '';
-      const roomCode = nextStatus === 'in_room' && /^\d{4}$/.test(rawCode) ? rawCode : null;
-      const updated: HubAttachment = {
-        ...meta,
-        status: roomCode ? 'in_room' : 'online',
-        roomCode,
-      };
+      const status = data.status;
+      if (status !== 'online' && status !== 'in_room' && status !== 'german_drill' && status !== 'chess_match' && status !== 'watch_party') return;
+      const updated: HubAttachment = { ...meta, status, roomCode: null };
       ws.serializeAttachment(updated);
-      this.broadcastPresence(updated.userId, updated.username, {
-        online: true,
-        status: updated.status,
-        roomCode: updated.roomCode,
-      });
+      this.broadcastPresence(updated.userId, updated.username, this.summarizeUser(this.socketsByUser().get(updated.userId)));
     }
+  }
+
+  async alarm() {
+    const now=Date.now();
+    for (const ws of this.ctx.getWebSockets()) {
+      const meta=ws.deserializeAttachment() as HubAttachment | null;
+      if (!meta?.seen || now-meta.seen > 150000) this.handleClose(ws);
+    }
+    if (this.socketsByUser().size) await this.ctx.storage.setAlarm(now+90000);
   }
 
   private handleClose(ws: WebSocket): void {

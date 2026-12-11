@@ -184,6 +184,7 @@ function buildPieceGeometries(): Record<PieceSymbol, THREE.BufferGeometry[]> {
 export class Chess3DArena {
   private container: HTMLElement;
   private callbacks: Chess3DCallbacks;
+  private moveArc = new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x38bdf8}));
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
@@ -239,6 +240,7 @@ export class Chess3DArena {
     this.callbacks = callbacks;
 
     this.scene = new THREE.Scene();
+    this.scene.add(this.moveArc);
     this.scene.background = new THREE.Color(0x06080b);
 
     const width = Math.max(container.clientWidth, 300);
@@ -449,6 +451,14 @@ export class Chess3DArena {
     if (this.disposed) return;
 
     this.lastMove = options?.lastMove ?? null;
+    this.moveArc.visible = Boolean(this.lastMove);
+    if (this.lastMove) {
+      const start=squareToWorld(this.lastMove.from), end=squareToWorld(this.lastMove.to);
+      start.y+=0.25; end.y+=0.25;
+      const apex=start.clone().lerp(end,0.5); apex.y+=start.distanceTo(end)*0.35;
+      this.moveArc.geometry.dispose();
+      this.moveArc.geometry=new THREE.BufferGeometry().setFromPoints(new THREE.QuadraticBezierCurve3(start,apex,end).getPoints(24));
+    }
     this.checkSquare = options?.checkSquare ?? null;
 
     // Clear previous piece meshes
@@ -706,6 +716,7 @@ export class Chess3DArena {
     this.checkMat.dispose();
     for (const mat of this.disposableMaterials) mat.dispose();
 
+    this.moveArc.material.dispose(); this.moveArc.geometry.dispose();
     this.renderer.dispose();
     this.container.replaceChildren();
   }

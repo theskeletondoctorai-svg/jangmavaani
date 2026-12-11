@@ -1,9 +1,12 @@
+import './styles/instruments.css';
+import type { QuickCommand } from './ui/command-palette';
 import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/jetbrains-mono';
 import './styles/main.css';
 import './styles/studio.css';
 import { synth } from './audio/synth';
 import { speakWithAshSettings } from './audio/ash-voice';
+import { setProgressUser } from './net/progress-sync';
 import { fetchMe, type AuthUserProfile } from './net/comms-api';
 import { RoomRtcEngine } from './net/rtc';
 import { LobbyUI } from './ui/lobby';
@@ -27,12 +30,14 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
   onStatusChange: (s, l) => room.setStatus(s, l),
   onMembersChange: () => {
     room.renderPeople();
+    rtc.stage.dispatchEvent(new Event('members'));
     void thermalPromise?.then((t) => t.syncRoomState()).catch(() => {});
     void ashPromise?.then((a) => a.syncTelemetry()).catch(() => {});
   },
   onRemoteStream: (m, s) => room.attachRemoteStream(m, s),
   onSpeakingChange: (i, s) => room.setSpeaking(i, s),
   onWsPacket: (p) => {
+    rtc.stage.receive(p);
     if (p.type === 'deutsch') {
       const fromId = typeof p.from === 'string' ? p.from : 'peer';
       const fromName = typeof p.fromName === 'string' ? p.fromName : 'Peer';
@@ -42,6 +47,7 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
     if (p.type === 'thermal' || p.type === 'thermal-wall') {
       if (p.type === 'thermal-wall' && Array.isArray(p.strips)) {
         pendingThermalWall = p.strips;
+        if (!thermalPromise) return;
       }
       void getThermal().then((t) => t.handleRoomPacket(p));
       return;
@@ -86,11 +92,7 @@ const getThermal = async () => {
   if (!thermalPromise) {
     thermalPromise = import('./ui/thermal-booth')
       .then(({ ThermalBoothController }) => {
-        const ctrl = new ThermalBoothController(rtc, toast, (file, caption) => {
-          void getComms()
-            .then((c) => c.openWithMediaBlob(file, caption))
-            .catch(() => toast('Could not open @username Messenger.'));
-        });
+        const ctrl = new ThermalBoothController(rtc, toast);
         if (pendingThermalWall) {
           ctrl.handleRoomPacket({ type: 'thermal-wall', strips: pendingThermalWall });
           pendingThermalWall = null;
@@ -116,11 +118,17 @@ document
       }
     };
   });
+let pendingGermanMemory: Record<string,unknown> | undefined;
 let germanPromise: Promise<import('./ui/german').DeutschLabController> | undefined;
 const getGerman = async () => {
   if (!germanPromise) {
     germanPromise = import('./ui/german')
-      .then(({ DeutschLabController }) => new DeutschLabController(rtc, toast))
+       .then(({ DeutschLabController }) => {
+        const lab = new DeutschLabController(rtc,toast);
+        if (pendingGermanMemory) lab.hydrateFromMemory(pendingGermanMemory);
+        pendingGermanMemory=undefined;
+        return lab;
+      })
       .catch((err) => {
         germanPromise = undefined;
         throw err;
@@ -135,6 +143,7 @@ const commsTriggerLabel = document.getElementById('commsTriggerLabel');
 const commsUnreadBadge = document.getElementById('commsUnreadBadge');
 
 function updateCommsHud(user: AuthUserProfile | null, unreadTotal: number): void {
+  setProgressUser(user?.id ?? null);
   if (commsTriggerLabel) {
     commsTriggerLabel.textContent = user ? `@${user.username}` : 'Sign In';
   }
@@ -150,23 +159,24 @@ const getComms = async () => {
     commsPromise = import('./ui/comms-drawer')
       .then(({ CommsDrawerController }) =>
         new CommsDrawerController({
+          ensureRoom: async () => {
+            if (!rtc.joined) {
+              const name = document.querySelector<HTMLInputElement>('#name');
+              if (name && !name.value.trim()) name.value = commsTriggerLabel?.textContent?.replace(/^@/, '') || 'Friend';
+              await lobby.createAndEnterRoom();
+            }
+            if (!rtc.joined || !rtc.code) throw Error('Could not open a room. Try again.');
+            return rtc.code;
+          },
           getRoomCode: () => (rtc.joined && rtc.code ? rtc.code : null),
           joinRoomCode: async (code) => {
             if (rtc.joined) room.leave();
             await lobby.joinRoom(code);
           },
-          startRoomAndChallenge: async () => {
-            if (!rtc.joined || !rtc.code) {
-              await lobby.createAndEnterRoom();
-            }
-            return rtc.joined && rtc.code ? rtc.code : null;
-          },
-          openChess: () => room.openChess(),
           onAuthChange: (user, _memory, unreadTotal) => updateCommsHud(user, unreadTotal),
           onSyncDeutschMemory: (german) => {
-            void getGerman()
-              .then((g) => g.hydrateFromMemory(german))
-              .catch(() => {});
+            pendingGermanMemory = german;
+            void germanPromise?.then(g => g.hydrateFromMemory(german)).catch(()=>{});
           },
           toast,
         })
@@ -188,6 +198,7 @@ commsTriggerBtn?.addEventListener('click', () => {
 
 void fetchMe()
   .then(async (me) => {
+    setProgressUser(me.user?.id ?? null);
     if (me.user) {
       updateCommsHud(me.user, 0);
       const c = await getComms();
@@ -420,19 +431,25 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ⌘K Quick Command Palette
-interface QuickCommand {
-  label: string;
-  hint: string;
-  shortcut?: string;
-  run: () => void | Promise<void>;
+let palette: Promise<() => void> | undefined;
+function toggleCommandPalette() {
+  palette ??= import('./ui/command-palette').then(m => m.makePalette(availableCommands,toast));
+  void palette.then(toggle=>toggle()).catch(()=>{palette=undefined;toast('Command palette unavailable.');});
 }
-const cmdDialog = document.getElementById('commandDialog') as HTMLDialogElement | null;
-const cmdSearch = document.getElementById('cmdSearch') as HTMLInputElement | null;
-const cmdList = document.getElementById('cmdList') as HTMLUListElement | null;
-let cmdSelectedIdx = 0;
-
+document.getElementById('openCmdBtn')?.addEventListener('click',toggleCommandPalette);
+async function roomAction(action:()=>void | Promise<void>) {
+  if (!rtc.joined) await lobby.createAndEnterRoom();
+  if (rtc.joined) await action();
+}
 function availableCommands(): QuickCommand[] {
   const list: QuickCommand[] = [
+    {label:'Goethe A1/A2 AI Examiner',hint:'Sprechen and Schreiben',run:async()=>(await getGerman()).open('examiner')},
+    {label:'3D Hardware Chess',hint:'Play or spectate',run:()=>document.getElementById('openChess')?.click()},
+    {label:'Watch Party',hint:'Watch together in a room',run:()=>roomAction(()=>document.getElementById('openWatch')?.click())},
+    {label:'Blueprint Whiteboard',hint:'Draw and print in a room',run:()=>roomAction(()=>document.getElementById('openBoard')?.click())},
+    {label:'Focus Radio',hint:'Room radio and study sprint',run:()=>roomAction(()=>document.getElementById('openFocus')?.click())},
+    {label:'Switch Chassis Finish',hint:'Titanium, Carbon, Blueprint or Gold',run:()=>document.querySelector<HTMLDialogElement>('#paletteDialog')?.showModal()},
+
     {
       label: 'Account & @username Messenger',
       hint: 'Sign in, saved memory, DMs & 1-tap room invites',
@@ -465,16 +482,6 @@ function availableCommands(): QuickCommand[] {
       run: async () => (await getGerman()).open('vault'),
     },
     {
-      label: 'Start 3D Precision Hardware Chess',
-      hint: rtc.joined ? 'Play room opponent or ASH Core' : 'Solo sparring vs ASH Core (Staunton 3D)',
-      run: () => room.openChess(),
-    },
-    {
-      label: 'Open Watch Party Theater',
-      hint: rtc.joined ? 'Synced peer cinema player' : 'Open Watch Party controls',
-      run: () => room.openWatch(),
-    },
-    {
       label: 'Thermal Snap-Strip · Lo-Fi Photo Booth',
       hint: '1-bit dithering, burst strip & ephemeral room wall',
       run: async () => (await getThermal()).open(),
@@ -496,34 +503,14 @@ function availableCommands(): QuickCommand[] {
     list.push(
       {
         label: 'Create 4-Digit Room',
-        hint: 'Allocate & enter a private 4-digit frequency',
-        run: () => void lobby.createAndEnterRoom(),
+        hint: 'Allocate a fresh frequency',
+        run: () => lobby.createAndEnterRoom(),
       },
       {
-        label: 'Generate new 4-digit room code',
-        hint: 'Preview a fresh room frequency',
-        run: () => void lobby.generateCode(),
-      },
-      {
-        label: 'Toggle Hardware Blueprint wireframe',
+        label: 'Blueprint Camera Mode',
         hint: 'X-ray CAD mesh mode',
         shortcut: 'B',
         run: () => studio.toggleBlueprint(),
-      },
-      {
-        label: 'Switch Hardware Chassis Finish · Titanium',
-        hint: 'Brushed satin titanium chassis',
-        run: () => document.querySelector<HTMLButtonElement>('[data-finish="titanium"]')?.click(),
-      },
-      {
-        label: 'Switch Hardware Chassis Finish · Carbon',
-        hint: 'Stealth anodized matte carbon chassis',
-        run: () => document.querySelector<HTMLButtonElement>('[data-finish="carbon"]')?.click(),
-      },
-      {
-        label: 'Switch Hardware Chassis Finish · Gold',
-        hint: 'Warm anodized champagne gold chassis',
-        run: () => document.querySelector<HTMLButtonElement>('[data-finish="gold"]')?.click(),
       }
     );
   } else {
@@ -550,81 +537,6 @@ function availableCommands(): QuickCommand[] {
   return list;
 }
 
-function renderCommands(): void {
-  if (!cmdList || !cmdSearch) return;
-  const q = cmdSearch.value.trim().toLowerCase();
-  const filtered = availableCommands().filter(
-    (c) => !q || c.label.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q)
-  );
-  if (cmdSelectedIdx >= filtered.length) cmdSelectedIdx = 0;
-
-  cmdList.replaceChildren(
-    ...filtered.map((cmd, idx) => {
-      const li = document.createElement('li');
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `cmd-item${idx === cmdSelectedIdx ? ' is-selected' : ''}`;
-      const left = document.createElement('div');
-      const strong = document.createElement('div');
-      strong.style.fontWeight = '600';
-      strong.textContent = cmd.label;
-      const small = document.createElement('small');
-      small.textContent = cmd.hint;
-      left.append(strong, small);
-      btn.appendChild(left);
-      if (cmd.shortcut) {
-        const kbd = document.createElement('kbd');
-        kbd.textContent = cmd.shortcut;
-        btn.appendChild(kbd);
-      }
-      btn.addEventListener('click', () => {
-        synth.tap();
-        cmdDialog?.close();
-        void cmd.run();
-      });
-      li.appendChild(btn);
-      return li;
-    })
-  );
-}
-
-function toggleCommandPalette(): void {
-  if (!cmdDialog || !cmdSearch) return;
-  if (cmdDialog.open) {
-    cmdDialog.close();
-    return;
-  }
-  cmdSearch.value = '';
-  cmdSelectedIdx = 0;
-  renderCommands();
-  cmdDialog.showModal();
-  cmdSearch.focus();
-}
-
-document.getElementById('openCmdBtn')?.addEventListener('click', () => {
-  synth.tap();
-  toggleCommandPalette();
-});
-cmdSearch?.addEventListener('input', () => {
-  cmdSelectedIdx = 0;
-  renderCommands();
-});
-cmdSearch?.addEventListener('keydown', (e) => {
-  const buttons = cmdList?.querySelectorAll<HTMLButtonElement>('.cmd-item') ?? [];
-  if (!buttons.length) return;
-  if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    cmdSelectedIdx = (cmdSelectedIdx + 1) % buttons.length;
-    renderCommands();
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    cmdSelectedIdx = (cmdSelectedIdx - 1 + buttons.length) % buttons.length;
-    renderCommands();
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    buttons[cmdSelectedIdx]?.click();
-  }
-});
 window.addEventListener('online', () => rtc.onOnline());
 window.addEventListener('offline', () => rtc.onOffline());
 window.addEventListener('pagehide', () => rtc.leave());

@@ -1,3 +1,4 @@
+import { visibleInterval } from './visible-interval';
 import { buildRoomShareUrl } from '../net/api';
 import type { RoomRtcEngine } from '../net/rtc';
 import type {
@@ -99,7 +100,7 @@ export class RoomUI {
   private activeTab: 'chat' | 'people' = 'chat';
   private unreadCount = 0;
   private startedAt = 0;
-  private timerId: number | null = null;
+  private timerId: (()=>void) | null = null;
   private lastSendAt = 0;
   private lastActivityAt = 0;
 
@@ -150,16 +151,6 @@ export class RoomUI {
   resetChessOnLeave(): void {
     this.pendingChessPacket = null;
     this.chessCtrl?.resetRoomOnLeave();
-  }
-
-  openChess(): void {
-    synth.tap(8);
-    void this.getChess().then((c) => c.open());
-  }
-
-  openWatch(): void {
-    synth.tap(8);
-    void this.getWatch().then((w) => w.openPanel());
   }
 
   private async getChess(): Promise<ChessController> {
@@ -399,6 +390,17 @@ export class RoomUI {
       this.reactionPicker.classList.add('hidden');
     });
 
+    const roomPanels = {
+      openBoard: async () => (await import('./blueprint-board')).openBoard(this.rtc),
+      openFocus: async () => (await import('./focus-panel')).showFocus(this.rtc),
+      openSpatial: async () => (await import('./spatial-stage')).openSpatial(this.rtc),
+    };
+    for (const [id,open] of Object.entries(roomPanels)) {
+      document.getElementById(id)?.addEventListener('click',() => {
+        if (this.rtc.joined) void open().catch(() => this.onToast('Could not open room instrument.'));
+      });
+    }
+
     // Activities & Chess
     document.getElementById('activitiesBtn')?.addEventListener('click', () => {
       synth.tap();
@@ -446,8 +448,8 @@ export class RoomUI {
     this.renderPeople();
     this.syncControls();
 
-    if (this.timerId) window.clearInterval(this.timerId);
-    this.timerId = window.setInterval(() => {
+    if (this.timerId) this.timerId();
+    this.timerId = visibleInterval(() => {
       const sec = Math.floor((Date.now() - this.startedAt) / 1000);
       this.durationEl.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
     }, 1000);
@@ -565,6 +567,7 @@ export class RoomUI {
     if (!tile) tile = this.makeTile(member.peerId);
     const v = tile.querySelector('video')!;
     v.srcObject = stream;
+    v.muted = this.rtc.isSpatial(member.peerId);
     v.volume = member.volume;
     v.play().catch(() => this.setNotice('Tap anywhere to enable incoming call audio.'));
     this.updateTile(member.peerId);
@@ -674,6 +677,7 @@ export class RoomUI {
           m.volume = Number(range.value) / 100;
           val.textContent = `${range.value}%`;
           const v = this.tileFor(id)?.querySelector('video');
+          this.rtc.setPeerVolume(m.peerId,m.volume);
           if (v) v.volume = m.volume;
         };
         volRow.append(range, val);
@@ -1378,7 +1382,7 @@ export class RoomUI {
   }
 
   leave(): void {
-    if (this.timerId) window.clearInterval(this.timerId);
+    if (this.timerId) this.timerId();
     this.timerId = null;
     this.memoDiscard = true;
     try {

@@ -1,3 +1,4 @@
+import { evaluateGerman, withDeadline } from './examiner';
 import { RateLimiterDO, type RateCheckResult } from './rate-limit';
 import { RoomRegistryDO, RoomSessionDO, isTrivialCode } from './room-do';
 import { UserHubDO } from './user-hub-do';
@@ -22,8 +23,6 @@ export interface Env {
   DB: D1Database;
   AI?: Ai;
   // Secrets configured via `wrangler secret put` or `.dev.vars`
-  METERED_API_KEY?: string;
-  METERED_APP_DOMAIN?: string;
   TURN_URL?: string;
   TURN_USERNAME?: string;
   TURN_CREDENTIAL?: string;
@@ -53,26 +52,6 @@ async function resolveIceServers(
   const ice: Array<Record<string, unknown>> = stunUrl
     ? [{ urls: stunUrl }]
     : [];
-
-  // Optional server-side Metered TURN proxy using secret METERED_API_KEY
-  if (env.METERED_API_KEY) {
-    const domain = (
-      env.METERED_APP_DOMAIN || 'jangamavani.metered.live'
-    ).replace(/[^a-zA-Z0-9.-]/g, '');
-    try {
-      const resp = await fetch(
-        `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(env.METERED_API_KEY)}`
-      );
-      if (resp.ok) {
-        const list = (await resp.json()) as Array<Record<string, unknown>>;
-        if (Array.isArray(list) && list.length > 0) {
-          return [...ice, ...list];
-        }
-      }
-    } catch {
-      // Fall back to configured static TURN/STUN below
-    }
-  }
 
   if (env.TURN_URL && env.TURN_USERNAME && env.TURN_CREDENTIAL) {
     ice.push({
@@ -108,7 +87,7 @@ export default {
 
     if (url.pathname === '/api/health' && request.method === 'GET') {
       return respond(
-        Response.json({ ok: true, version: '3.0-motion', codeDigits: 4, ash: Boolean(env.AI) })
+        Response.json({ ok: true, version: '5.0-apex', codeDigits: 4, ash: Boolean(env.AI) })
       );
     }
 
@@ -193,6 +172,14 @@ export default {
       return messengerRes;
     }
 
+    if (url.pathname === '/api/german/evaluate' && request.method === 'POST') {
+      const limiter = env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName('exam:' + getClientIp(request)));
+      const rate = await limiter.fetch('https://limiter/consume?limit=12', { method: 'POST' });
+      const { blocked, retryAfterSec } = await rate.json<RateCheckResult>();
+      if (blocked) return respond(Response.json({ error: 'Examiner cooldown.' }, { status: 429, headers: { 'Retry-After': String(retryAfterSec) } }));
+      return respond(await evaluateGerman(request, env.AI));
+    }
+
     // ASH conversational assistant via Cloudflare Workers AI (rate-limited, edge-only)
     if (url.pathname === '/api/ash' && request.method === 'POST') {
       const ip = getClientIp(request);
@@ -230,7 +217,7 @@ export default {
         );
       }
 
-      const prompt = String(parsed.data.prompt ?? '').trim().slice(0, 800);
+      const prompt = String(parsed.data.prompt ?? '').trim().slice(0, 6000);
       if (!prompt) {
         return respond(
           Response.json({ error: 'Ask ASH a question first.' }, { status: 400 })
@@ -287,7 +274,7 @@ export default {
         `Operator callsign: ${callsign}. State: ${inRoom ? `Live 4-digit room (${peerCount} online)` : 'Lobby console'}.`,
         memoryNote,
         'Capabilities in Signal Studio you can guide users to: 4-digit private WebRTC rooms, Friends & @username Messenger (DMs, 300KB photo sharing, reactions, replies, 1-tap room invites), Thermal Snap-Strip lo-fi camera booth, Deutsch Lab (Day 1 to A2/B1 German with pronunciation), 3D Precision Hardware Chess + ASH Sparring Core, Watch Together, Spatial Soundboard, and Hardware Blueprint.',
-        'Reply cleanly in 1 to 4 crisp, helpful sentences. No markdown bloat, warm understated wit.',
+        'For a chess game review return three concise bullets grounded in legal positions from the supplied PGN. Reply cleanly in 1 to 4 crisp, helpful sentences. No markdown bloat, warm understated wit.',
         'When teaching a German phrase or translation, always include exact German text like DE: "..." followed by [Say it like: phonetics] and English meaning.',
       ]
         .filter(Boolean)
@@ -314,20 +301,20 @@ export default {
       try {
         let reply = '';
         const candidates = [
-          '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+          
           '@cf/meta/llama-3.1-8b-instruct-fp8',
-          '@cf/meta/llama-3.2-3b-instruct',
+          
         ] as const;
         let lastErr: unknown = null;
         for (const model of candidates) {
           try {
-            const result = (await env.AI.run(model, {
+            const result = (await withDeadline(env.AI.run(model, {
               messages,
               max_tokens: 420,
               temperature: 0.42,
               top_p: 0.9,
               repetition_penalty: 1.1,
-            })) as { response?: string };
+            }))) as { response?: string };
             reply = String(result?.response ?? '').trim();
             if (reply) break;
           } catch (innerErr) {

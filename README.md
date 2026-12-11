@@ -39,7 +39,7 @@ When running Wrangler behind an HTTPS preview or reverse proxy, set `PUBLIC_ORIG
 
 The production renderer is WebGL2 on Three.js r174. Its programmable materials mask the solid and edge passes in the same projected lens. A standalone WebGPU renderer entry measured 169 KB gzipped before the instrument code. Keeping WebGL2 also preserves the existing GLSL clipping path. Reduced-motion, low-memory, and graphics-unavailable clients use transparent renders of the same model. Pings and room-code generation continue to work in that mode.
 
-The production Worker accepts `STUN_URL` and either `TURN_URL`, `TURN_USERNAME`, and `TURN_CREDENTIAL`, or a Metered configuration through `METERED_API_KEY` and `METERED_APP_DOMAIN`. Configure your own relay through Worker secrets for peers on restrictive networks. Local integration testing used an isolated TCP TURN relay.
+The production Worker accepts `STUN_URL` and optional existing relay credentials (`TURN_URL`, `TURN_USERNAME`, and `TURN_CREDENTIAL`). Configure your own relay through Worker secrets for peers on restrictive networks. Local integration testing used an isolated TCP TURN relay.
 
 ## Verification
 
