@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jangamavaani-studio-2026-v2';
+const CACHE_NAME = 'jangamavaani-studio-2026-v3';
 const SHELL_URLS = [
   '/',
   '/manifest.json',
@@ -9,6 +9,7 @@ const SHELL_URLS = [
 ];
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)).catch(() => {})
   );

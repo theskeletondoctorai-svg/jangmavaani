@@ -581,18 +581,65 @@ cmdSearch?.addEventListener('keydown', (e) => {
 window.addEventListener('online', () => rtc.onOnline());
 window.addEventListener('offline', () => rtc.onOffline());
 window.addEventListener('pagehide', () => rtc.leave());
-let install: (Event & { prompt(): Promise<void> }) | null = null;
+let install: (Event & { prompt(): Promise<void>; userChoice?: Promise<{ outcome: string }> }) | null = null;
 const installBtn = document.querySelector<HTMLButtonElement>('#installApp')!;
+const installMobileBtn = document.getElementById('installMobileBtn') as HTMLButtonElement | null;
+const installHelpBtn = document.getElementById('installHelpBtn') as HTMLButtonElement | null;
+const isStandalone = () =>
+  window.matchMedia('(display-mode: standalone)').matches ||
+  (navigator as unknown as { standalone?: boolean }).standalone === true;
+
+const triggerAppInstall = async () => {
+  synth.tap();
+  if (isStandalone()) {
+    toast('Jangamavaani App is already installed & auto-updating.');
+    return;
+  }
+  if (install) {
+    await install.prompt();
+    await install.userChoice?.catch(() => {});
+    install = null;
+    installBtn.hidden = true;
+    return;
+  }
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    toast('In Safari: tap Share (↑) → Add to Home Screen.');
+  } else {
+    toast('In Chrome: tap ⋮ Menu → Install app (no APK warning).');
+  }
+};
+
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   install = e as typeof install & Event & { prompt(): Promise<void> };
   installBtn.hidden = false;
+  if (installMobileBtn) installMobileBtn.textContent = 'Install App (1-Tap)';
 });
-installBtn.onclick = async () => {
-  await install?.prompt();
+window.addEventListener('appinstalled', () => {
   install = null;
   installBtn.hidden = true;
-};
-if ('serviceWorker' in navigator && window.isSecureContext)
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (installMobileBtn) installMobileBtn.textContent = 'App Installed';
+  toast('Jangamavaani installed! Updates arrive automatically.');
+});
+installBtn.onclick = () => void triggerAppInstall();
+installMobileBtn?.addEventListener('click', () => void triggerAppInstall());
+installHelpBtn?.addEventListener('click', () => void triggerAppInstall());
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing || rtc.joined) return;
+    refreshing = true;
+    window.location.reload();
+  });
+  navigator.serviceWorker
+    .register('/sw.js')
+    .then((reg) => {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) void reg.update().catch(() => {});
+      });
+    })
+    .catch(() => {});
+}
 void initWeightedScroll();
