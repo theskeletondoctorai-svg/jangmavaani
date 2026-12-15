@@ -40,6 +40,7 @@ export function setupStudio(
   let inspect = false,
     live = false,
     cue = 0;
+  let spectrumHook: ((low: number, high: number) => void) | null = null;
   try {
     const saved = localStorage.getItem('jv.finish');
     if (saved === 'gold' || saved === 'carbon') finish = saved;
@@ -432,6 +433,7 @@ export function setupStudio(
         else high = Math.max(high, levels[i]);
       }
       engine?.setSpectrum(low / 255, high / 255);
+      spectrumHook?.(low / 255, high / 255);
       if (turbo)
         el('diagnostics').textContent =
           (engine && visible ? engine.fps : fps) +
@@ -513,6 +515,9 @@ export function setupStudio(
   });
   return {
     toggleBlueprint,
+    onSpectrum(hook: (low: number, high: number) => void) {
+      spectrumHook = hook;
+    },
     setPaused(paused: boolean) {
       engine?.setActive(!paused && visible);
     },

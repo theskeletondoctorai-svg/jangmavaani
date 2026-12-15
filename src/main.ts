@@ -340,6 +340,7 @@ const room = new RoomUI(
     pendingThermalWall = null;
     room.resetChessOnLeave();
     studio.setLive(false);
+    flowWaveCtrl?.setPaused(false);
     pings.clear();
     lobby.renderRecentRooms();
     void thermalPromise?.then((t) => t.syncRoomState()).catch(() => {});
@@ -351,6 +352,7 @@ const room = new RoomUI(
   },
   (chessActive) => {
     studio.setPaused(chessActive);
+    flowWaveCtrl?.setPaused(chessActive || rtc.joined);
   },
   () => {
     void getComms().then((c) => c.open('friends'));
@@ -358,9 +360,35 @@ const room = new RoomUI(
 );
 lobby = new LobbyUI(rtc, room, toast, () => {
   studio.setLive(true);
+  flowWaveCtrl?.setPaused(true);
   void commsPromise?.then((c) => c.syncRoomPresence()).catch(() => {});
 });
 studio = setupStudio(lobby, rtc, toast);
+let flowWaveCtrl: import('./three/flow-wave').FlowWaveController | null = null;
+let flowWavePromise: Promise<import('./three/flow-wave').FlowWaveController | null> | undefined;
+const initFlowWave = () => {
+  if (!flowWavePromise) {
+    const fc = document.getElementById('flow-canvas');
+    if (!(fc instanceof HTMLCanvasElement)) return Promise.resolve(null);
+    flowWavePromise = import('./three/flow-wave')
+      .then(({ createFlowWave }) => {
+        flowWaveCtrl = createFlowWave(fc);
+        if (flowWaveCtrl) {
+          flowWaveCtrl.setPaused(rtc.joined);
+          studio.onSpectrum((bass, high) => flowWaveCtrl?.setAudioPulse(bass, high));
+        }
+        return flowWaveCtrl;
+      })
+      .catch(() => null);
+  }
+  return flowWavePromise;
+};
+document.addEventListener('studio:overclock', () => {
+  flowWaveCtrl?.setOverclock(document.documentElement.dataset.overclock === 'on');
+});
+window.requestAnimationFrame(() => {
+  window.setTimeout(() => void initFlowWave(), 90);
+});
 let lastPing = -Infinity;
 const ping = (e: MouseEvent) => {
   if (!rtc.joined || performance.now() - lastPing < 400) return;
@@ -511,6 +539,20 @@ function availableCommands(): QuickCommand[] {
         hint: 'X-ray CAD mesh mode',
         shortcut: 'B',
         run: () => studio.toggleBlueprint(),
+      },
+      {
+        label: flowWaveCtrl?.isEnabled() === false ? 'Enable Flow Wave Emerald Sea' : 'Pause Flow Wave Emerald Sea',
+        hint: 'Simplex particle waves & green aura',
+        run: async () => {
+          const fw = await initFlowWave();
+          if (!fw) {
+            toast('Flow Wave paused on low-power / reduced-motion device.');
+            return;
+          }
+          const next = !fw.isEnabled();
+          fw.setEnabled(next);
+          toast(next ? 'Flow Wave emerald aura enabled' : 'Flow Wave paused');
+        },
       }
     );
   } else {

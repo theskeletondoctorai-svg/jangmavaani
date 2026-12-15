@@ -24,8 +24,28 @@ html {
   scroll-padding-top: 80px;
 }
 body {
-  background: var(--bg);
+  background: var(--bg-deep);
   font-size: 14px;
+}
+#flow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.1s ease-out;
+}
+#flow-canvas.is-ready {
+  opacity: 0.92;
+}
+body.in-room #flow-canvas.is-ready {
+  opacity: 0.14;
+}
+.page-shell {
+  position: relative;
+  z-index: 2;
 }
 button,
 a {
@@ -50,8 +70,10 @@ button[hidden],
 }
 .instrument-header {
   height: 70px;
-  border-bottom: 1px solid #252c31;
-  background: #0c1013;
+  border-bottom: 1px solid rgba(52, 232, 154, 0.16);
+  background: rgba(10, 15, 19, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   position: relative;
   z-index: 8;
 }
@@ -300,10 +322,14 @@ button[hidden],
 }
 .module,
 .device-strip {
-  border: 1px solid #2c343b;
+  border: 1px solid rgba(52, 232, 154, 0.14);
   border-radius: 9px;
-  background: #101519;
-  box-shadow: inset 0 1px rgba(255, 255, 255, 0.025);
+  background: rgba(12, 17, 22, 0.74);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 1px rgba(52, 232, 154, 0.08),
+    0 18px 42px rgba(0, 0, 0, 0.42);
 }
 .session-panel {
   padding: 24px 26px 23px;
@@ -767,6 +793,7 @@ button[hidden],
 }
 .instrument-tools {
   padding: 7px 24px 14px;
+  flex-wrap: wrap;
 }
 .finish-group,
 .view-tools,
@@ -786,8 +813,10 @@ button[hidden],
 .finish-group button {
   position: relative;
   border: 0;
-  width: 23px;
-  height: 28px;
+  width: 28px;
+  height: 36px;
+  min-width: 28px;
+  min-height: 36px;
   background: transparent;
   display: grid;
   place-items: center;
