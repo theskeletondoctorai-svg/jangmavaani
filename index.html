@@ -144,7 +144,7 @@
     <button id="installApp" class="btn-glass" hidden>Install</button>
   </div></header>
   <main id="lobby" class="workspace">
-    <div class="workspace-heading"><div><div class="overline"><i></i> COMMUNICATIONS WORKSPACE</div><h1>Signal Studio<span>.</span></h1><p>Private voice, video, and chat. One four-digit frequency.</p></div>
+    <div class="workspace-heading"><div><div class="overline"><i></i> COMMUNICATIONS WORKSPACE</div><h1 class="reveal-mask"><span class="reveal-line">Signal Studio<span>.</span></span></h1><p>Private voice, video, and chat. One four-digit frequency.</p></div>
     <div id="lobbyStatusPill" data-state="idle"><i></i><span id="lobbyStatusText">System ready</span></div></div>
     <div class="console-grid">
     <section class="module session-panel" aria-labelledby="session-title">
@@ -178,7 +178,7 @@
     <div class="hardware-head"><div><div class="overline"><i></i> HARDWARE VIEWPORT</div><h2>Acoustic transceiver</h2></div><button type="button" id="txBadge" class="model-id" title="TX–04">TX–04</button></div>
     <div id="viewport"><div class="registration reg-tl">+</div><div class="registration reg-tr">+</div><div class="registration reg-bl">+</div><div class="registration reg-br">+</div>
     <div class="drawing-axis axis-x"></div><div class="drawing-axis axis-y"></div><div class="technical-orbit"></div><div class="device-shadow"></div>
-    <div id="hardwareArt"><canvas id="bg-canvas" aria-hidden="true"></canvas><div id="posterWire"></div></div>
+    <div id="hardwareArt"><canvas id="bg-canvas" aria-hidden="true"></canvas><div id="posterWire"></div><canvas id="liquid-wire" aria-hidden="true"></canvas></div>
     <button id="dialHit" role="slider" aria-label="Tune selected code digit" aria-valuemin="0" aria-valuemax="9" aria-valuenow="0"></button>
     <div id="lens" hidden><span id="lensData"></span></div>
     <div class="callout c-bezel"><span>01 / BEZEL</span><i></i></div><div class="callout c-core"><i></i><span>02 / CORE</span></div>
@@ -189,27 +189,33 @@
     <div class="view-tools"><button id="loupeToggle" title="X-ray loupe (hold Shift)" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-loupe"/></svg><span>Loupe</span></button><button id="blueprintToggle" title="Blueprint (B)" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Blueprint</span></button></div></div>
     <div class="hardware-foot"><span><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> Drag to tune <b>·</b> Flick to generate</span><span class="position-readout">DETENT <b id="detent">00</b> / 09</span></div>
     </section></div></div>
-    <div class="lab-dock-grid"><section class="device-strip"><div class="device-label"><span class="module-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span><div><h2>Device check</h2><p>Set up before you connect.</p></div></div>
+    <div class="lab-dock-grid"><section class="device-strip" data-reveal-stagger style="--stagger:0"><div class="device-label"><span class="module-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span><div><h2>Device check</h2><p>Set up before you connect.</p></div></div>
     <div class="device-tools"><button id="previewMic" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg><span>Mic off</span><i></i></button><button id="previewCam" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cam"/></svg><span>Camera off</span><i></i></button><button id="micTestQuick" type="button"><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg><span>Test mic</span></button></div></section>
-    <button class="lab-launch" type="button" data-open-thermal>
+    <button class="lab-launch" type="button" data-open-thermal data-reveal-stagger style="--stagger:1">
       <span class="lab-dock-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <span class="lab-launch-copy"><strong>Thermal Snap-Strip</strong><small>Lo-fi dithered photo booth</small></span>
       <span class="lab-launch-arrow" aria-hidden="true">↗</span>
     </button>
-    <button class="lab-launch lab-launch-de" type="button" data-open-deutsch>
+    <button class="lab-launch lab-launch-de" type="button" data-open-deutsch data-reveal-stagger style="--stagger:2">
       <span class="lab-dock-mark lab-dock-mark-de mono" aria-hidden="true">DE</span>
       <span class="lab-launch-copy"><strong>Deutsch Lab</strong><small>Zero-to-A1 German &amp; voice drills</small></span>
       <span class="lab-launch-arrow" aria-hidden="true">↗</span>
     </button></div>
     <div class="preview-float" hidden><video id="preview" autoplay muted playsinline></video><span id="previewState"></span><span id="previewAvatar" hidden><span id="myInitial"></span><span id="previewName"></span></span></div>
-    <div class="studio-baseline"><span><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Peer-to-peer encryption</span><button id="installMobileBtn" type="button" class="btn-glass" style="min-height:48px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;">Install Phone App</button><a href="#guide">Open field guide <b>↘</b></a></div>
+    <div class="studio-baseline"><span><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Peer-to-peer encryption</span><span id="localClockChip" class="mono local-clock-chip" aria-label="Local studio clock">LOCAL --:--</span><button id="installMobileBtn" type="button" class="btn-glass" style="min-height:48px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;">Install Phone App</button><a href="#guide">Open field guide <b>↘</b></a></div>
+    <ul class="bento-pill-strip" aria-label="Studio architecture">
+      <li data-reveal-stagger style="--stagger:0"><span class="bento-pill is-obsidian">4-Digit</span></li>
+      <li data-reveal-stagger style="--stagger:1"><span class="bento-pill is-cyan-mint">Private</span></li>
+      <li data-reveal-stagger style="--stagger:2"><span class="bento-pill is-core" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></li>
+      <li data-reveal-stagger style="--stagger:3"><span class="bento-pill is-ghost">Zero Trace</span></li>
+    </ul>
   </main>
-  <section id="guide" class="field-guide"><div class="guide-title"><div class="overline"><i></i> FIELD GUIDE</div><h2>Operator notes</h2></div>
-    <div class="guide-rows"><details open><summary>How do I connect?<b>+</b></summary><p>Enter a callsign and the four digits from your host. To host, generate a code, connect, and share the link or Sync Pass. Rooms connect peers directly with no accounts required.</p></details>
-    <details><summary>How does the transceiver work?<b>+</b></summary><p>Select a digit, then turn the knurled bezel. Each click advances one digit. Flick the bezel to generate a room code, or use the arrow keys on the dial. Hold Shift over the instrument to inspect the internal geometry.</p><button type="button" id="inspectButton" class="guide-button">Inspect assembly ↗</button></details>
-    <details><summary>What happens to my room?<b>+</b></summary><p>Voice, video, and chat travel between peers using WebRTC. Rooms expire after 15 minutes of inactivity. Microphone and camera controls start off.</p></details>
-    <details><summary>How do I send a ping?<b>+</b></summary><p>With a peer connected, tap an empty part of the call stage or choose Tap to ping. A cyan ripple appears on the other device.</p></details>
-    <details><summary>Who built Signal Studio?<b>+</b></summary><p>Designed and engineered by <strong>ASH</strong> using Vite, TypeScript, WebGL2, Web Audio, WebRTC, and Cloudflare Durable Objects.</p></details></div>
+  <section id="guide" class="field-guide"><div class="guide-title"><div class="overline"><i></i> FIELD GUIDE</div><h2 class="reveal-mask"><span class="reveal-line">Operator notes</span></h2></div>
+    <div class="guide-rows"><details open data-reveal-stagger style="--stagger:0"><summary><span><span class="guide-idx mono">01</span> How do I connect?</span><b>+</b></summary><p>Enter a callsign and the four digits from your host. To host, generate a code, connect, and share the link or Sync Pass. Rooms connect peers directly with no accounts required.</p></details>
+    <details data-reveal-stagger style="--stagger:1"><summary><span><span class="guide-idx mono">02</span> How does the transceiver work?</span><b>+</b></summary><p>Select a digit, then turn the knurled bezel. Each click advances one digit. Flick the bezel to generate a room code, or use the arrow keys on the dial. Hold Shift over the instrument to trace the internal wireframe wake.</p><button type="button" id="inspectButton" class="guide-button">Inspect assembly ↗</button></details>
+    <details data-reveal-stagger style="--stagger:2"><summary><span><span class="guide-idx mono">03</span> What happens to my room?</span><b>+</b></summary><p>Voice, video, and chat travel between peers using WebRTC. Rooms expire after 15 minutes of inactivity. Microphone and camera controls start off.</p></details>
+    <details data-reveal-stagger style="--stagger:3"><summary><span><span class="guide-idx mono">04</span> How do I send a ping?</span><b>+</b></summary><p>With a peer connected, tap an empty part of the call stage or choose Tap to ping. A cyan ripple appears on the other device.</p></details>
+    <details data-reveal-stagger style="--stagger:4"><summary><span><span class="guide-idx mono">05</span> Who built Signal Studio?</span><b>+</b></summary><p>Designed and engineered by <strong>ASH</strong> using Vite, TypeScript, WebGL2, Web Audio, WebRTC, and Cloudflare Durable Objects.</p></details></div>
     </section><footer id="siteFooter" class="studio-footer"><span>CREATED BY ASH // JANGAMAVAANI</span><span>TX–04 / SIGNAL STUDIO</span></footer>
     <!-- ACTIVE ROOM HUD -->
     <section id="room" class="room-shell hidden" aria-label="Active call room">

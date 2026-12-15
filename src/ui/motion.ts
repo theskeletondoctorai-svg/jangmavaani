@@ -30,6 +30,61 @@ export function animateRoomTransition(el: HTMLElement) {
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
 }
 
+export function initStudioReveals() {
+  // Trigger above-the-fold staggered clip masks without any blocking loader curtain
+  const masks = Array.from(document.querySelectorAll<HTMLElement>('.reveal-mask'));
+  if (lightMode()) {
+    masks.forEach((m) => m.classList.add('is-revealed'));
+  } else {
+    window.requestAnimationFrame(() => {
+      masks.forEach((m) => m.classList.add('is-revealed'));
+    });
+  }
+
+  // One-shot IntersectionObserver for bento strip & Field Guide rows
+  const items = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal-stagger]'));
+  if (lightMode() || !('IntersectionObserver' in window)) {
+    items.forEach((el) => el.classList.add('is-visible'));
+  } else {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            io.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -4% 0px' }
+    );
+    items.forEach((el) => io.observe(el));
+  }
+
+  // Live tabular-nums local clock chip (pauses cleanly when tab is hidden)
+  const clockEl = document.getElementById('localClockChip');
+  if (clockEl) {
+    const renderClock = () => {
+      const now = new Date();
+      const hrs = now.getHours();
+      const h12 = hrs % 12 || 12;
+      const mins = String(now.getMinutes()).padStart(2, '0');
+      const meridiem = hrs >= 12 ? 'pm' : 'am';
+      clockEl.textContent = `LOCAL ${h12}:${mins}${meridiem}`;
+    };
+    renderClock();
+    let timer = 0;
+    const syncTimer = () => {
+      window.clearInterval(timer);
+      if (!document.hidden) {
+        renderClock();
+        timer = window.setInterval(renderClock, 1000);
+      }
+    };
+    syncTimer();
+    document.addEventListener('visibilitychange', syncTimer);
+  }
+}
+
 export function initWeightedScroll() {
   if (lightMode()) return;
   // Leave scrolling native until the first wheel gesture. Touch keeps the platform gesture model.

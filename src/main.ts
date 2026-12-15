@@ -13,7 +13,7 @@ import { LobbyUI } from './ui/lobby';
 import { RoomUI } from './ui/room';
 import { sonar } from './ui/sonar';
 import { setupStudio } from './ui/studio';
-import { initWeightedScroll } from './ui/motion';
+import { initStudioReveals, initWeightedScroll } from './ui/motion';
 
 function toast(message: string) {
   const el = document.getElementById('toast')!;
@@ -643,4 +643,5 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
     })
     .catch(() => {});
 }
+initStudioReveals();
 void initWeightedScroll();

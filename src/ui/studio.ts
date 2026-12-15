@@ -7,6 +7,7 @@ import { setPortalState } from './motion';
 import { wireHoldVerb } from '../three/hold-verb';
 import { wireDial } from './dial';
 import { sonar } from './sonar';
+import { createLiquidWake, type LiquidWakeController } from './liquid-wake';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -21,6 +22,10 @@ export function setupStudio(
     hardware = el('hardware');
   const hit = el('dialHit'),
     lens = el('lens');
+  const liquidCanvas = document.getElementById('liquid-wire') as HTMLCanvasElement | null;
+  const liquidWake: LiquidWakeController | null = liquidCanvas
+    ? createLiquidWake(liquidCanvas)
+    : null;
   const modal = el<HTMLDialogElement>('engineering');
   const dock = el('engineeringDock'),
     home = el('hardwareHome'),
@@ -127,8 +132,12 @@ export function setupStudio(
     engine?.setLens(on ? local : null);
     const wire = el('posterWire');
     wire.style.display = on && !engine ? 'block' : 'none';
-    if (!on || !local) return;
+    if (!on || !local) {
+      liquidWake?.clear();
+      return;
+    }
     const { x, y } = local;
+    liquidWake?.push(x, y);
     lens.style.left = x + 'px';
     lens.style.top = y + 'px';
     wire.style.clipPath = 'circle(49px at ' + x + 'px ' + y + 'px)';
@@ -228,6 +237,7 @@ export function setupStudio(
       scale = Math.min(h / 33, w / 52);
     art.style.backgroundSize = 60 * scale + 'px auto';
     el('posterWire').style.backgroundSize = art.style.backgroundSize;
+    liquidWake?.resize(w, h, scale);
     hit.style.width = 41 * scale + 'px';
     hit.style.height = 32 * scale + 'px';
   };
