@@ -70,8 +70,8 @@ button[hidden],
 }
 .instrument-header {
   height: 70px;
-  border-bottom: 1px solid rgba(52, 232, 154, 0.16);
-  background: rgba(10, 15, 19, 0.78);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.18);
+  background: rgba(9, 13, 19, 0.78);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   position: relative;
@@ -322,14 +322,14 @@ button[hidden],
 }
 .module,
 .device-strip {
-  border: 1px solid rgba(52, 232, 154, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.16);
   border-radius: 9px;
-  background: rgba(12, 17, 22, 0.74);
+  background: rgba(10, 14, 21, 0.76);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow:
-    inset 0 1px rgba(52, 232, 154, 0.08),
-    0 18px 42px rgba(0, 0, 0, 0.42);
+    inset 0 1px rgba(0, 240, 160, 0.08),
+    0 18px 42px rgba(0, 0, 0, 0.44);
 }
 .session-panel {
   padding: 24px 26px 23px;

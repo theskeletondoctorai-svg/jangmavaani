@@ -4,18 +4,19 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
-// Fixed Flow Wave palette & motion constants
-const BG_COLOR = '#02160c';
-const FLAME_COLOR = '#0aff7f';
-const FLAME_COLOR_2 = '#aef0c0';
-const FLAME_AMT = 0.2;
-const ATMO_COLOR = '#7affbf';
+// Flow Wave harmonized with Jangamavaani Obsidian / Optical Ice Cyan / Signal Mint palette
+const BG_COLOR = '#06080B';
+const FLAME_COLOR = '#38BDF8';
+const FLAME_COLOR_2 = '#00F0A0';
+const FLAME_AMT = 0.16;
+const ATMO_COLOR = '#7DD3FC';
 const ATMO_COUNT_DESKTOP = 300;
 const ATMO_COUNT_MOBILE = 150;
 const ATMO_SIZE = 24;
 const ATMO_SPEED = 1.0;
-const COLOR_LOW = '#02160c';
-const COLOR_HIGH = '#34e89a';
+const COLOR_LOW = '#0B1724';
+const COLOR_HIGH = '#38BDF8';
+const COLOR_MINT = '#00F0A0';
 const OPACITY = 0.26;
 const POINT_SIZE = 5.5;
 const BRIGHTNESS = 0.45;
@@ -185,6 +186,7 @@ export function createFlowWave(canvas: HTMLCanvasElement): FlowWaveController | 
     uAppear: { value: 0 },
     uColLow: { value: hexToVec3(COLOR_LOW) },
     uColHigh: { value: hexToVec3(COLOR_HIGH) },
+    uColMint: { value: hexToVec3(COLOR_MINT) },
     uOpacity: { value: OPACITY },
     uSize: { value: POINT_SIZE },
     uBrightness: { value: BRIGHTNESS },
@@ -204,7 +206,7 @@ export function createFlowWave(canvas: HTMLCanvasElement): FlowWaveController | 
     blending: THREE.AdditiveBlending,
     vertexShader: `
       uniform float uTime; uniform float uStream; uniform float uSize; uniform float uWaveHeight; uniform float uFlow; uniform float uScale;
-      uniform vec3 uColLow; uniform vec3 uColHigh;
+      uniform vec3 uColLow; uniform vec3 uColHigh; uniform vec3 uColMint;
       uniform vec3 uCursor; uniform float uRepelRadius; uniform float uRepelStrength; uniform float uActivity;
       varying float vFade; varying vec3 vColor;
       ${SNOISE}
@@ -225,7 +227,9 @@ export function createFlowWave(canvas: HTMLCanvasElement): FlowWaveController | 
         vec4 mvPosition = viewMatrix * modelPosition;
 
         float colMix = smoothstep(-3.0, 3.0, position.y + position.x * 0.5);
-        vColor = mix(uColLow, uColHigh, clamp(colMix, 0.0, 1.0));
+        vec3 baseTone = mix(uColLow, uColHigh, clamp(colMix, 0.0, 1.0));
+        float crest = smoothstep(0.45, 1.9, wn);
+        vColor = mix(baseTone, uColMint, clamp(crest * 0.72, 0.0, 1.0));
         vFade = 1.0;
 
         gl_PointSize = uSize * (10.0 / max(0.5, -mvPosition.z));

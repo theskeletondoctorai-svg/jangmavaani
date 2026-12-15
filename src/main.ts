@@ -541,8 +541,8 @@ function availableCommands(): QuickCommand[] {
         run: () => studio.toggleBlueprint(),
       },
       {
-        label: flowWaveCtrl?.isEnabled() === false ? 'Enable Flow Wave Emerald Sea' : 'Pause Flow Wave Emerald Sea',
-        hint: 'Simplex particle waves & green aura',
+        label: flowWaveCtrl?.isEnabled() === false ? 'Enable Flow Wave Backdrop' : 'Pause Flow Wave Backdrop',
+        hint: 'Obsidian / Cyan / Mint particle waves',
         run: async () => {
           const fw = await initFlowWave();
           if (!fw) {
@@ -551,7 +551,7 @@ function availableCommands(): QuickCommand[] {
           }
           const next = !fw.isEnabled();
           fw.setEnabled(next);
-          toast(next ? 'Flow Wave emerald aura enabled' : 'Flow Wave paused');
+          toast(next ? 'Flow Wave cyan/mint aura enabled' : 'Flow Wave paused');
         },
       }
     );
