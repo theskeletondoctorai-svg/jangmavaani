@@ -23,6 +23,7 @@ export interface RoomMember {
   screen: boolean;
   ready: boolean;
   volume: number;
+  localMuted?: boolean;
   rttMs: number | null;
   lastPongAt: number;
   firstPingAt: number;

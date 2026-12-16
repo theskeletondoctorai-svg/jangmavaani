@@ -15,53 +15,72 @@ export interface RtcCallbacks {
   onControlsSync(): void;
 }
 
+export type VoiceFxId = 'clean' | 'walkie' | 'deep' | 'echo' | 'chipmunk';
+
 export class RoomRtcEngine {
   readonly stage = new RoomStage();
-  spatial = false;
-  readonly positions = new Map<string, [number, number]>();
-  private routes = new Map<string, { node: PannerNode | StereoPannerNode; gain: GainNode }>();
-  async setSpatial(on: boolean) {
-    if (on) {
-      const ctx = this.getAudioContext();
-      await ctx.resume();
-      if (ctx.state !== 'running') throw Error('Tap again to unlock audio.');
+  voiceFx: VoiceFxId = 'clean';
+  private peerGains = new Map<string, GainNode>();
+  private rawMicTrack: MediaStreamTrack | null = null;
+  private fxSource: MediaStreamAudioSourceNode | null = null;
+  private fxDest: MediaStreamAudioDestinationNode | null = null;
+  private fxCleanup: (() => void) | null = null;
+
+  isWebAudioRouted(id: string): boolean {
+    return this.peerGains.has(id);
+  }
+
+  setPeerMix(id: string, volume: number, localMuted = false): void {
+    const member = this.members.get(id);
+    const vol = Math.max(0, Math.min(1.5, Number.isFinite(volume) ? volume : 1));
+    if (member) {
+      member.volume = vol;
+      member.localMuted = localMuted;
+      if (this.audioCtx?.state === 'suspended') {
+        void this.audioCtx.resume().then(() => {
+          if (member.audioSource) this.routePeerAudio(member);
+        }).catch(() => {});
+      }
+      if (member.audioSource) {
+        this.routePeerAudio(member);
+      } else if (member.stream) {
+        this.cb.onRemoteStream(member, member.stream);
+      }
     }
-    this.spatial = on;
-    for (const member of this.members.values()) this.routeSpatial(member);
+    const gain = this.peerGains.get(id);
+    if (gain) {
+      gain.gain.value = localMuted ? 0 : vol;
+    }
   }
-  isSpatial(id: string) { return this.routes.has(id); }
-  setPosition(id: string, x: number, y: number) {
-    this.positions.set(id, [x,y]);
-    const node = this.routes.get(id)?.node;
-    if (!node) return;
-    if ('pan' in node) node.pan.value = x;
-    else node.setPosition(x*2, 0, y*2 - 0.01);
+
+  private clearPeerGain(id: string): void {
+    const gain = this.peerGains.get(id);
+    if (!gain) return;
+    try {
+      this.members.get(id)?.audioSource?.disconnect(gain);
+    } catch {
+      /* Replaced stream */
+    }
+    try {
+      gain.disconnect();
+    } catch {}
+    this.peerGains.delete(id);
   }
-  setPeerVolume(id: string, volume: number) {
-    const route = this.routes.get(id);
-    if (route) route.gain.gain.value = volume;
-  }
-  private clearRoute(id: string) {
-    const route = this.routes.get(id);
-    if (!route) return;
-    try { this.members.get(id)?.audioSource?.disconnect(route.node); } catch { /* Replaced stream */ }
-    route.node.disconnect(); route.gain.disconnect(); this.routes.delete(id);
-  }
-  private routeSpatial(member: RoomMember) {
+
+  private routePeerAudio(member: RoomMember): void {
     const id = member.peerId;
-    this.clearRoute(id);
+    this.clearPeerGain(id);
     const ctx = this.audioCtx;
-    if (this.spatial && ctx && member.audioSource) {
+    if (ctx && ctx.state === 'running' && member.audioSource) {
       try {
-        let node: PannerNode | StereoPannerNode;
-        try {
-          node = ctx.createPanner(); node.panningModel = 'HRTF'; node.distanceModel = 'inverse';
-        } catch { node = ctx.createStereoPanner(); }
-        const gain = ctx.createGain(); gain.gain.value = member.volume;
-        member.audioSource.connect(node); node.connect(gain); gain.connect(ctx.destination);
-        this.routes.set(id,{node,gain});
-        this.setPosition(id,...(this.positions.get(id) ?? [0,0]));
-      } catch { this.clearRoute(id); }
+        const gain = ctx.createGain();
+        gain.gain.value = member.localMuted ? 0 : Math.max(0, Math.min(1.5, member.volume));
+        member.audioSource.connect(gain);
+        gain.connect(ctx.destination);
+        this.peerGains.set(id, gain);
+      } catch {
+        this.clearPeerGain(id);
+      }
     }
     if (member.stream) this.cb.onRemoteStream(member, member.stream);
   }
@@ -251,6 +270,196 @@ export class RoomRtcEngine {
     }
   }
 
+  private teardownFxChain(): void {
+    try {
+      this.fxCleanup?.();
+    } catch {}
+    this.fxCleanup = null;
+    try {
+      this.fxSource?.disconnect();
+    } catch {}
+    this.fxSource = null;
+    try {
+      this.fxDest?.stream.getTracks().forEach((t) => {
+        if (t !== this.rawMicTrack) t.stop();
+      });
+    } catch {}
+    this.fxDest = null;
+  }
+
+  private buildProcessedMicTrack(mode: VoiceFxId, raw: MediaStreamTrack): MediaStreamTrack {
+    this.teardownFxChain();
+    if (mode === 'clean') return raw;
+
+    const ctx = this.getAudioContext();
+    const src = ctx.createMediaStreamSource(new MediaStream([raw]));
+    const dest = ctx.createMediaStreamDestination();
+    this.fxSource = src;
+    this.fxDest = dest;
+    const extras: AudioNode[] = [];
+    const stops: Array<() => void> = [];
+
+    if (mode === 'walkie') {
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 460;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1480;
+      bp.Q.value = 1.45;
+      const shaper = ctx.createWaveShaper();
+      const curve = new Float32Array(256);
+      for (let i = 0; i < 256; i++) {
+        const x = (i * 2) / 256 - 1;
+        curve[i] = ((3 + 16) * x * 20 * (Math.PI / 180)) / (Math.PI + 16 * Math.abs(x));
+      }
+      shaper.curve = curve;
+      const comp = ctx.createDynamicsCompressor();
+      const outGain = ctx.createGain();
+      outGain.gain.value = 1.25;
+      src.connect(hp);
+      hp.connect(bp);
+      bp.connect(shaper);
+      shaper.connect(comp);
+      comp.connect(outGain);
+      outGain.connect(dest);
+      extras.push(hp, bp, shaper, comp, outGain);
+    } else if (mode === 'deep') {
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowshelf';
+      low.frequency.value = 180;
+      low.gain.value = 10;
+      const midCut = ctx.createBiquadFilter();
+      midCut.type = 'peaking';
+      midCut.frequency.value = 1100;
+      midCut.gain.value = -3;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3400;
+      const comp = ctx.createDynamicsCompressor();
+      const outGain = ctx.createGain();
+      outGain.gain.value = 1.1;
+      src.connect(low);
+      low.connect(midCut);
+      midCut.connect(lp);
+      lp.connect(comp);
+      comp.connect(outGain);
+      outGain.connect(dest);
+      extras.push(low, midCut, lp, comp, outGain);
+    } else if (mode === 'echo') {
+      const dry = ctx.createGain();
+      dry.gain.value = 0.92;
+      const delay = ctx.createDelay(0.6);
+      delay.delayTime.value = 0.24;
+      const fb = ctx.createGain();
+      fb.gain.value = 0.36;
+      const damp = ctx.createBiquadFilter();
+      damp.type = 'lowpass';
+      damp.frequency.value = 2100;
+      const wet = ctx.createGain();
+      wet.gain.value = 0.48;
+      src.connect(dry);
+      dry.connect(dest);
+      src.connect(delay);
+      delay.connect(damp);
+      damp.connect(fb);
+      fb.connect(delay);
+      damp.connect(wet);
+      wet.connect(dest);
+      extras.push(dry, delay, fb, damp, wet);
+    } else {
+      // Chipmunk / Bright Pitch Vibe: dual modulated fractional-delay pitch grain + formant lift
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 220;
+      const bright = ctx.createBiquadFilter();
+      bright.type = 'peaking';
+      bright.frequency.value = 2700;
+      bright.Q.value = 1.1;
+      bright.gain.value = 9;
+
+      const d1 = ctx.createDelay(0.2);
+      const d2 = ctx.createDelay(0.2);
+      const g1 = ctx.createGain();
+      const g2 = ctx.createGain();
+      g1.gain.value = 0;
+      g2.gain.value = 0;
+
+      // Procedural dual sawtooth delay-time sweep (raises pitch ~+45%)
+      const len = Math.floor(ctx.sampleRate * 0.08);
+      const buf1 = ctx.createBuffer(1, len, ctx.sampleRate);
+      const buf2 = ctx.createBuffer(1, len, ctx.sampleRate);
+      const env1 = ctx.createBuffer(1, len, ctx.sampleRate);
+      const env2 = ctx.createBuffer(1, len, ctx.sampleRate);
+      const b1d = buf1.getChannelData(0);
+      const b2d = buf2.getChannelData(0);
+      const e1d = env1.getChannelData(0);
+      const e2d = env2.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const p1 = i / len;
+        const p2 = (p1 + 0.5) % 1;
+        b1d[i] = 0.042 * (1 - p1);
+        b2d[i] = 0.042 * (1 - p2);
+        e1d[i] = Math.sin(p1 * Math.PI);
+        e2d[i] = Math.sin(p2 * Math.PI);
+      }
+      const makeLoop = (buf: AudioBuffer, target: AudioParam) => {
+        const node = ctx.createBufferSource();
+        node.buffer = buf;
+        node.loop = true;
+        node.connect(target);
+        node.start();
+        stops.push(() => {
+          try { node.stop(); node.disconnect(); } catch {}
+        });
+      };
+      makeLoop(buf1, d1.delayTime);
+      makeLoop(buf2, d2.delayTime);
+      makeLoop(env1, g1.gain);
+      makeLoop(env2, g2.gain);
+
+      src.connect(hp);
+      hp.connect(d1);
+      hp.connect(d2);
+      d1.connect(g1);
+      d2.connect(g2);
+      g1.connect(bright);
+      g2.connect(bright);
+      bright.connect(dest);
+      extras.push(hp, d1, d2, g1, g2, bright);
+    }
+
+    this.fxCleanup = () => {
+      for (const s of stops) s();
+      for (const n of extras) {
+        try { n.disconnect(); } catch {}
+      }
+    };
+    return dest.stream.getAudioTracks()[0];
+  }
+
+  async setVoiceFx(mode: VoiceFxId): Promise<void> {
+    this.voiceFx = mode;
+    if (!this.micOn || !this.rawMicTrack) return;
+    if (mode !== 'clean') {
+      const ctx = this.getAudioContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+    }
+    const nextTrack = this.buildProcessedMicTrack(mode, this.rawMicTrack);
+    this.micTrack = nextTrack;
+    const enabled = !this.ptt || this.pressed;
+    this.rawMicTrack.enabled = enabled;
+    this.micTrack.enabled = enabled;
+    if (this.outStream) {
+      await this.replaceTrack('audio', this.micTrack);
+    }
+    this.watchLocalMic();
+    this.cb.onControlsSync();
+    this.broadcastState();
+  }
+
   async setMicrophone(on: boolean, force = false): Promise<void> {
     if (this.memoBusy) return;
     const seq = ++this.micSeq;
@@ -259,13 +468,18 @@ export class RoomRtcEngine {
     if (!on) {
       this.micOn = false;
       this.pressed = false;
+      this.teardownFxChain();
+      const oldRaw = this.rawMicTrack;
       const old = this.micTrack;
+      this.rawMicTrack = null;
       this.micTrack = null;
       if (old) old.enabled = false;
+      if (oldRaw) oldRaw.enabled = false;
       if (this.outStream && this.silentAudioTrack) {
         await this.replaceTrack('audio', this.silentAudioTrack);
       }
       old?.stop();
+      oldRaw?.stop();
       this.watchLocalMic();
       this.cb.onControlsSync();
       this.broadcastState();
@@ -284,12 +498,19 @@ export class RoomRtcEngine {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
+      const oldRaw = this.rawMicTrack;
       const old = this.micTrack;
-      this.micTrack = stream.getAudioTracks()[0];
+      const raw = stream.getAudioTracks()[0];
+      this.rawMicTrack = raw;
+      this.micTrack = this.buildProcessedMicTrack(this.voiceFx, raw);
       this.micOn = true;
-      this.micTrack.enabled = !this.ptt || this.pressed;
-      this.micTrack.onended = () => {
-        if (this.micTrack === stream.getAudioTracks()[0]) {
+      const enabled = !this.ptt || this.pressed;
+      raw.enabled = enabled;
+      this.micTrack.enabled = enabled;
+      raw.onended = () => {
+        if (this.rawMicTrack === raw) {
+          this.teardownFxChain();
+          this.rawMicTrack = null;
           this.micTrack = null;
           this.micOn = false;
           if (this.outStream && this.silentAudioTrack) {
@@ -303,7 +524,8 @@ export class RoomRtcEngine {
       if (this.outStream) {
         await this.replaceTrack('audio', this.micTrack);
       }
-      old?.stop();
+      if (old && old !== raw) old.stop();
+      if (oldRaw && oldRaw !== raw) oldRaw.stop();
       this.watchLocalMic();
       this.cb.onControlsSync();
       this.broadcastState();
@@ -477,9 +699,9 @@ export class RoomRtcEngine {
   }
 
   gateMic(): void {
-    if (this.micTrack) {
-      this.micTrack.enabled = this.micOn && (!this.ptt || this.pressed) && !this.memoBusy;
-    }
+    const enabled = this.micOn && (!this.ptt || this.pressed) && !this.memoBusy;
+    if (this.rawMicTrack) this.rawMicTrack.enabled = enabled;
+    if (this.micTrack) this.micTrack.enabled = enabled;
     this.cb.onControlsSync();
     this.broadcastState();
   }
@@ -638,6 +860,12 @@ export class RoomRtcEngine {
         if (msg.chessState && typeof msg.chessState === 'object') {
           this.cb.onWsPacket?.({ type: 'chess', state: msg.chessState, serverNow: Date.now() });
         }
+        if (msg.impostorView && typeof msg.impostorView === 'object') {
+          this.cb.onWsPacket?.({ type: 'activity:impostor-state', state: msg.impostorView });
+        }
+        if (msg.drawGuessView && typeof msg.drawGuessView === 'object') {
+          this.cb.onWsPacket?.({ type: 'activity:drawguess-state', state: msg.drawGuessView });
+        }
         if (Array.isArray(msg.chatHistory) && msg.chatHistory.length > 0) {
           this.cb.onWsPacket?.({ type: 'room-chat-history', messages: msg.chatHistory });
         }
@@ -651,13 +879,14 @@ export class RoomRtcEngine {
       }
 
       if (
-        /^(blueprint|sprint):/.test(String(msg.type)) ||
+        /^(blueprint|sprint|activity):/.test(String(msg.type)) ||
         msg.type === 'deutsch' ||
         msg.type === 'thermal' ||
         msg.type === 'chess' ||
         msg.type === 'room-chat' ||
         msg.type === 'room-chat-ack' ||
-        msg.type === 'watch'
+        msg.type === 'watch' ||
+        msg.type === 'radio:sync'
       ) {
         this.cb.onWsPacket?.(msg);
         return;
@@ -892,7 +1121,7 @@ export class RoomRtcEngine {
           // Ignore
         }
       }
-      this.routeSpatial(m);
+      this.routePeerAudio(m);
       this.cb.onMembersChange();
     };
 
@@ -1081,7 +1310,7 @@ export class RoomRtcEngine {
   private removeMember(peerId: string): void {
     const m = this.members.get(peerId);
     if (!m) return;
-    this.clearRoute(peerId); this.positions.delete(peerId);
+    this.clearPeerGain(peerId);
     this.members.delete(peerId);
     try {
       m.audioSource?.disconnect();
@@ -1172,8 +1401,9 @@ export class RoomRtcEngine {
 
   leave(): void {
     this.stage.reset();
-    for (const id of this.routes.keys()) this.clearRoute(id);
-    this.positions.clear(); this.spatial = false;
+    for (const id of this.peerGains.keys()) this.clearPeerGain(id);
+    this.teardownFxChain();
+    this.voiceFx = 'clean';
     this.generation++;
     this.micSeq++;
     this.camSeq++;
@@ -1221,6 +1451,7 @@ export class RoomRtcEngine {
     this.members.clear();
 
     for (const t of [
+      this.rawMicTrack,
       this.micTrack,
       this.camTrack,
       this.displayTrack,
@@ -1230,7 +1461,7 @@ export class RoomRtcEngine {
       t?.stop();
     }
     this.outStream?.getTracks().forEach((t) => t.stop());
-    this.micTrack = this.camTrack = this.displayTrack = this.silentAudioTrack = this.blankVideoTrack = this.outStream = null;
+    this.rawMicTrack = this.micTrack = this.camTrack = this.displayTrack = this.silentAudioTrack = this.blankVideoTrack = this.outStream = null;
 
     try {
       this.localSource?.disconnect();

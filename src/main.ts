@@ -62,6 +62,14 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
     }
     if (p.type === 'watch') {
       room.handleWatchWsPacket(p);
+      return;
+    }
+    if (typeof p.type === 'string' && p.type.startsWith('activity:')) {
+      room.handleActivityWsPacket(p);
+      return;
+    }
+    if (p.type === 'radio:sync') {
+      void import('./ui/focus-panel').then((m) => m.handleFocusSyncPacket(p));
     }
   },
   onDataPacket: (m, p) => {
@@ -502,8 +510,10 @@ function availableCommands(): QuickCommand[] {
     {label:'Goethe A1/A2 AI Examiner',hint:'Sprechen and Schreiben',run:async()=>(await getGerman()).open('examiner')},
     {label:'3D Hardware Chess',hint:'Play or spectate',run:()=>document.getElementById('openChess')?.click()},
     {label:'Watch Party',hint:'Watch together in a room',run:()=>roomAction(()=>document.getElementById('openWatch')?.click())},
-    {label:'Blueprint Whiteboard',hint:'Draw and print in a room',run:()=>roomAction(()=>document.getElementById('openBoard')?.click())},
-    {label:'Focus Radio',hint:'Room radio and study sprint',run:()=>roomAction(()=>document.getElementById('openFocus')?.click())},
+    {label:'Blueprint Whiteboard',hint:'Smart shapes, text, sticky notes & Thermal Print',run:()=>roomAction(()=>document.getElementById('openBoard')?.click())},
+    {label:'Focus Radio & Sprint',hint:'Curated Lo-Fi YouTube radio, local MP3s & timer',run:()=>roomAction(()=>document.getElementById('openFocus')?.click())},
+    {label:'Studio Mixer & Voice FX',hint:'0-150% peer levels & live mic Voice FX',run:()=>roomAction(()=>document.getElementById('openMixer')?.click())},
+    {label:'Viral Meme Soundboard',hint:'Meme clips + custom uploader inside room',run:()=>roomAction(()=>document.getElementById('openSoundboard')?.click())},
     {label:'Switch Chassis Finish',hint:'Titanium, Carbon, Blueprint or Gold',run:()=>document.querySelector<HTMLDialogElement>('#paletteDialog')?.showModal()},
 
     {

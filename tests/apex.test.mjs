@@ -96,6 +96,19 @@ test("board validates coordinates, bounds retention, isolates undo by author, an
     1000,
   );
   assert.deepEqual(state.sprint, { minutes: 25, startedAt: 1000 });
+
+  // Vector shapes, text, sticky notes, templates, and interleaved undo
+  assert.equal(updateStage(state, { type: "blueprint:template", template: "mindmap" }, "p1", 1000)?.type, "blueprint:template");
+  assert.equal(state.template, "mindmap");
+  assert.equal(updateStage(state, { type: "blueprint:shape", id: "sh1", kind: "text", pen: "cyan", x1: 100, y1: 100, x2: 100, y2: 100, text: "   " }, "p1", 1000), null);
+  const arrowEvt = updateStage(state, { type: "blueprint:shape", id: "sh2", kind: "arrow", pen: "mint", x1: 50, y1: 50, x2: 400, y2: 300 }, "p1", 1000);
+  assert.ok(arrowEvt && state.shapes?.length === 1);
+  assert.ok(updateStage(state, stroke, "p1", 1001));
+  // Latest by p1 is stroke, so first undo pops segment, second undo pops shape
+  assert.equal(updateStage(state, { type: "blueprint:undo" }, "p1", 1002)?.kind, undefined);
+  assert.equal(state.segments.length, 0);
+  assert.equal(updateStage(state, { type: "blueprint:undo" }, "p1", 1003)?.kind, "shape");
+  assert.equal(state.shapes?.length, 0);
 });
 test("real migration schema authorizes immediate uploader preview and attached participant only", async () => {
   const sql = new DatabaseSync(":memory:");

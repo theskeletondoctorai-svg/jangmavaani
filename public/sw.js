@@ -59,7 +59,7 @@ self.addEventListener('fetch', (event) => {
         if (
           res.ok &&
           !ct.includes('text/html') &&
-          (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/hardware/'))
+          (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/hardware/') || url.pathname.startsWith('/audio/'))
         ) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});

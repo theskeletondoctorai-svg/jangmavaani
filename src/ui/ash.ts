@@ -641,9 +641,9 @@ export class AshController {
         return { reply: 'Watch Together theater is open.' };
       }
       if (/\b(open|start|launch)\s+soundboard\b/.test(q) || /^soundboard$/.test(q)) {
-        if (!rtc.joined) return { reply: 'Join a 4-digit room first to use the spatial soundboard.' };
+        if (!rtc.joined) return { reply: 'Join a 4-digit room first to use the Meme Soundboard.' };
         this.bridge.openSoundboard();
-        return { reply: 'Spatial soundboard engaged.' };
+        return { reply: 'Viral Meme Soundboard opened.' };
       }
       if (/\b(open|start|create)\s+(poll|activities|riddle)\b/.test(q)) {
         if (!rtc.joined) return { reply: 'Join a 4-digit room first to start polls or riddles.' };

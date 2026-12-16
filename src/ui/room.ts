@@ -13,8 +13,9 @@ import { transition } from './preferences';
 import { synth } from '../audio/synth';
 import { animateRoomTransition, setPortalState } from './motion';
 import type { ChessController } from './chess';
-import type { SpatialSoundboardController } from './soundboard';
+import type { MemeSoundboardController } from './soundboard';
 import type { WatchTogetherController } from './watch';
+import type { ActivitiesHubController } from './activities';
 
 const REACTIONS: Record<string, string> = {
   '🔎': 'Clue found',
@@ -68,6 +69,7 @@ export class RoomUI {
   private pendingChessPacket: Record<string, unknown> | null = null;
   private pendingChatReplay: Record<string, unknown>[] | null = null;
   private pendingWatchPacket: Record<string, unknown> | null = null;
+  private pendingActivityPackets: Record<string, unknown>[] = [];
   private inRoomSession = false;
   private peerTypingMap = new Map<string, { name: string; until: number }>();
   private lastTypingSentAt = 0;
@@ -119,13 +121,15 @@ export class RoomUI {
   private memoTimer: number | null = null;
   private memoDiscard = false;
 
-  // Lazy-loaded chess, spatial soundboard & watch together controllers
+  // Lazy-loaded chess, meme soundboard, activities hub & watch together controllers
   private chessCtrl: ChessController | null = null;
   private chessLoading: Promise<ChessController> | null = null;
-  private soundboardCtrl: SpatialSoundboardController | null = null;
-  private soundboardLoading: Promise<SpatialSoundboardController> | null = null;
+  private soundboardCtrl: MemeSoundboardController | null = null;
+  private soundboardLoading: Promise<MemeSoundboardController> | null = null;
   private watchCtrl: WatchTogetherController | null = null;
   private watchLoading: Promise<WatchTogetherController> | null = null;
+  private activitiesCtrl: ActivitiesHubController | null = null;
+  private activitiesLoading: Promise<ActivitiesHubController> | null = null;
 
   constructor(
     rtc: RoomRtcEngine,
@@ -239,6 +243,14 @@ export class RoomUI {
     void this.getWatch().then((w) => w.handleWsPacket(packet));
   }
 
+  handleActivityWsPacket(packet: Record<string, unknown>): void {
+    if (!this.inRoomSession) {
+      this.pendingActivityPackets.push(packet);
+      return;
+    }
+    void this.getActivities().then((hub) => hub.handleWsPacket(packet));
+  }
+
   private async getChess(): Promise<ChessController> {
     if (this.chessCtrl) return this.chessCtrl;
     if (!this.chessLoading) {
@@ -253,15 +265,35 @@ export class RoomUI {
     return this.chessLoading;
   }
 
-  private async getSoundboard(): Promise<SpatialSoundboardController> {
+  private async getSoundboard(): Promise<MemeSoundboardController> {
     if (this.soundboardCtrl) return this.soundboardCtrl;
     if (!this.soundboardLoading) {
-      this.soundboardLoading = import('./soundboard').then(({ SpatialSoundboardController }) => {
-        this.soundboardCtrl = new SpatialSoundboardController(this.rtc, this.onToast);
+      this.soundboardLoading = import('./soundboard').then(({ MemeSoundboardController }) => {
+        this.soundboardCtrl = new MemeSoundboardController(this.rtc, this.onToast);
         return this.soundboardCtrl;
       });
     }
     return this.soundboardLoading;
+  }
+
+  private async getActivities(): Promise<ActivitiesHubController> {
+    if (this.activitiesCtrl) return this.activitiesCtrl;
+    if (!this.activitiesLoading) {
+      this.activitiesLoading = import('./activities').then(({ ActivitiesHubController }) => {
+        this.activitiesCtrl = new ActivitiesHubController(
+          this.rtc,
+          this.chatLog,
+          (banner) => {
+            void import('./blueprint-board').then((m) =>
+              m.openBoard(this.rtc, banner ? { secretBanner: banner } : undefined)
+            );
+          },
+          this.onToast
+        );
+        return this.activitiesCtrl;
+      });
+    }
+    return this.activitiesLoading;
   }
 
   private async getWatch(): Promise<WatchTogetherController> {
@@ -479,7 +511,7 @@ export class RoomUI {
     const roomPanels = {
       openBoard: async () => (await import('./blueprint-board')).openBoard(this.rtc),
       openFocus: async () => (await import('./focus-panel')).showFocus(this.rtc),
-      openSpatial: async () => (await import('./spatial-stage')).openSpatial(this.rtc),
+      openMixer: async () => (await import('./studio-mixer')).openMixer(this.rtc),
     };
     for (const [id,open] of Object.entries(roomPanels)) {
       document.getElementById(id)?.addEventListener('click',() => {
@@ -490,9 +522,8 @@ export class RoomUI {
     // Activities & Chess
     document.getElementById('activitiesBtn')?.addEventListener('click', () => {
       synth.tap();
-      (document.getElementById('activitiesDialog') as HTMLDialogElement).showModal();
+      void this.getActivities().then((hub) => hub.open());
     });
-    document.getElementById('createPoll')?.addEventListener('click', () => this.createActivity('poll'));
     document.getElementById('startRiddle')?.addEventListener('click', () => this.createActivity('riddle'));
     document.getElementById('startPrompt')?.addEventListener('click', () => this.createActivity('prompt'));
 
@@ -540,6 +571,12 @@ export class RoomUI {
       const watchPkt = this.pendingWatchPacket;
       this.pendingWatchPacket = null;
       void this.getWatch().then((w) => w.handleWsPacket(watchPkt));
+    }
+    if (this.pendingActivityPackets.length > 0) {
+      const pkts = this.pendingActivityPackets.splice(0);
+      void this.getActivities().then((hub) => {
+        for (const pkt of pkts) hub.handleWsPacket(pkt);
+      });
     }
     this.renderLocalTile();
     this.renderPeople();
@@ -664,8 +701,8 @@ export class RoomUI {
     if (!tile) tile = this.makeTile(member.peerId);
     const v = tile.querySelector('video')!;
     v.srcObject = stream;
-    v.muted = this.rtc.isSpatial(member.peerId);
-    v.volume = member.volume;
+    v.muted = this.rtc.isWebAudioRouted(member.peerId) || Boolean(member.localMuted);
+    v.volume = Math.min(1, Math.max(0, member.volume));
     v.play().catch(() => this.setNotice('Tap anywhere to enable incoming call audio.'));
     this.updateTile(member.peerId);
   }
@@ -766,16 +803,14 @@ export class RoomUI {
         const range = document.createElement('input');
         range.type = 'range';
         range.min = '0';
-        range.max = '100';
+        range.max = '150';
         range.value = String(Math.round(m.volume * 100));
         const val = document.createElement('span');
-        val.textContent = `${range.value}%`;
+        val.textContent = m.localMuted ? 'Muted' : `${range.value}%`;
         range.oninput = () => {
-          m.volume = Number(range.value) / 100;
-          val.textContent = `${range.value}%`;
-          const v = this.tileFor(id)?.querySelector('video');
-          this.rtc.setPeerVolume(m.peerId,m.volume);
-          if (v) v.volume = m.volume;
+          const vol = Number(range.value) / 100;
+          val.textContent = m.localMuted ? 'Muted' : `${range.value}%`;
+          this.rtc.setPeerMix(m.peerId, vol, Boolean(m.localMuted));
         };
         volRow.append(range, val);
         row.appendChild(volRow);
@@ -1393,7 +1428,7 @@ export class RoomUI {
       void this.getChess().then((c) => c.handlePacket(member, d));
       return;
     }
-    if (d.t === 'sb') {
+    if (d.t === 'sb' || d.t === 'sb-custom') {
       void this.getSoundboard().then((sb) => sb.handlePacket(member, d));
       return;
     }
@@ -1507,6 +1542,8 @@ export class RoomUI {
     this.inRoomSession = false;
     this.pendingChatReplay = null;
     this.pendingWatchPacket = null;
+    this.pendingActivityPackets = [];
+    this.activitiesCtrl?.reset();
     this.watchCtrl?.close(false);
     this.rtc.leave();
 

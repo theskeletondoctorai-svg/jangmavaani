@@ -22,8 +22,16 @@ try {
     await wait(()=>spectator.packets.some(p=>p.state?.moveCount===i+1 && p.state.lastMove.to===uci.slice(2)));
   }
   white.send({type:'blueprint:stroke',id:'abc',pen:'chalk',points:[1,2,3,4]});
+  white.send({type:'blueprint:shape',id:'sh1',kind:'arrow',pen:'mint',x1:100,y1:100,x2:500,y2:300});
   white.send({type:'sprint:start',minutes:50});
   await wait(()=>black.packets.some(p=>p.type==='sprint:state'));
+  white.send({type:'activity:impostor',action:'start',category:'Places'});
+  await wait(()=>white.packets.some(p=>p.type==='activity:impostor-state') && black.packets.some(p=>p.type==='activity:impostor-state'));
+  const impW=white.packets.find(p=>p.type==='activity:impostor-state').state;
+  const impB=black.packets.find(p=>p.type==='activity:impostor-state').state;
+  if (impW.yourRole==='impostor') { assert.equal(impW.secretWord, null); assert.ok(impB.secretWord); }
+  else { assert.equal(impB.secretWord, null); assert.ok(impW.secretWord); }
+  assert.equal(impW.impostorPeerId, null); assert.equal(impB.impostorPeerId, null);
   white.send({type:'room-chat',id:'smoke-chat-1',text:'Hallo from White!'});
   await wait(()=>black.packets.some(p=>p.type==='room-chat' && p.message?.text==='Hallo from White!'));
   await wait(()=>white.packets.some(p=>p.type==='room-chat-ack' && p.id==='smoke-chat-1'));
@@ -31,7 +39,7 @@ try {
   await wait(()=>black.packets.some(p=>p.type==='watch' && p.watch?.videoId==='dQw4w9WgXcQ'));
   while(peers.length<10) await join();
   const welcome=peers.at(-1).packets.find(p=>p.type==='welcome');
-  assert.equal(welcome.chessState.moveCount,6);assert.equal(welcome.stage.sprint.minutes,50);assert.equal(welcome.stage.segments.length,1);
+  assert.equal(welcome.chessState.moveCount,6);assert.equal(welcome.stage.sprint.minutes,50);assert.equal(welcome.stage.segments.length,1);assert.equal(welcome.stage.shapes.length,1);
   assert.equal(welcome.chatHistory.length,1);assert.equal(welcome.chatHistory[0].text,'Hallo from White!');
   assert.equal(welcome.watchState.videoId,'dQw4w9WgXcQ');assert.equal(welcome.watchState.positionSec,42);
   const full=await post('/api/rooms/join',{code});assert.equal(full.status,409);

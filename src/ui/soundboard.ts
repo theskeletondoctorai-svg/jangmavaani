@@ -2,51 +2,123 @@ import { synth } from '../audio/synth';
 import type { RoomRtcEngine } from '../net/rtc';
 import type { RoomMember } from '../types';
 
-export type SoundId =
-  | 'chime'
-  | 'applause'
-  | 'rimshot'
-  | 'drumroll'
-  | 'fanfare'
-  | 'gavel'
-  | 'mystery'
-  | 'ping';
-
-interface SoundPadSpec {
-  id: SoundId;
+export interface MemePadSpec {
+  id: string;
   label: string;
-  hint: string;
+  emoji: string;
+  key: string;
+  file?: string;
+  custom?: {
+    mime: string;
+    base64: string;
+  };
 }
 
-const SOUND_PADS: SoundPadSpec[] = [
-  { id: 'chime', label: 'Studio Chime', hint: 'Warm triad' },
-  { id: 'applause', label: 'Applause', hint: 'Room clap' },
-  { id: 'rimshot', label: 'Rimshot', hint: 'Ba-dum-tss' },
-  { id: 'drumroll', label: 'Drumroll', hint: 'Build tension' },
-  { id: 'fanfare', label: 'Fanfare', hint: 'Victory brass' },
-  { id: 'gavel', label: 'Case Closed', hint: 'Double gavel' },
-  { id: 'mystery', label: 'Plot Twist', hint: 'Dark chord' },
-  { id: 'ping', label: 'Radar Ping', hint: 'Sonar sweep' },
+const DEFAULT_MEME_PADS: MemePadSpec[] = [
+  { id: 'fahh', label: 'Fahh / Bruh', emoji: '😤', key: '1', file: '/audio/memes/fahh.mp3' },
+  { id: 'chicken-scream', label: 'Chicken Scream', emoji: '🐔', key: '2', file: '/audio/memes/chicken-scream.mp3' },
+  { id: 'emotional-damage', label: 'Emotional Damage', emoji: '💥', key: '3', file: '/audio/memes/emotional-damage.mp3' },
+  { id: 'wait-a-minute', label: 'Wait a Minute', emoji: '🤨', key: '4', file: '/audio/memes/wait-a-minute.mp3' },
+  { id: 'vine-boom', label: 'Vine Boom', emoji: '💣', key: '5', file: '/audio/memes/vine-boom.mp3' },
+  { id: 'sad-violin', label: 'Sad Violin', emoji: '🎻', key: '6', file: '/audio/memes/sad-violin.mp3' },
+  { id: 'crickets', label: 'Crickets', emoji: '🦗', key: '7', file: '/audio/memes/crickets.mp3' },
+  { id: 'airhorn', label: 'Airhorn', emoji: '📣', key: '8', file: '/audio/memes/airhorn.mp3' },
+  { id: 'dun-dun-dun', label: 'Dun Dun Dun', emoji: '⚡', key: '9', file: '/audio/memes/dun-dun-dun.mp3' },
+  { id: 'windows-shutdown', label: 'XP Shutdown', emoji: '💻', key: '0', file: '/audio/memes/windows-shutdown.mp3' },
+  { id: 'anime-wow', label: 'Anime Wow', emoji: '✨', key: '-', file: '/audio/memes/anime-wow.mp3' },
+  { id: 'get-out', label: 'Get Out!', emoji: '🚪', key: '=', file: '/audio/memes/get-out.mp3' },
 ];
 
+const DB_NAME = 'jv-memes-db';
+const DB_STORE = 'clips';
+const MAX_CUSTOM_BYTES = 250 * 1024;
+const COOLDOWN_MS = 1500;
+const CUSTOM_EMOJIS = ['🤣', '💀', '🔥', '🎺', '🚨', '👀', '😭', '🐐'];
+
+function openMemeDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) {
+        db.createObjectStore(DB_STORE, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function loadCustomMemes(): Promise<MemePadSpec[]> {
+  try {
+    const db = await openMemeDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(DB_STORE, 'readonly');
+      const req = tx.objectStore(DB_STORE).getAll();
+      req.onsuccess = () => {
+        const items = Array.isArray(req.result) ? req.result : [];
+        resolve(
+          items.map((x: Record<string, unknown>) => ({
+            id: String(x.id ?? ''),
+            label: String(x.label ?? 'Custom'),
+            emoji: String(x.emoji ?? '🔥'),
+            key: '',
+            custom: { mime: String(x.mime ?? 'audio/mpeg'), base64: String(x.base64 ?? '') },
+          }))
+        );
+      };
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function saveCustomMeme(item: { id: string; label: string; emoji: string; mime: string; base64: string }): Promise<void> {
+  const db = await openMemeDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put({ ...item, createdAt: Date.now() });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function deleteCustomMeme(id: string): Promise<void> {
+  const db = await openMemeDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 /**
- * Synthesized Live Spatial Soundboard using Web Audio StereoPannerNode + room echo tail.
- * Zero external audio files.
+ * Viral Meme Soundboard with curated MP3 clips, IndexedDB custom MP3 uploader,
+ * WebRTC broadcast, keyboard shortcuts (1-9, 0, -, =), and 1.5s anti-spam cooldown.
  */
-export class SpatialSoundboardController {
+export class MemeSoundboardController {
   private rtc: RoomRtcEngine;
   private onToast: (msg: string) => void;
   private dialog: HTMLDialogElement;
   private gridEl: HTMLElement;
-  private stageEl: HTMLElement;
-  private puckEl: HTMLElement;
-  private panLabelEl: HTMLElement;
+  private customGridEl: HTMLElement;
   private volInput: HTMLInputElement;
   private muteToggle: HTMLInputElement;
   private feedEl: HTMLElement;
+  private addFormEl: HTMLElement;
+  private toggleAddBtn: HTMLButtonElement;
+  private fileInput: HTMLInputElement;
+  private nameInput: HTMLInputElement;
+  private uploadErrEl: HTMLElement;
 
-  private pan = 0; // -1 (left) .. +1 (right)
-  private depth = 0.25; // 0 (dry/close) .. 1 (wet/far)
+  private builtInPads: MemePadSpec[] = [...DEFAULT_MEME_PADS];
+  private customPads: MemePadSpec[] = [];
+  private bufferCache = new Map<string, AudioBuffer>();
+  private chosenEmoji = CUSTOM_EMOJIS[0];
+  private pendingClip: { mime: string; base64: string; nameGuess: string } | null = null;
+
   private masterVolume = 0.85;
   private muted = false;
   private lastLocalTrigger = 0;
@@ -58,18 +130,37 @@ export class SpatialSoundboardController {
 
     this.dialog = document.getElementById('soundboardDialog') as HTMLDialogElement;
     this.gridEl = document.getElementById('sbPadGrid')!;
-    this.stageEl = document.getElementById('sbSpatialStage')!;
-    this.puckEl = document.getElementById('sbSpatialPuck')!;
-    this.panLabelEl = document.getElementById('sbPanLabel')!;
+    this.customGridEl = document.getElementById('sbCustomGrid')!;
     this.volInput = document.getElementById('sbVolume') as HTMLInputElement;
     this.muteToggle = document.getElementById('sbMute') as HTMLInputElement;
     this.feedEl = document.getElementById('sbLiveFeed')!;
+    this.addFormEl = document.getElementById('sbAddForm')!;
+    this.toggleAddBtn = document.getElementById('sbAddToggle') as HTMLButtonElement;
+    this.fileInput = document.getElementById('sbCustomFile') as HTMLInputElement;
+    this.nameInput = document.getElementById('sbCustomName') as HTMLInputElement;
+    this.uploadErrEl = document.getElementById('sbCustomErr')!;
 
     this.restorePrefs();
-    this.buildPads();
-    this.wireSpatialPad();
+    this.renderEmojiPicker();
     this.wireControls();
-    this.updatePuck();
+    this.buildPads();
+    void this.loadManifestAndCustoms();
+  }
+
+  private async loadManifestAndCustoms(): Promise<void> {
+    try {
+      const res = await fetch('/audio/memes/manifest.json');
+      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
+        const data = (await res.json()) as { pads?: MemePadSpec[] };
+        if (Array.isArray(data.pads) && data.pads.length > 0) {
+          this.builtInPads = data.pads;
+        }
+      }
+    } catch {
+      // Offline / cache fallback keeps DEFAULT_MEME_PADS intact
+    }
+    this.customPads = await loadCustomMemes();
+    this.buildPads();
   }
 
   private restorePrefs(): void {
@@ -81,59 +172,84 @@ export class SpatialSoundboardController {
         this.volInput.value = String(Math.max(0, Math.min(100, savedVol)));
         this.masterVolume = Number(this.volInput.value) / 100;
       }
-    } catch {
-      // Ignore
+    } catch {}
+  }
+
+  private renderEmojiPicker(): void {
+    const host = document.getElementById('sbEmojiRow');
+    if (!host) return;
+    host.replaceChildren();
+    for (const emoji of CUSTOM_EMOJIS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn-glass sb-emoji-btn';
+      b.textContent = emoji;
+      b.setAttribute('aria-pressed', String(emoji === this.chosenEmoji));
+      b.onclick = () => {
+        this.chosenEmoji = emoji;
+        for (const child of host.querySelectorAll('button')) {
+          child.setAttribute('aria-pressed', String(child === b));
+        }
+      };
+      host.appendChild(b);
     }
   }
 
   private buildPads(): void {
     this.gridEl.replaceChildren();
-    for (const pad of SOUND_PADS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sb-pad';
-      btn.dataset.soundId = pad.id;
-
-      const title = document.createElement('strong');
-      title.textContent = pad.label;
-      const hint = document.createElement('small');
-      hint.textContent = pad.hint;
-      btn.append(title, hint);
-
-      btn.addEventListener('click', () => {
-        void this.triggerLocal(pad.id);
-      });
-      this.gridEl.appendChild(btn);
+    for (const pad of this.builtInPads) {
+      this.gridEl.appendChild(this.createPadElement(pad, false));
     }
+    this.customGridEl.replaceChildren();
+    for (const pad of this.customPads) {
+      this.customGridEl.appendChild(this.createPadElement(pad, true));
+    }
+    this.customGridEl.classList.toggle('hidden', this.customPads.length === 0);
   }
 
-  private wireSpatialPad(): void {
-    let dragging = false;
+  private createPadElement(pad: MemePadSpec, removable: boolean): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'sb-pad-wrap';
 
-    const updateFromPointer = (e: PointerEvent) => {
-      const rect = this.stageEl.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-      this.pan = Number((nx * 2 - 1).toFixed(2));
-      this.depth = Number(ny.toFixed(2));
-      this.updatePuck();
-    };
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sb-pad';
+    btn.dataset.soundId = pad.id;
 
-    this.stageEl.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      dragging = true;
-      this.stageEl.setPointerCapture?.(e.pointerId);
-      updateFromPointer(e);
-    });
-    this.stageEl.addEventListener('pointermove', (e) => {
-      if (dragging) updateFromPointer(e);
-    });
-    const endDrag = () => {
-      dragging = false;
-    };
-    this.stageEl.addEventListener('pointerup', endDrag);
-    this.stageEl.addEventListener('pointercancel', endDrag);
+    const top = document.createElement('div');
+    top.className = 'sb-pad-top';
+    const icon = document.createElement('span');
+    icon.className = 'sb-pad-emoji';
+    icon.textContent = pad.emoji;
+    top.appendChild(icon);
+    if (pad.key) {
+      const kbd = document.createElement('kbd');
+      kbd.className = 'mono sb-pad-key';
+      kbd.textContent = pad.key;
+      top.appendChild(kbd);
+    }
+
+    const title = document.createElement('strong');
+    title.textContent = pad.label;
+    btn.append(top, title);
+    btn.onclick = () => void this.triggerPad(pad);
+    wrap.appendChild(btn);
+
+    if (removable) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'sb-pad-del';
+      del.textContent = '×';
+      del.setAttribute('aria-label', `Remove ${pad.label}`);
+      del.onclick = async () => {
+        await deleteCustomMeme(pad.id);
+        this.customPads = this.customPads.filter((p) => p.id !== pad.id);
+        this.bufferCache.delete(pad.id);
+        this.buildPads();
+      };
+      wrap.appendChild(del);
+    }
+    return wrap;
   }
 
   private wireControls(): void {
@@ -149,89 +265,131 @@ export class SpatialSoundboardController {
         localStorage.setItem('jv.sb.muted', this.muted ? '1' : '0');
       } catch {}
     });
-    document.getElementById('sbCenterPan')?.addEventListener('click', () => {
-      synth.tap();
-      this.pan = 0;
-      this.depth = 0.25;
-      this.updatePuck();
-    });
-  }
 
-  private updatePuck(): void {
-    const xPct = (this.pan + 1) * 50;
-    const yPct = this.depth * 100;
-    this.puckEl.style.left = `${xPct}%`;
-    this.puckEl.style.top = `${yPct}%`;
-    const lr =
-      Math.abs(this.pan) < 0.08
-        ? 'Center'
-        : this.pan < 0
-          ? `${Math.round(Math.abs(this.pan) * 100)}% Left`
-          : `${Math.round(this.pan * 100)}% Right`;
-    const room = `${Math.round(this.depth * 100)}% Room`;
-    this.panLabelEl.textContent = `${lr} · ${room}`;
+    this.toggleAddBtn.addEventListener('click', () => {
+      synth.tap();
+      const hidden = this.addFormEl.classList.toggle('hidden');
+      this.toggleAddBtn.textContent = hidden ? '+ Add Custom Meme' : 'Close Uploader';
+    });
+
+    this.fileInput.addEventListener('change', async () => {
+      this.uploadErrEl.textContent = '';
+      const file = this.fileInput.files?.[0];
+      if (!file) return;
+      if (file.size > MAX_CUSTOM_BYTES) {
+        this.uploadErrEl.textContent = 'Keep clips under 250 KB (.mp3, .wav, .ogg).';
+        this.fileInput.value = '';
+        return;
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let raw = '';
+      for (const b of bytes) raw += String.fromCharCode(b);
+      const base64 = btoa(raw);
+      const nameGuess = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 22);
+      if (!this.nameInput.value.trim()) this.nameInput.value = nameGuess;
+      this.pendingClip = { mime: file.type || 'audio/mpeg', base64, nameGuess };
+    });
+
+    document.getElementById('sbCustomSave')?.addEventListener('click', async () => {
+      this.uploadErrEl.textContent = '';
+      if (!this.pendingClip) {
+        this.uploadErrEl.textContent = 'Pick a short audio file first (<= 250 KB).';
+        return;
+      }
+      const label = (this.nameInput.value.trim() || this.pendingClip.nameGuess || 'Custom Meme').slice(0, 24);
+      const id = `c-${crypto.randomUUID().slice(0, 8)}`;
+      const entry = {
+        id,
+        label,
+        emoji: this.chosenEmoji,
+        mime: this.pendingClip.mime,
+        base64: this.pendingClip.base64,
+      };
+      await saveCustomMeme(entry);
+      this.customPads.push({ id, label, emoji: this.chosenEmoji, key: '', custom: { mime: entry.mime, base64: entry.base64 } });
+      this.pendingClip = null;
+      this.fileInput.value = '';
+      this.nameInput.value = '';
+      this.addFormEl.classList.add('hidden');
+      this.toggleAddBtn.textContent = '+ Add Custom Meme';
+      this.buildPads();
+      this.onToast(`Added ${this.chosenEmoji} ${label} to soundboard!`);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!this.dialog.open) return;
+      if (/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? '')) return;
+      const pad = this.builtInPads.find((p) => p.key === e.key);
+      if (pad) {
+        e.preventDefault();
+        void this.triggerPad(pad);
+      }
+    });
   }
 
   open(): void {
     if (!this.dialog.open) this.dialog.showModal();
   }
 
-  async triggerLocal(soundId: SoundId): Promise<void> {
+  async triggerPad(pad: MemePadSpec): Promise<void> {
     const now = Date.now();
-    if (now - this.lastLocalTrigger < 550) return;
+    if (now - this.lastLocalTrigger < COOLDOWN_MS) return;
     this.lastLocalTrigger = now;
 
     await synth.unlock();
-    this.playSpatialSound(soundId, this.pan, this.depth);
-    this.emitSpatialRipple(this.pan, this.depth, soundId);
-    this.logTrigger('You', soundId, this.pan);
+    this.pulsePad(pad.id);
+    this.logTrigger('You', pad.emoji, pad.label);
+    await this.playPad(pad);
 
     if (this.rtc.joined) {
-      this.rtc.broadcast({
-        t: 'sb',
-        soundId,
-        pan: this.pan,
-        depth: this.depth,
-      });
+      if (pad.custom && pad.custom.base64.length <= 350_000) {
+        this.rtc.broadcast({
+          t: 'sb-custom',
+          id: pad.id,
+          label: pad.label,
+          emoji: pad.emoji,
+          mime: pad.custom.mime,
+          data: pad.custom.base64,
+        });
+      } else {
+        this.rtc.broadcast({ t: 'sb', soundId: pad.id });
+      }
     }
   }
 
   handlePacket(member: RoomMember, d: Record<string, unknown>): boolean {
-    if (d.t !== 'sb') return false;
-    const soundId = String(d.soundId ?? '') as SoundId;
-    if (!SOUND_PADS.some((p) => p.id === soundId)) return true;
-
+    if (d.t !== 'sb' && d.t !== 'sb-custom') return false;
     const now = Date.now();
     const last = this.peerLastTrigger.get(member.peerId) ?? 0;
-    if (now - last < 550) return true;
+    if (now - last < COOLDOWN_MS) return true;
     this.peerLastTrigger.set(member.peerId, now);
 
-    // Derive default stereo placement from peer slot if pan not provided
-    const slotPan = ((member.slot - 1) / 5) * 1.5 - 0.75;
-    const pan =
-      typeof d.pan === 'number' && Number.isFinite(d.pan)
-        ? Math.max(-1, Math.min(1, d.pan))
-        : slotPan;
-    const depth =
-      typeof d.depth === 'number' && Number.isFinite(d.depth)
-        ? Math.max(0, Math.min(1, d.depth))
-        : 0.25;
+    if (d.t === 'sb') {
+      const soundId = String(d.soundId ?? '');
+      const pad = this.builtInPads.find((p) => p.id === soundId);
+      if (!pad) return true;
+      this.pulsePad(pad.id);
+      this.logTrigger(member.name, pad.emoji, pad.label);
+      void this.playPad(pad);
+      return true;
+    }
 
-    this.playSpatialSound(soundId, pan, depth);
-    this.emitSpatialRipple(pan, depth, soundId);
-    this.logTrigger(member.name, soundId, pan);
+    if (typeof d.data === 'string' && d.data.length <= 350_000 && typeof d.label === 'string') {
+      const mime =
+        typeof d.mime === 'string' && /^audio\/(mpeg|mp3|wav|x-wav|ogg)(;\s*codecs=[a-zA-Z0-9._-]+)?$/i.test(d.mime)
+          ? d.mime
+          : 'audio/mpeg';
+      const label = d.label.trim().slice(0, 24) || 'Custom Meme';
+      const emoji = typeof d.emoji === 'string' ? d.emoji.trim().slice(0, 4) || '🔥' : '🔥';
+      this.logTrigger(member.name, emoji, label);
+      void this.playBase64Audio(d.data, mime);
+      return true;
+    }
     return true;
   }
 
-  private emitSpatialRipple(pan: number, depth: number, soundId: SoundId): void {
-    const ring = document.createElement('span');
-    ring.className = 'sb-pulse-ring';
-    ring.style.left = `${(pan + 1) * 50}%`;
-    ring.style.top = `${depth * 100}%`;
-    this.stageEl.appendChild(ring);
-    window.setTimeout(() => ring.remove(), 750);
-
-    const pad = this.gridEl.querySelector<HTMLElement>(`[data-sound-id="${soundId}"]`);
+  private pulsePad(id: string): void {
+    const pad = this.dialog.querySelector<HTMLElement>(`[data-sound-id="${CSS.escape(id)}"]`);
     if (pad) {
       pad.classList.remove('is-firing');
       void pad.offsetWidth;
@@ -240,177 +398,95 @@ export class SpatialSoundboardController {
     }
   }
 
-  private logTrigger(who: string, soundId: SoundId, pan: number): void {
-    const spec = SOUND_PADS.find((p) => p.id === soundId);
-    const side = Math.abs(pan) < 0.12 ? 'Center' : pan < 0 ? 'Left' : 'Right';
-    const text = `${who} triggered ${spec?.label ?? soundId} (${side})`;
+  private logTrigger(who: string, emoji: string, label: string): void {
+    const text = `${who} played ${emoji} ${label}`;
     this.feedEl.textContent = text;
-    if (who !== 'You' && !this.dialog.open) {
+    if (who !== 'You') {
       this.onToast(text);
     }
   }
 
-  private playSpatialSound(soundId: SoundId, pan: number, depth: number): void {
+  private async playPad(pad: MemePadSpec): Promise<void> {
+    if (this.muted || this.masterVolume <= 0.01) return;
+    if (pad.custom) {
+      await this.playBase64Audio(pad.custom.base64, pad.custom.mime, pad.id);
+      return;
+    }
+    if (pad.file) {
+      const ok = await this.playUrlAudio(pad.file, pad.id);
+      if (ok) return;
+    }
+    this.playSynthFallback(pad.id);
+  }
+
+  private async playUrlAudio(url: string, cacheKey: string): Promise<boolean> {
+    const ctx = synth.getContext();
+    if (!ctx) return false;
+    try {
+      if (ctx.state === 'suspended') await ctx.resume();
+      let buf = this.bufferCache.get(cacheKey);
+      if (!buf) {
+        const res = await fetch(url);
+        if (!res.ok || res.headers.get('content-type')?.includes('text/html')) return false;
+        const arr = await res.arrayBuffer();
+        buf = await ctx.decodeAudioData(arr);
+        this.bufferCache.set(cacheKey, buf);
+      }
+      this.playBuffer(ctx, buf);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async playBase64Audio(base64: string, mime: string, cacheKey?: string): Promise<void> {
     if (this.muted || this.masterVolume <= 0.01) return;
     const ctx = synth.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
-    }
-
-    const t = ctx.currentTime;
-    const master = ctx.createGain();
-    master.gain.value = this.masterVolume * (1 - depth * 0.28);
-
-    const panner = ctx.createStereoPanner();
-    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), t);
-
-    // Subtle spatial room delay tail controlled by depth
-    const dry = ctx.createGain();
-    dry.gain.value = 1;
-    const wet = ctx.createGain();
-    wet.gain.value = 0.08 + depth * 0.42;
-    const delay = ctx.createDelay(0.4);
-    delay.delayTime.value = 0.045 + depth * 0.095;
-    const fb = ctx.createGain();
-    fb.gain.value = 0.25 + depth * 0.28;
-
-    master.connect(panner);
-    panner.connect(dry);
-    dry.connect(ctx.destination);
-
-    panner.connect(delay);
-    delay.connect(fb);
-    fb.connect(delay);
-    delay.connect(wet);
-    wet.connect(ctx.destination);
-
-    switch (soundId) {
-      case 'chime':
-        this.playChime(ctx, master, t);
-        break;
-      case 'applause':
-        this.playApplause(ctx, master, t);
-        break;
-      case 'rimshot':
-        this.playRimshot(ctx, master, t);
-        break;
-      case 'drumroll':
-        this.playDrumroll(ctx, master, t);
-        break;
-      case 'fanfare':
-        this.playFanfare(ctx, master, t);
-        break;
-      case 'gavel':
-        this.playGavel(ctx, master, t);
-        break;
-      case 'mystery':
-        this.playMystery(ctx, master, t);
-        break;
-      case 'ping':
-        this.playPing(ctx, master, t);
-        break;
+    try {
+      if (ctx.state === 'suspended') await ctx.resume();
+      let buf = cacheKey ? this.bufferCache.get(cacheKey) : undefined;
+      if (!buf) {
+        const raw = atob(base64);
+        const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+        buf = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        if (cacheKey) this.bufferCache.set(cacheKey, buf);
+      }
+      this.playBuffer(ctx, buf);
+    } catch {
+      // Ignore corrupt user upload or fallback to <audio>
+      try {
+        const audio = new Audio(`data:${mime};base64,${base64}`);
+        audio.volume = this.masterVolume;
+        void audio.play().catch(() => {});
+      } catch {}
     }
   }
 
-  private noiseBurst(ctx: AudioContext, dest: AudioNode, start: number, dur: number, freq: number, q: number, vol: number): void {
-    const len = Math.max(64, Math.floor(ctx.sampleRate * dur));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
-    }
+  private playBuffer(ctx: AudioContext, buf: AudioBuffer): void {
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(freq, start);
-    filter.Q.setValueAtTime(q, start);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(vol, start);
-    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(dest);
-    src.start(start);
-    src.stop(start + dur + 0.01);
+    const gain = ctx.createGain();
+    gain.gain.value = this.masterVolume;
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    src.start();
   }
 
-  private tone(ctx: AudioContext, dest: AudioNode, type: OscillatorType, freq: number, endFreq: number, start: number, dur: number, vol: number): void {
+  private playSynthFallback(id: string): void {
+    const ctx = synth.getContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    const g = ctx.createGain();
+    g.gain.value = this.masterVolume * 0.45;
+    g.connect(ctx.destination);
     const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, start);
-    if (endFreq !== freq) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), start + dur);
-    }
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(vol, start + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    osc.type = id === 'vine-boom' ? 'sine' : 'sawtooth';
+    osc.frequency.setValueAtTime(id === 'vine-boom' ? 120 : 480, t);
+    osc.frequency.exponentialRampToValueAtTime(id === 'vine-boom' ? 38 : 180, t + 0.32);
     osc.connect(g);
-    g.connect(dest);
-    osc.start(start);
-    osc.stop(start + dur + 0.02);
-  }
-
-  private playChime(ctx: AudioContext, dest: AudioNode, t: number): void {
-    [587.33, 880, 1174.66].forEach((f, idx) => {
-      this.tone(ctx, dest, 'sine', f, f, t + idx * 0.04, 0.55, 0.14);
-    });
-  }
-
-  private playApplause(ctx: AudioContext, dest: AudioNode, t: number): void {
-    for (let i = 0; i < 16; i++) {
-      const off = i * 0.065 + Math.random() * 0.03;
-      const env = Math.sin((i / 15) * Math.PI);
-      this.noiseBurst(ctx, dest, t + off, 0.08, 1200 + Math.random() * 1400, 1.8, 0.07 + env * 0.12);
-    }
-  }
-
-  private playRimshot(ctx: AudioContext, dest: AudioNode, t: number): void {
-    this.tone(ctx, dest, 'triangle', 220, 110, t, 0.12, 0.24);
-    this.noiseBurst(ctx, dest, t + 0.15, 0.1, 1800, 2.2, 0.22);
-    this.tone(ctx, dest, 'triangle', 195, 95, t + 0.15, 0.11, 0.2);
-    this.noiseBurst(ctx, dest, t + 0.32, 0.42, 4800, 1.1, 0.26);
-  }
-
-  private playDrumroll(ctx: AudioContext, dest: AudioNode, t: number): void {
-    for (let i = 0; i < 14; i++) {
-      const off = i * 0.055;
-      const vol = 0.06 + (i / 14) * 0.18;
-      this.noiseBurst(ctx, dest, t + off, 0.06, 1700 + i * 50, 2.4, vol);
-    }
-    this.tone(ctx, dest, 'sine', 160, 75, t + 0.8, 0.26, 0.28);
-  }
-
-  private playFanfare(ctx: AudioContext, dest: AudioNode, t: number): void {
-    const notes = [
-      [523.25, 0, 0.14],
-      [659.25, 0.13, 0.14],
-      [783.99, 0.26, 0.14],
-      [1046.5, 0.4, 0.5],
-    ] as const;
-    for (const [f, off, dur] of notes) {
-      this.tone(ctx, dest, 'sawtooth', f, f, t + off, dur, 0.09);
-      this.tone(ctx, dest, 'triangle', f * 0.5, f * 0.5, t + off, dur, 0.11);
-    }
-  }
-
-  private playGavel(ctx: AudioContext, dest: AudioNode, t: number): void {
-    [0, 0.22].forEach((off) => {
-      this.tone(ctx, dest, 'sine', 340, 140, t + off, 0.14, 0.3);
-      this.noiseBurst(ctx, dest, t + off, 0.05, 900, 3.0, 0.2);
-    });
-  }
-
-  private playMystery(ctx: AudioContext, dest: AudioNode, t: number): void {
-    [220, 261.63, 329.63, 493.88].forEach((f) => {
-      this.tone(ctx, dest, 'triangle', f, f * 0.99, t, 0.9, 0.085);
-    });
-  }
-
-  private playPing(ctx: AudioContext, dest: AudioNode, t: number): void {
-    this.tone(ctx, dest, 'sine', 1320, 1310, t, 0.55, 0.18);
-    this.tone(ctx, dest, 'sine', 1320, 1310, t + 0.28, 0.45, 0.08);
+    osc.start(t);
+    osc.stop(t + 0.34);
   }
 }

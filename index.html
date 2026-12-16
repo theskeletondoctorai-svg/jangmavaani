@@ -4,17 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" content="#06080B" />
-  <meta name="description" content="Guest 4-digit rooms with spatial voice, shared blueprints, focus radio and chess. Practice Goethe German with ASH or share thermal prints with friends." />
+  <meta name="description" content="Guest 4-digit rooms with Voice FX & mixer, shared CAD blueprints, real Lo-Fi focus radio, viral meme soundboard, 5 party games, and 3D chess. Practice Goethe German with ASH." />
   <meta name="author" content="ASH" />
   <title>Jangamavaani Signal Studio · Private 4-Digit Rooms</title>
   <link rel="canonical" href="https://jangamavaani.theskeletondoctorai.workers.dev/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://jangamavaani.theskeletondoctorai.workers.dev/" />
   <meta property="og:title" content="Jangamavaani Signal Studio · Private 4-Digit Rooms" />
-  <meta property="og:description" content="Guest 4-digit rooms with spatial voice, shared blueprints, focus radio and chess. Practice Goethe German with ASH or share thermal prints with friends." />
+  <meta property="og:description" content="Guest 4-digit rooms with Voice FX & mixer, shared CAD blueprints, real Lo-Fi focus radio, meme soundboard, and 3D chess." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Jangamavaani Signal Studio · Private 4-Digit Rooms" />
-  <meta name="twitter:description" content="Guest 4-digit rooms with spatial voice, shared blueprints, focus radio and chess. Practice Goethe German with ASH or share thermal prints with friends." />
+  <meta name="twitter:description" content="Guest 4-digit rooms with Voice FX & mixer, shared CAD blueprints, real Lo-Fi focus radio, meme soundboard, and 3D chess." />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
@@ -28,11 +28,11 @@
         "name": "Jangamavani",
         "url": "https://jangamavaani.theskeletondoctorai.workers.dev/",
         "softwareVersion": "5.0",
-        "featureList": ["Spatial audio", "Collaborative blueprint board", "Focus radio and study sprints", "Goethe examiner", "Live chess spectators and ASH review", "Thermal photo messages", "Keyboard command palette"],
+        "featureList": ["Studio mixer and Voice FX", "Collaborative vector blueprint board", "Curated Lo-Fi focus radio", "Viral meme soundboard", "5 multiplayer break-room games", "Goethe A1/A2 examiner", "Live 3D chess and ASH review", "Thermal snap-strip photo booth"],
         "applicationCategory": "CommunicationApplication",
         "operatingSystem": "Web, Android, iOS",
         "inLanguage": "en-IN",
-        "description": "Guest 4-digit rooms with spatial voice, shared blueprints, focus radio and chess. Practice Goethe German with ASH or share thermal prints with friends.",
+        "description": "Guest 4-digit rooms with Studio Mixer, Voice FX, Lo-Fi Focus Radio, Meme Soundboard, Blueprints, 3D Chess, and ASH Goethe German prep.",
         "author": {
           "@type": "Person",
           "name": "ASH"
@@ -311,7 +311,7 @@
             </button>
             <button id="openBoard" type="button" class="btn-glass">Blueprint board</button>
             <button id="openFocus" type="button" class="btn-glass">Focus radio</button>
-            <button id="openSpatial" type="button" class="btn-glass">Spatial stage</button>
+            <button id="openMixer" type="button" class="btn-glass">Mixer &amp; FX</button>
             <button id="openWatch" type="button" class="btn-glass">
               <svg class="icon"><use href="#i-film"/></svg>
               <span>Watch</span>
@@ -529,25 +529,92 @@
     </div>
   </dialog>
 
-  <!-- ACTIVITIES DIALOG -->
-  <dialog id="activitiesDialog">
+  <!-- ACTIVITIES DIALOG (5 MULTIPLAYER PARTY & STUDY GAMES) -->
+  <dialog id="activitiesDialog" class="act-dialog">
     <div class="dialog-head">
       <div>
-        <small style="color:var(--accent);font-size:12px;">Break room</small>
+        <small style="color:var(--accent);font-size:12px;">Break room · 5 Multiplayer Games</small>
         <h2>Room activities</h2>
       </div>
       <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
-      <button id="startRiddle" type="button" class="btn-glass">Detective riddle</button>
-      <button id="startPrompt" type="button" class="btn-glass">Truth or dare</button>
+
+    <div class="act-tabs" role="tablist" aria-label="Activity games">
+      <button type="button" class="btn-glass" data-act-tab="draw" aria-pressed="true">Draw &amp; Guess</button>
+      <button type="button" class="btn-glass" data-act-tab="impostor" aria-pressed="false">Impostor</button>
+      <button type="button" class="btn-glass" data-act-tab="trivia" aria-pressed="false">Trivia Blitz</button>
+      <button type="button" class="btn-glass" data-act-tab="wheel" aria-pressed="false">Wheel</button>
+      <button type="button" class="btn-glass" data-act-tab="polls" aria-pressed="false">Polls &amp; Party</button>
     </div>
-    <label class="field-label" for="pollQuestion">Quick poll question</label>
-    <input id="pollQuestion" class="dark-input" maxlength="180" placeholder="What should we do next?" style="margin-bottom:12px;" />
-    <label class="field-label" for="pollOptions">Choices (2–4, one per line)</label>
-    <textarea id="pollOptions" class="dark-input" rows="3" maxlength="280" placeholder="Play chess&#10;Catch up&#10;Watch something"></textarea>
-    <p id="activityError" style="color:var(--danger);font-size:12px;"></p>
-    <button id="createPoll" type="button" class="btn-accent" style="width:100%;margin-top:8px;">Launch poll</button>
+
+    <div data-act-panel="draw" class="act-panel">
+      <p id="dgDialogStatus" style="font-size:13px;color:var(--ink-2);margin:0 0 12px;">Pick a deck to draw on the Blueprint Board while friends guess in room chat.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="dgStartParty" type="button" class="btn-accent" style="flex:1;">Start Party Sketch (60s)</button>
+        <button id="dgStartGerman" type="button" class="btn-glass" style="flex:1;">German A1/A2 Sketch (60s)</button>
+        <button id="dgEndRound" type="button" class="btn-glass hidden">Reveal Word</button>
+      </div>
+    </div>
+
+    <div data-act-panel="impostor" class="act-panel hidden">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <select id="impCategory" class="dark-input" aria-label="Impostor word category" style="flex:1;">
+          <option value="">Category: Random Mix</option>
+          <option value="Places">Places</option>
+          <option value="Food &amp; Drink">Food &amp; Drink</option>
+          <option value="Tech &amp; Objects">Tech &amp; Objects</option>
+          <option value="German A1">German A1</option>
+        </select>
+        <button id="impStartBtn" type="button" class="btn-accent">Deal Secret Roles</button>
+      </div>
+      <div id="impLiveBody"></div>
+    </div>
+
+    <div data-act-panel="trivia" class="act-panel hidden">
+      <p style="font-size:13px;color:var(--ink-2);margin:0 0 12px;">Synced 5-question sprint (12s per question) posted into room chat with live leaderboard.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <select id="triviaCategory" class="dark-input" aria-label="Trivia topic" style="flex:1;">
+          <option value="All">Topic: All Mix</option>
+          <option value="Pop Culture">Pop Culture</option>
+          <option value="Tech &amp; Science">Tech &amp; Science</option>
+          <option value="World Facts">World Facts</option>
+          <option value="Goethe A1/A2">Goethe A1/A2</option>
+        </select>
+        <button id="triviaStartBtn" type="button" class="btn-accent">Launch Trivia Match</button>
+      </div>
+    </div>
+
+    <div data-act-panel="wheel" class="act-panel hidden">
+      <div class="act-wheel-wrap">
+        <canvas id="wheelCanvas" width="280" height="280" aria-label="Prize wheel"></canvas>
+      </div>
+      <div class="act-inline-form">
+        <input id="wheelSliceInput" class="dark-input" maxlength="28" placeholder="Add slice label…" />
+        <button id="wheelAddBtn" type="button" class="btn-glass">Add</button>
+        <button id="wheelUsePeersBtn" type="button" class="btn-glass">Room Names</button>
+      </div>
+      <div id="wheelSliceList" class="act-wheel-list"></div>
+      <button id="wheelSpinBtn" type="button" class="btn-accent" style="width:100%;margin-top:8px;">Spin Synced Wheel</button>
+    </div>
+
+    <div data-act-panel="polls" class="act-panel hidden">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <button id="startRiddle" type="button" class="btn-glass">Detective riddle</button>
+        <button id="startPrompt" type="button" class="btn-glass">Truth or dare</button>
+      </div>
+      <small class="mono" style="display:block;color:var(--ink-muted);margin-bottom:6px;">CURATED HOT TAKES</small>
+      <div id="hotTakePresets" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;"></div>
+      <label class="field-label" for="pollQuestion">Poll / Hot Take question</label>
+      <input id="pollQuestion" class="dark-input" maxlength="180" placeholder="What should we do next?" style="margin-bottom:10px;" />
+      <label class="field-label" for="pollOptions">Choices (2–4, one per line)</label>
+      <textarea id="pollOptions" class="dark-input" rows="3" maxlength="280" placeholder="Play chess&#10;Catch up&#10;Watch something"></textarea>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0;">
+        <input id="pollAnonymous" type="checkbox" /> Anonymous voting (hide voter names)
+      </label>
+      <button id="createPoll" type="button" class="btn-accent" style="width:100%;margin-top:4px;">Launch Poll</button>
+    </div>
+
+    <p id="activityError" style="color:var(--danger);font-size:12px;margin:8px 0 0;"></p>
   </dialog>
 
   <!-- CHESS DIALOG (LAZY LOADED 3D PRECISION HARDWARE ARENA) -->
@@ -655,24 +722,25 @@
   <dialog id="soundboardDialog">
     <div class="dialog-head">
       <div>
-        <small style="color:var(--accent);font-size:12px;">Synthesized Web Audio</small>
-        <h2>Live spatial soundboard</h2>
+        <small style="color:var(--accent);font-size:12px;">Keys 1–9, 0, -, = · 1.5s cooldown</small>
+        <h2>Viral Meme Soundboard</h2>
       </div>
       <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
 
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <span id="sbPanLabel" class="mono" style="font-size:12px;color:var(--accent);">Center · 25% Room</span>
-      <button id="sbCenterPan" type="button" class="text-button">Center</button>
-    </div>
-    <div id="sbSpatialStage" class="sb-spatial-stage" role="slider" aria-label="2D Spatial pan and room depth">
-      <span class="sb-axis sb-axis-l">L</span>
-      <span class="sb-axis sb-axis-r">R</span>
-      <span class="sb-axis sb-axis-b">Room tail</span>
-      <div id="sbSpatialPuck" class="sb-spatial-puck"></div>
-    </div>
-
     <div id="sbPadGrid" class="sb-pad-grid"></div>
+    <div id="sbCustomGrid" class="sb-pad-grid hidden" style="margin-top:10px;"></div>
+
+    <div style="margin-top:12px;">
+      <button id="sbAddToggle" type="button" class="btn-glass" style="width:100%;">+ Add Custom Meme</button>
+      <div id="sbAddForm" class="sb-add-form hidden">
+        <input id="sbCustomFile" type="file" accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg" class="dark-input" />
+        <input id="sbCustomName" type="text" maxlength="24" placeholder="Meme label (max 24 chars)…" class="dark-input" />
+        <div id="sbEmojiRow" class="sb-emoji-row" aria-label="Choose emoji"></div>
+        <p id="sbCustomErr" style="color:var(--danger);font-size:12px;margin:0;"></p>
+        <button id="sbCustomSave" type="button" class="btn-accent">Save &amp; Add Meme Pad</button>
+      </div>
+    </div>
 
     <div style="display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap;">
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;flex:1;">
@@ -680,10 +748,10 @@
         <input id="sbVolume" type="range" min="0" max="100" value="85" style="width:100%;accent-color:var(--accent);" />
       </label>
       <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
-        <input id="sbMute" type="checkbox" /> Mute FX
+        <input id="sbMute" type="checkbox" /> Mute Memes
       </label>
     </div>
-    <p id="sbLiveFeed" style="font-size:12px;color:var(--ink-muted);margin:10px 0 0;">Drag the gold puck to pan sounds left/right in real time for the whole room.</p>
+    <p id="sbLiveFeed" style="font-size:12px;color:var(--ink-muted);margin:10px 0 0;">Tap a pad or press 1–9, 0, -, = to drop memes live for the room.</p>
   </dialog>
 
   <dialog id="helpDialog">

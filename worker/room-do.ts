@@ -2,6 +2,12 @@ import { emptyStage, updateStage, type StageState } from './stage-protocol';
 import { DurableObject } from 'cloudflare:workers';
 import {
   applyChessPacket,
+  applyImpostorAction,
+  buildDrawGuessClientView,
+  buildImpostorClientView,
+  checkDrawGuess,
+  createDrawGuessRound,
+  createImpostorRound,
   createInitialChessRoomState,
   MAX_ROOM_CHAT_HISTORY,
   MAX_ROOM_PEERS,
@@ -14,6 +20,8 @@ import {
   sanitizeWatchPacket,
   vacateChessSeat,
   type ChessRoomState,
+  type DrawGuessState,
+  type ImpostorRoundState,
   type RoomChatRecord,
   type ThermalStrip,
   type WatchSyncRecord,
@@ -238,6 +246,40 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
   private chatHistory: RoomChatRecord[] = [];
   private watchState: WatchSyncRecord | null = null;
   private chessState: ChessRoomState = createInitialChessRoomState();
+  private impostorState: ImpostorRoundState | null = null;
+  private drawGuessState: DrawGuessState | null = null;
+
+  private sendImpostorViews(): void {
+    if (!this.impostorState) return;
+    for (const p of this.getPeers()) {
+      try {
+        p.ws.send(
+          JSON.stringify({
+            type: 'activity:impostor-state',
+            state: buildImpostorClientView(this.impostorState, p.meta.peerId),
+          })
+        );
+      } catch {
+        // Ignore stale socket
+      }
+    }
+  }
+
+  private sendDrawGuessViews(): void {
+    if (!this.drawGuessState) return;
+    for (const p of this.getPeers()) {
+      try {
+        p.ws.send(
+          JSON.stringify({
+            type: 'activity:drawguess-state',
+            state: buildDrawGuessClientView(this.drawGuessState, p.meta.peerId),
+          })
+        );
+      } catch {
+        // Ignore stale socket
+      }
+    }
+  }
 
   private getPeers(): Array<{ ws: WebSocket; meta: PeerAttachment }> {
     const out: Array<{ ws: WebSocket; meta: PeerAttachment }> = [];
@@ -309,6 +351,8 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
         chessState: this.chessState,
         chatHistory: this.chatHistory,
         watchState: this.watchState,
+        impostorView: this.impostorState ? buildImpostorClientView(this.impostorState, peerId) : null,
+        drawGuessView: this.drawGuessState ? buildDrawGuessClientView(this.drawGuessState, peerId) : null,
       })
     );
 
@@ -407,7 +451,7 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     }
 
     if (typeof data.type === 'string' && /^(?:blueprint|sprint):/.test(data.type)) {
-      if (message.length > 768) return;
+      if (message.length > 1536) return;
       const now = Date.now();
       const window = Math.floor(now / 1000);
       let rate = this.stageRates.get(sender.peerId);
@@ -459,11 +503,55 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
       if (++rate.count > 16) return;
       const record = sanitizeRoomChatPacket(data, sender);
       if (!record) return;
+      const peers = this.getPeers();
+
+      // Auto-score incoming room chat guesses when Draw & Guess is active
+      if (this.drawGuessState && this.drawGuessState.status === 'active') {
+        const res = checkDrawGuess(this.drawGuessState, sender, record.text, now);
+        if (res.outcome === 'exact') {
+          this.drawGuessState.solvedBy.push({
+            peerId: sender.peerId,
+            name: sender.name,
+            points: res.points,
+          });
+          this.drawGuessState.scores[sender.peerId] =
+            (this.drawGuessState.scores[sender.peerId] ?? 0) + res.points;
+          this.drawGuessState.scores[this.drawGuessState.drawerPeerId] =
+            (this.drawGuessState.scores[this.drawGuessState.drawerPeerId] ?? 0) + 35;
+          const totalGuessers = Math.max(1, peers.length - 1);
+          if (this.drawGuessState.solvedBy.length >= totalGuessers) {
+            this.drawGuessState.status = 'ended';
+          }
+          const hitPacket = JSON.stringify({
+            type: 'activity:drawguess-hit',
+            peerId: sender.peerId,
+            name: sender.name,
+            points: res.points,
+          });
+          for (const p of peers) {
+            try {
+              p.ws.send(hitPacket);
+            } catch {}
+          }
+          this.sendDrawGuessViews();
+          // Mask winning word from chat transcript so remaining players aren't spoiled
+          record.text = `Guessed the word! (+${res.points} pts)`;
+        } else if (res.outcome === 'close') {
+          try {
+            ws.send(
+              JSON.stringify({
+                type: 'activity:drawguess-close',
+                guess: record.text.slice(0, 32),
+              })
+            );
+          } catch {}
+        }
+      }
+
       if (!this.chatHistory.some((m) => m.id === record.id)) {
         this.chatHistory = [...this.chatHistory, record].slice(-MAX_ROOM_CHAT_HISTORY);
         this.ctx.storage.put('chat', this.chatHistory);
       }
-      const peers = this.getPeers();
       const packet = JSON.stringify({ type: 'room-chat', message: record });
       let relayedPeers = 0;
       for (const p of peers) {
@@ -480,6 +568,95 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
         ws.send(JSON.stringify({ type: 'room-chat-ack', id: record.id, peers: relayedPeers }));
       } catch {
         // Ignore
+      }
+      return;
+    }
+
+    if (data.type === 'activity:impostor') {
+      const action = typeof data.action === 'string' ? data.action : '';
+      if (action === 'start') {
+        const peers = this.getPeers().map((p) => ({ peerId: p.meta.peerId, name: p.meta.name }));
+        const round = createImpostorRound(
+          peers,
+          sender.peerId,
+          typeof data.category === 'string' ? data.category : undefined
+        );
+        if (!round) {
+          try {
+            ws.send(
+              JSON.stringify({
+                type: 'activity:error',
+                message: 'Need at least 2 players in the room to start Impostor.',
+              })
+            );
+          } catch {}
+          return;
+        }
+        this.impostorState = round;
+        this.sendImpostorViews();
+        return;
+      }
+      const next = applyImpostorAction(this.impostorState, data, sender);
+      if (next) {
+        this.impostorState = next;
+        this.sendImpostorViews();
+      }
+      return;
+    }
+
+    if (data.type === 'activity:drawguess') {
+      const action = typeof data.action === 'string' ? data.action : '';
+      if (action === 'start') {
+        const deck = data.deck === 'german' ? 'german' : 'party';
+        this.drawGuessState = createDrawGuessRound(
+          sender,
+          deck,
+          this.drawGuessState?.scores ?? {}
+        );
+        this.sendDrawGuessViews();
+        return;
+      }
+      if (action === 'end' && this.drawGuessState && this.drawGuessState.status === 'active') {
+        this.drawGuessState.status = 'ended';
+        this.sendDrawGuessViews();
+      }
+      return;
+    }
+
+    if (data.type === 'activity:room' && message.length <= 4096) {
+      const serialized = JSON.stringify({
+        type: 'activity:room',
+        from: sender.peerId,
+        fromName: sender.name,
+        payload: data.payload && typeof data.payload === 'object' ? data.payload : null,
+      });
+      for (const p of this.getPeers()) {
+        if (p.meta.peerId !== sender.peerId) {
+          try {
+            p.ws.send(serialized);
+          } catch {}
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'radio:sync' && message.length <= 1024) {
+      const videoId = typeof data.videoId === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(data.videoId) ? data.videoId : '';
+      const title = typeof data.title === 'string' ? data.title.trim().slice(0, 64) : '';
+      if (!videoId) return;
+      const serialized = JSON.stringify({
+        type: 'radio:sync',
+        fromName: sender.name,
+        videoId,
+        title,
+        playing: data.playing === true,
+      });
+      for (const p of this.getPeers()) {
+        if (p.meta.peerId !== sender.peerId) {
+          try {
+            p.ws.send(serialized);
+          } catch {}
+        }
       }
       return;
     }
@@ -604,6 +781,8 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     this.thermalWall = [];
     this.chatHistory = [];
     this.watchState = null;
+    this.impostorState = null;
+    this.drawGuessState = null;
     this.chessState = createInitialChessRoomState();
     await this.ctx.storage.delete(['stage', 'chess', 'chat', 'watch']);
   }

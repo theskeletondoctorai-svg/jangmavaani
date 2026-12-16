@@ -3,6 +3,12 @@ import test from 'node:test';
 import { Chess } from 'chess.js';
 import {
   applyChessPacket,
+  applyImpostorAction,
+  buildDrawGuessClientView,
+  buildImpostorClientView,
+  checkDrawGuess,
+  createDrawGuessRound,
+  createImpostorRound,
   createInitialChessRoomState,
   MAX_ROOM_CHAT_HISTORY,
   sanitizeRoomChatPacket,
@@ -185,4 +191,53 @@ test('upgraded chess AI finds hanging queen capture and forced mate-in-1', () =>
   const mate = pickBotMove(mateInOne, 'master');
   assert.ok(mate !== null);
   assert.equal(`${mate.from}${mate.to}`, 'd1d8');
+});
+
+test('impostor protocol never leaks secret word to impostor or culprit to crew until revealed', () => {
+  const peers = [
+    { peerId: 'p1', name: 'Alice' },
+    { peerId: 'p2', name: 'Bob' },
+    { peerId: 'p3', name: 'Carol' },
+  ];
+  let round = createImpostorRound(peers, 'p1', 'Places', () => 0.4);
+  assert.ok(round !== null);
+  const impId = round.impostorPeerId;
+  const crewId = peers.find((p) => p.peerId !== impId)?.peerId;
+  assert.ok(crewId);
+
+  const impView = buildImpostorClientView(round, impId);
+  assert.equal(impView.yourRole, 'impostor');
+  assert.equal(impView.secretWord, null);
+  assert.equal(impView.impostorPeerId, null);
+
+  const crewView = buildImpostorClientView(round, crewId);
+  assert.equal(crewView.yourRole, 'crew');
+  assert.equal(crewView.secretWord, round.word);
+  assert.equal(crewView.impostorPeerId, null);
+
+  // Self-vote blocked; revealing unlocks both fields
+  round = applyImpostorAction(round, { action: 'start-vote' }, peers[0]) ?? round;
+  assert.equal(applyImpostorAction(round, { action: 'vote', targetPeerId: 'p1' }, peers[0]), null);
+  round = applyImpostorAction(round, { action: 'reveal' }, peers[0]) ?? round;
+  const revView = buildImpostorClientView(round, impId);
+  assert.equal(revView.secretWord, round.word);
+  assert.equal(revView.impostorPeerId, impId);
+});
+
+test('draw & guess normalizes articles/umlauts, hides secret word from guessers, and awards points', () => {
+  const drawer = { peerId: 'p1', name: 'Alice' };
+  const guesser = { peerId: 'p2', name: 'Bob' };
+  const state = createDrawGuessRound(drawer, 'german', {}, () => 0.0, 10_000);
+  // 0.0 picks index 0: 'Bahnhof'
+  assert.equal(state.word, 'Bahnhof');
+  assert.equal(buildDrawGuessClientView(state, drawer.peerId).secretWord, 'Bahnhof');
+  assert.equal(buildDrawGuessClientView(state, guesser.peerId).secretWord, null);
+
+  // Drawer cannot score on own word; typo within 1 edit distance triggers close hint
+  assert.equal(checkDrawGuess(state, drawer, 'Bahnhof', 20_000).outcome, 'miss');
+  assert.equal(checkDrawGuess(state, guesser, 'Banhof', 20_000).outcome, 'close');
+
+  const hit = checkDrawGuess(state, guesser, 'der Bahnhof!', 25_000);
+  assert.equal(hit.outcome, 'exact');
+  assert.ok(hit.points >= 60);
 });

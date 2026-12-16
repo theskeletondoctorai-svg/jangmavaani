@@ -495,3 +495,278 @@ export function sanitizeWatchPacket(
     by,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Privacy-Preserving Room Party Games: Impostor (Word Spy) & Draw & Guess
+// ---------------------------------------------------------------------------
+
+export interface ImpostorRoundState {
+  roundId: string;
+  status: 'clue' | 'voting' | 'revealed';
+  category: string;
+  word: string;
+  impostorPeerId: string;
+  hostPeerId: string;
+  players: Record<string, string>; // peerId -> name
+  clues: Record<string, string>;
+  votes: Record<string, string>; // voterPeerId -> targetPeerId
+  startedAt: number;
+}
+
+export interface ImpostorClientView {
+  roundId: string;
+  status: 'clue' | 'voting' | 'revealed';
+  category: string;
+  yourRole: 'impostor' | 'crew';
+  secretWord: string | null;
+  impostorPeerId: string | null;
+  hostPeerId: string;
+  players: Array<{ peerId: string; name: string }>;
+  clues: Record<string, string>;
+  votes: Record<string, string>;
+}
+
+const IMPOSTOR_BANK: ReadonlyArray<{ category: string; words: readonly string[] }> = [
+  { category: 'Places', words: ['Metro Station', 'Rooftop Cafe', 'Airport Lounge', 'Night Market', 'Public Library', 'Aquarium', 'Hospital ER'] },
+  { category: 'Food & Drink', words: ['Masala Chai', 'Pepperoni Pizza', 'Sushi Platter', 'Butter Croissant', 'Pani Puri', 'Cold Brew', 'Döner Kebab'] },
+  { category: 'Tech & Objects', words: ['Noise-Cancelling Headphones', 'Mechanical Keyboard', 'Solar Powerbank', 'Thermal Camera', 'Submarine', 'Space Telescope'] },
+  { category: 'German A1', words: ['der Bahnhof', 'das Frühstück', 'die Fahrkarte', 'das Krankenhaus', 'der Supermarkt', 'der Flughafen', 'die Bäckerei'] },
+];
+
+export function createImpostorRound(
+  peers: Array<{ peerId: string; name: string }>,
+  hostPeerId: string,
+  categoryHint?: string,
+  rand = Math.random
+): ImpostorRoundState | null {
+  if (peers.length < 2) return null;
+  const matching = categoryHint
+    ? IMPOSTOR_BANK.find((c) => c.category.toLowerCase() === categoryHint.trim().toLowerCase())
+    : undefined;
+  const bucket = matching ?? IMPOSTOR_BANK[Math.floor(rand() * IMPOSTOR_BANK.length)];
+  const word = bucket.words[Math.floor(rand() * bucket.words.length)];
+  const impostorIdx = Math.floor(rand() * peers.length);
+  const players: Record<string, string> = {};
+  for (const p of peers) players[p.peerId] = p.name.slice(0, 24) || 'Peer';
+  return {
+    roundId: crypto.randomUUID().slice(0, 12),
+    status: 'clue',
+    category: bucket.category,
+    word,
+    impostorPeerId: peers[impostorIdx].peerId,
+    hostPeerId,
+    players,
+    clues: {},
+    votes: {},
+    startedAt: Date.now(),
+  };
+}
+
+export function buildImpostorClientView(state: ImpostorRoundState, recipientPeerId: string): ImpostorClientView {
+  const isImpostor = recipientPeerId === state.impostorPeerId;
+  const reveal = state.status === 'revealed';
+  return {
+    roundId: state.roundId,
+    status: state.status,
+    category: state.category,
+    yourRole: isImpostor ? 'impostor' : 'crew',
+    // Strict security check: Impostor never sees secretWord before reveal; crew never sees impostorPeerId before reveal
+    secretWord: reveal || !isImpostor ? state.word : null,
+    impostorPeerId: reveal ? state.impostorPeerId : null,
+    hostPeerId: state.hostPeerId,
+    players: Object.entries(state.players).map(([peerId, name]) => ({ peerId, name })),
+    clues: { ...state.clues },
+    votes: { ...state.votes },
+  };
+}
+
+export function applyImpostorAction(
+  state: ImpostorRoundState | null,
+  raw: Record<string, unknown>,
+  sender: { peerId: string; name: string }
+): ImpostorRoundState | null {
+  if (!state) return null;
+  const action = typeof raw.action === 'string' ? raw.action : '';
+  if (!state.players[sender.peerId]) {
+    state.players[sender.peerId] = sender.name.slice(0, 24) || 'Peer';
+  }
+  if (action === 'clue' && state.status === 'clue') {
+    const clue = typeof raw.text === 'string' ? raw.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 32) : '';
+    if (!clue) return null;
+    return {
+      ...state,
+      clues: { ...state.clues, [sender.peerId]: clue },
+    };
+  }
+  if (action === 'start-vote' && state.status === 'clue') {
+    return { ...state, status: 'voting' };
+  }
+  if (action === 'vote' && state.status === 'voting') {
+    const target = typeof raw.targetPeerId === 'string' ? raw.targetPeerId : '';
+    if (!state.players[target] || target === sender.peerId) return null;
+    const nextVotes = { ...state.votes, [sender.peerId]: target };
+    const playerCount = Object.keys(state.players).length;
+    const allVoted = Object.keys(nextVotes).length >= playerCount;
+    return {
+      ...state,
+      votes: nextVotes,
+      status: allVoted ? 'revealed' : state.status,
+    };
+  }
+  if (action === 'reveal') {
+    return { ...state, status: 'revealed' };
+  }
+  return null;
+}
+
+export interface DrawGuessState {
+  roundId: string;
+  deck: 'party' | 'german';
+  drawerPeerId: string;
+  drawerName: string;
+  word: string;
+  hintLabel: string;
+  endsAt: number;
+  solvedBy: Array<{ peerId: string; name: string; points: number }>;
+  scores: Record<string, number>;
+  status: 'active' | 'ended';
+}
+
+export interface DrawGuessClientView {
+  roundId: string;
+  deck: 'party' | 'german';
+  drawerPeerId: string;
+  drawerName: string;
+  maskedWord: string;
+  secretWord: string | null;
+  hintLabel: string;
+  endsAt: number;
+  solvedBy: Array<{ peerId: string; name: string; points: number }>;
+  scores: Record<string, number>;
+  status: 'active' | 'ended';
+}
+
+const DRAW_WORDS_PARTY = [
+  'Bicycle', 'Telescope', 'Astronaut', 'Espresso Machine', 'Waterfall', 'Dragonfly',
+  'Lighthouse', 'Skateboard', 'Volcano', 'Sandcastle', 'Microscope', 'Saxophone',
+];
+
+const DRAW_WORDS_GERMAN: ReadonlyArray<[string, string]> = [
+  ['Bahnhof', 'Train station (der Bahnhof)'],
+  ['Regenschirm', 'Umbrella (der Regenschirm)'],
+  ['Schlüssel', 'Key (der Schlüssel)'],
+  ['Kaffee', 'Coffee (der Kaffee)'],
+  ['Fahrrad', 'Bicycle (das Fahrrad)'],
+  ['Flughafen', 'Airport (der Flughafen)'],
+  ['Krankenhaus', 'Hospital (das Krankenhaus)'],
+  ['Brille', 'Glasses (die Brille)'],
+  ['Bäckerei', 'Bakery (die Bäckerei)'],
+  ['Uhr', 'Clock / Watch (die Uhr)'],
+];
+
+export function normalizeGuessText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .trim()
+    .replace(/^(der|die|das|ein|eine|the|a|an)\s+/i, '')
+    .replace(/ä/g, 'a')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function editDistanceAtMostOne(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let diffs = 0;
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else {
+      if (++diffs > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else {
+        i++;
+        j++;
+      }
+    }
+  }
+  if (i < a.length || j < b.length) diffs++;
+  return diffs <= 1;
+}
+
+export function maskSecretWord(word: string): string {
+  return word.replace(/[A-Za-zÄÖÜäöüß0-9]/g, '_ ').trim();
+}
+
+export function createDrawGuessRound(
+  drawer: { peerId: string; name: string },
+  deck: 'party' | 'german',
+  prevScores: Record<string, number> = {},
+  rand = Math.random,
+  now = Date.now()
+): DrawGuessState {
+  const isDe = deck === 'german';
+  const entry = isDe
+    ? DRAW_WORDS_GERMAN[Math.floor(rand() * DRAW_WORDS_GERMAN.length)]
+    : null;
+  const word = entry ? entry[0] : DRAW_WORDS_PARTY[Math.floor(rand() * DRAW_WORDS_PARTY.length)];
+  const hintLabel = entry ? entry[1] : `Party Sketch · ${word.length} letters`;
+  return {
+    roundId: crypto.randomUUID().slice(0, 12),
+    deck,
+    drawerPeerId: drawer.peerId,
+    drawerName: drawer.name.slice(0, 24) || 'Peer',
+    word,
+    hintLabel: isDe ? `German A1/A2 · ${word.length} letters` : hintLabel,
+    endsAt: now + 60_000,
+    solvedBy: [],
+    scores: { ...prevScores },
+    status: 'active',
+  };
+}
+
+export function checkDrawGuess(
+  state: DrawGuessState,
+  sender: { peerId: string; name: string },
+  guessText: string,
+  now = Date.now()
+): { outcome: 'exact' | 'close' | 'miss'; points: number } {
+  if (state.status !== 'active' || now > state.endsAt) return { outcome: 'miss', points: 0 };
+  if (sender.peerId === state.drawerPeerId) return { outcome: 'miss', points: 0 };
+  if (state.solvedBy.some((s) => s.peerId === sender.peerId)) return { outcome: 'miss', points: 0 };
+  const target = normalizeGuessText(state.word);
+  const guess = normalizeGuessText(guessText);
+  if (!guess || !target) return { outcome: 'miss', points: 0 };
+  if (guess === target) {
+    const remainingSec = Math.max(5, Math.ceil((state.endsAt - now) / 1000));
+    const points = Math.max(50, 60 + remainingSec);
+    return { outcome: 'exact', points };
+  }
+  if (target.length >= 5 && editDistanceAtMostOne(guess, target)) {
+    return { outcome: 'close', points: 0 };
+  }
+  return { outcome: 'miss', points: 0 };
+}
+
+export function buildDrawGuessClientView(state: DrawGuessState, recipientPeerId: string): DrawGuessClientView {
+  const isDrawer = recipientPeerId === state.drawerPeerId;
+  const reveal = state.status === 'ended';
+  return {
+    roundId: state.roundId,
+    deck: state.deck,
+    drawerPeerId: state.drawerPeerId,
+    drawerName: state.drawerName,
+    maskedWord: maskSecretWord(state.word),
+    secretWord: isDrawer || reveal ? state.word : null,
+    hintLabel: reveal ? `Word: ${state.word} (${state.hintLabel})` : state.hintLabel,
+    endsAt: state.endsAt,
+    solvedBy: [...state.solvedBy],
+    scores: { ...state.scores },
+    status: state.status,
+  };
+}

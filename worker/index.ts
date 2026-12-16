@@ -109,8 +109,8 @@ function buildLocalAshFallback(prompt: string, callsign: string, inRoom: boolean
   if (/\b(chess|opening|gambit|checkmate|elo|endgame)\b/.test(q)) {
     return `Control the center early, develop knights before bishops, and castle before opening central files. Open 3D Chess to spar ASH Core or copy your PGN for review.`;
   }
-  if (/\b(spatial|stage|audio|sound)\b/.test(q)) {
-    return `Spatial Stage places each room peer's voice on a 2D pan disc so you can separate speakers in stereo. Open it from the room controls once peers join.`;
+  if (/\b(mixer|fx|voice|audio|sound)\b/.test(q)) {
+    return `Audio Mixer & Voice FX lets you set individual peer volume (0%-150%) and switch live mic FX like Walkie-Talkie or Deep Radio inside a call.`;
   }
   return inRoom
     ? `${callsign}, room telemetry is live. Ask me to open 3D Chess, Deutsch Lab, Thermal Booth, Spatial Stage, or set a study sprint.`
