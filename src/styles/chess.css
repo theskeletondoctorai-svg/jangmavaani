@@ -170,6 +170,7 @@
 
 .chess-stage-wrap {
   position: relative;
+  flex: 0 0 auto;
   width: 100%;
   height: clamp(290px, 44dvh, 460px);
   border-radius: 14px;
@@ -226,9 +227,27 @@
 
 .chess-thumb-dock {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   padding-top: 4px;
+}
+
+.chess-review-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: #0d121b;
+}
+
+.chess-review-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #cbd5e1;
+  white-space: pre-line;
 }
 
 .chess-dock-btn {

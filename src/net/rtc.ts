@@ -638,13 +638,27 @@ export class RoomRtcEngine {
         if (msg.chessState && typeof msg.chessState === 'object') {
           this.cb.onWsPacket?.({ type: 'chess', state: msg.chessState, serverNow: Date.now() });
         }
+        if (Array.isArray(msg.chatHistory) && msg.chatHistory.length > 0) {
+          this.cb.onWsPacket?.({ type: 'room-chat-history', messages: msg.chatHistory });
+        }
+        if (msg.watchState && typeof msg.watchState === 'object') {
+          this.cb.onWsPacket?.({ type: 'watch', watch: msg.watchState, replay: true });
+        }
         this.applyMeshScaling();
         this.cb.onMembersChange();
         onFirstWelcome?.();
         return;
       }
 
-      if (/^(blueprint|sprint):/.test(String(msg.type)) || msg.type === 'deutsch' || msg.type === 'thermal' || msg.type === 'chess') {
+      if (
+        /^(blueprint|sprint):/.test(String(msg.type)) ||
+        msg.type === 'deutsch' ||
+        msg.type === 'thermal' ||
+        msg.type === 'chess' ||
+        msg.type === 'room-chat' ||
+        msg.type === 'room-chat-ack' ||
+        msg.type === 'watch'
+      ) {
         this.cb.onWsPacket?.(msg);
         return;
       }

@@ -24,11 +24,18 @@ try {
   white.send({type:'blueprint:stroke',id:'abc',pen:'chalk',points:[1,2,3,4]});
   white.send({type:'sprint:start',minutes:50});
   await wait(()=>black.packets.some(p=>p.type==='sprint:state'));
+  white.send({type:'room-chat',id:'smoke-chat-1',text:'Hallo from White!'});
+  await wait(()=>black.packets.some(p=>p.type==='room-chat' && p.message?.text==='Hallo from White!'));
+  await wait(()=>white.packets.some(p=>p.type==='room-chat-ack' && p.id==='smoke-chat-1'));
+  white.send({type:'watch',active:true,kind:'youtube',videoId:'dQw4w9WgXcQ',playing:true,positionSec:42});
+  await wait(()=>black.packets.some(p=>p.type==='watch' && p.watch?.videoId==='dQw4w9WgXcQ'));
   while(peers.length<10) await join();
   const welcome=peers.at(-1).packets.find(p=>p.type==='welcome');
   assert.equal(welcome.chessState.moveCount,6);assert.equal(welcome.stage.sprint.minutes,50);assert.equal(welcome.stage.segments.length,1);
+  assert.equal(welcome.chatHistory.length,1);assert.equal(welcome.chatHistory[0].text,'Hallo from White!');
+  assert.equal(welcome.watchState.videoId,'dQw4w9WgXcQ');assert.equal(welcome.watchState.positionSec,42);
   const full=await post('/api/rooms/join',{code});assert.equal(full.status,409);
   assert.doesNotMatch(await full.text(),/\b10\b/);
-  console.log('Guest allocation and join, six spectator moves, late-join snapshots, ten simultaneous sockets and silent eleventh-peer rejection passed.');
+  console.log('Guest allocation and join, six spectator moves, room chat/watch replay, ten simultaneous sockets and silent eleventh-peer rejection passed.');
 } finally {for(const p of peers) p.ws.close();}
 

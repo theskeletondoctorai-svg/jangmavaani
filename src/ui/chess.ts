@@ -9,7 +9,7 @@ import {
   pickBotMove,
   type BotLevel,
 } from './chess-rules';
-import { synth } from '../audio/synth';
+import { safeVibrate, synth } from '../audio/synth';
 import type { RoomRtcEngine } from '../net/rtc';
 import type { ChessClockPreset, ChessRoomState } from '../../worker/room-protocol';
 import type { RoomMember } from '../types';
@@ -82,10 +82,12 @@ export class ChessController {
   private cancelPromoBtn = document.getElementById('chessCancelPromotion') as HTMLButtonElement;
 
   private soundBtn = document.getElementById('chessSound') as HTMLButtonElement;
+  private undoBtn = document.getElementById('chessUndo') as HTMLButtonElement;
   private offerDrawBtn = document.getElementById('chessOfferDraw') as HTMLButtonElement;
   private resignBtn = document.getElementById('chessResign') as HTMLButtonElement;
   private newBtn = document.getElementById('chessNew') as HTMLButtonElement;
   private copyPgnBtn = document.getElementById('chessCopyPgn') as HTMLButtonElement;
+  private reviewBar = document.getElementById('chessReviewBar') as HTMLElement | null;
 
   private arena: Chess3DArena | null = null;
   private chess = new Chess();
@@ -120,13 +122,27 @@ export class ChessController {
     const review = document.querySelector<HTMLButtonElement>('#reviewChess')!;
     const output = document.getElementById('chessReviewText')!;
     review.onclick = async () => {
-      review.disabled=true; output.textContent='Reviewing moves…';
+      review.disabled = true;
+      output.textContent = 'Reviewing moves…';
+      this.reviewBar?.classList.remove('hidden');
       try {
-        const pgn=this.chess.pgn({maxWidth:0}).replace(/\[[^\]]*\]/g,'').trim();
-        const r=await fetch('/api/ash',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'Review this PGN in three bullets: turning point, best move missed, one concrete next-game tip. '+pgn})});
-        const data=await r.json();
-        output.textContent=r.ok ? data.reply : data.error || 'Review unavailable.';
-      } catch { output.textContent='Could not reach ASH.'; } finally { review.disabled=false; }
+        const pgn = this.chess.pgn({ maxWidth: 0 }).replace(/\[[^\]]*\]/g, '').trim();
+        const r = await fetch('/api/ash', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            prompt:
+              'Review this PGN in three bullets: turning point, best move missed, one concrete next-game tip. ' +
+              pgn,
+          }),
+        });
+        const data = await r.json();
+        output.textContent = r.ok ? data.reply : data.error || 'Review unavailable.';
+      } catch {
+        output.textContent = 'Could not reach ASH.';
+      } finally {
+        review.disabled = false;
+      }
     };
     this.dialog.addEventListener('close', () => {
       this.cleanupOnClose();
@@ -220,6 +236,36 @@ export class ChessController {
       this.perspective = this.perspective === 'w' ? 'b' : 'w';
       this.arena?.applyPreset('flip');
       this.renderTrays();
+    });
+
+    this.undoBtn.addEventListener('click', () => {
+      synth.tap();
+      if (this.mode !== 'solo') return;
+      if (this.botTimer !== null) {
+        clearTimeout(this.botTimer);
+        this.botTimer = null;
+      }
+      if (this.chess.history().length === 0) return;
+      // Undo back to human's previous turn cleanly
+      if (this.chess.turn() !== this.soloHumanColor) {
+        this.chess.undo();
+      } else {
+        this.chess.undo();
+        if (this.chess.history().length > 0 && this.chess.turn() !== this.soloHumanColor) {
+          this.chess.undo();
+        }
+      }
+      const remaining = this.chess.history({ verbose: true });
+      const last = remaining[remaining.length - 1];
+      this.lastMove = last ? { from: last.from, to: last.to } : null;
+      this.localOverStatus = null;
+      this.recordedOutcome = false;
+      this.selectedSquare = null;
+      this.pendingPromo = null;
+      this.promoWrap.classList.add('hidden');
+      this.arena?.setSelection(null, []);
+      this.syncArenaBoard(null);
+      this.render();
     });
 
     this.offerDrawBtn.addEventListener('click', () => {
@@ -544,6 +590,9 @@ export class ChessController {
     this.promoWrap.classList.add('hidden');
     this.arena?.setSelection(null, []);
     this.recordedOutcome = false;
+    const reviewOut = document.getElementById('chessReviewText');
+    if (reviewOut) reviewOut.textContent = '';
+    this.reviewBar?.classList.add('hidden');
     this.syncArenaBoard(null);
     this.render();
     this.maybeTriggerBot();
@@ -556,9 +605,7 @@ export class ChessController {
       else if (move.isCapture() || move.isEnPassant()) synth.chessCapture();
       else synth.chessMove();
     }
-    if (typeof navigator.vibrate === 'function') {
-      navigator.vibrate(move.isCapture() || this.chess.inCheck() ? 12 : 8);
-    }
+    safeVibrate(move.isCapture() || this.chess.inCheck() ? 12 : 8);
   }
 
   private syncArenaBoard(animateMove: ChessMoveVisual | null): void {
@@ -613,6 +660,9 @@ export class ChessController {
       if (showDrawBanner) {
         this.drawText.textContent = `${offer === 'w' ? 'White' : 'Black'} offers a draw.`;
       }
+      this.offerDrawBtn.classList.remove('hidden');
+      this.undoBtn.classList.add('hidden');
+      this.newBtn.textContent = 'Rematch';
       this.offerDrawBtn.disabled = !mySeat || this.roomState.status !== 'active' || offer !== null;
       this.resignBtn.disabled = !mySeat || (this.roomState.status !== 'active' && this.roomState.status !== 'waiting');
     } else {
@@ -623,6 +673,11 @@ export class ChessController {
       this.clockSelect.disabled = this.chess.history().length > 0;
       this.swapBtn.disabled = this.chess.history().length > 0;
       this.drawBanner.classList.add('hidden');
+      this.offerDrawBtn.classList.add('hidden');
+      this.undoBtn.classList.remove('hidden');
+      const minUndoMoves = this.soloHumanColor === 'w' ? 1 : 2;
+      this.undoBtn.disabled = this.chess.history().length < minUndoMoves;
+      this.newBtn.textContent = 'New Game';
       this.offerDrawBtn.disabled = true;
       this.resignBtn.disabled = Boolean(this.localOverStatus) || this.chess.isGameOver();
     }
@@ -650,11 +705,18 @@ export class ChessController {
       pairs.push(`${Math.floor(i / 2) + 1}. ${hist[i]}${hist[i + 1] ? ` ${hist[i + 1]}` : ''}`);
     }
     this.movesEl.textContent = pairs.length > 0 ? pairs.join('  ') : 'No moves yet · Drag to orbit, tap to move';
+    this.movesEl.scrollTop = this.movesEl.scrollHeight;
 
     this.renderTrays();
     this.renderClocks();
     this.maybeRecordOutcome();
-    document.getElementById('reviewChess')!.hidden = this.chess.history().length < 6 && !this.recordedOutcome && !this.chess.isGameOver() && !(this.mode === 'room' && this.roomState && !['waiting','active'].includes(this.roomState.status));
+    const canReview =
+      this.chess.history().length >= 6 ||
+      this.recordedOutcome ||
+      this.chess.isGameOver() ||
+      (this.mode === 'room' && this.roomState !== null && !['waiting', 'active'].includes(this.roomState.status));
+    document.getElementById('reviewChess')!.hidden = !canReview;
+    this.reviewBar?.classList.toggle('hidden', !canReview);
   }
 
   private maybeRecordOutcome(): void {

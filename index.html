@@ -200,6 +200,16 @@
       <span class="lab-dock-mark lab-dock-mark-de mono" aria-hidden="true">DE</span>
       <span class="lab-launch-copy"><strong>Deutsch Lab</strong><small>Zero-to-A1 German &amp; voice drills</small></span>
       <span class="lab-launch-arrow" aria-hidden="true">↗</span>
+    </button>
+    <button class="lab-launch lab-launch-chess" type="button" data-open-chess data-reveal-stagger style="--stagger:3">
+      <span class="lab-dock-mark lab-dock-mark-chess mono" aria-hidden="true">&#9816;</span>
+      <span class="lab-launch-copy"><strong>3D Hardware Chess</strong><small>Solo vs ASH or 1v1 in rooms</small></span>
+      <span class="lab-launch-arrow" aria-hidden="true">↗</span>
+    </button>
+    <button class="lab-launch lab-launch-examiner" type="button" data-open-examiner data-reveal-stagger style="--stagger:4">
+      <span class="lab-dock-mark lab-dock-mark-examiner mono" aria-hidden="true">A1</span>
+      <span class="lab-launch-copy"><strong>Goethe AI Examiner</strong><small>Sprechen &amp; Schreiben grading</small></span>
+      <span class="lab-launch-arrow" aria-hidden="true">↗</span>
     </button></div>
     <div class="preview-float" hidden><video id="preview" autoplay muted playsinline></video><span id="previewState"></span><span id="previewAvatar" hidden><span id="myInitial"></span><span id="previewName"></span></span></div>
     <div class="studio-baseline"><span><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Peer-to-peer encryption</span><span id="localClockChip" class="mono local-clock-chip" aria-label="Local studio clock">LOCAL --:--</span><button id="installMobileBtn" type="button" class="btn-glass" style="min-height:48px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;">Install Phone App</button><a href="#guide">Open field guide <b>↘</b></a></div>
@@ -624,11 +634,15 @@
       <button id="chessCam3d" type="button" class="btn-glass chess-dock-btn">3D Duel</button>
       <button id="chessCamTop" type="button" class="btn-glass chess-dock-btn">Top 2D</button>
       <button id="chessFlip" type="button" class="btn-glass chess-dock-btn">Flip</button>
-      <button id="chessOfferDraw" type="button" class="btn-glass chess-dock-btn">Offer Draw</button>
+      <button id="chessUndo" type="button" class="btn-glass chess-dock-btn">Undo</button>
+      <button id="chessOfferDraw" type="button" class="btn-glass chess-dock-btn hidden">Offer Draw</button>
       <button id="chessResign" type="button" class="btn-glass chess-dock-btn">Resign</button>
-      <button id="reviewChess" type="button" class="btn-glass" hidden>Review Game with ASH</button>
-      <p id="chessReviewText" aria-live="polite"></p>
       <button id="chessNew" type="button" class="btn-accent chess-dock-btn">Rematch</button>
+    </div>
+
+    <div id="chessReviewBar" class="chess-review-bar hidden">
+      <button id="reviewChess" type="button" class="btn-glass chess-dock-btn" hidden>Review Game with ASH</button>
+      <p id="chessReviewText" class="chess-review-text" aria-live="polite"></p>
     </div>
 
     <div class="chess-log-row">

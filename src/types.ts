@@ -72,5 +72,6 @@ export interface ChatMessage {
   reactions: Map<string, string>;
   expectedPeers: Set<string>;
   acks: Set<string>;
+  wsDelivery?: 'saved' | 'relayed';
   timestamp: number;
 }

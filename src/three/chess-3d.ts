@@ -167,24 +167,83 @@ function buildPieceGeometries(): Record<PieceSymbol, THREE.BufferGeometry[]> {
     [0.22, 0.24],
     [0.0, 0.24],
   ]);
-  const knightBody = new THREE.BoxGeometry(0.24, 0.54, 0.3);
-  knightBody.rotateX(-0.18);
-  knightBody.translate(0, 0.5, -0.02);
-  const knightSnout = new THREE.BoxGeometry(0.2, 0.22, 0.34);
-  knightSnout.rotateX(0.32);
-  knightSnout.translate(0, 0.8, 0.12);
-  const knightCrest = new THREE.BoxGeometry(0.12, 0.26, 0.18);
-  knightCrest.rotateX(-0.28);
-  knightCrest.translate(0, 0.9, -0.08);
-  const knight = [knightBase, knightBody, knightSnout, knightCrest];
+  // Sculpted beveled equine Staunton profile in XY, extruded along Z then oriented toward -Z for White
+  const knightShape = new THREE.Shape();
+  knightShape.moveTo(-0.18, 0.0);
+  knightShape.lineTo(0.20, 0.0);
+  knightShape.bezierCurveTo(0.24, 0.18, 0.14, 0.34, 0.19, 0.50);
+  knightShape.bezierCurveTo(0.32, 0.54, 0.34, 0.62, 0.25, 0.67);
+  knightShape.lineTo(0.11, 0.72);
+  knightShape.lineTo(0.06, 0.85);
+  knightShape.lineTo(-0.02, 0.77);
+  knightShape.lineTo(-0.10, 0.86);
+  knightShape.lineTo(-0.13, 0.74);
+  knightShape.bezierCurveTo(-0.27, 0.54, -0.28, 0.24, -0.18, 0.0);
+
+  const knightSilhouette = new THREE.ExtrudeGeometry(knightShape, {
+    depth: 0.16,
+    bevelEnabled: true,
+    bevelThickness: 0.032,
+    bevelSize: 0.028,
+    bevelSegments: 3,
+    curveSegments: 10,
+  });
+  knightSilhouette.translate(0, 0, -0.08);
+  knightSilhouette.rotateY(Math.PI / 2);
+  knightSilhouette.translate(0, 0.22, 0);
+  knightSilhouette.computeVertexNormals();
+  const knight = [knightBase, knightSilhouette];
 
   return { p: pawn, r: rook, n: knight, b: bishop, q: queen, k: king };
+}
+
+function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x0b111b);
+
+  const overheadGeo = new THREE.BoxGeometry(10, 0.4, 10);
+  const overheadMat = new THREE.MeshBasicMaterial({ color: 0xeaf4ff });
+  const overhead = new THREE.Mesh(overheadGeo, overheadMat);
+  overhead.position.set(0, 6, 0);
+
+  const cyanPanelGeo = new THREE.BoxGeometry(0.4, 5, 10);
+  const cyanPanelMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const cyanPanel = new THREE.Mesh(cyanPanelGeo, cyanPanelMat);
+  cyanPanel.position.set(-7, 2.5, 0);
+
+  const mintPanelGeo = new THREE.BoxGeometry(0.4, 5, 10);
+  const mintPanelMat = new THREE.MeshBasicMaterial({ color: 0x00f0a0 });
+  const mintPanel = new THREE.Mesh(mintPanelGeo, mintPanelMat);
+  mintPanel.position.set(7, 2.5, 0);
+
+  const frontFillGeo = new THREE.BoxGeometry(8, 3, 0.4);
+  const frontFillMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
+  const frontFill = new THREE.Mesh(frontFillGeo, frontFillMat);
+  frontFill.position.set(0, 2, 7);
+
+  envScene.add(overhead, cyanPanel, mintPanel, frontFill);
+  const rt = pmrem.fromScene(envScene, 0.04);
+  overheadGeo.dispose();
+  overheadMat.dispose();
+  cyanPanelGeo.dispose();
+  cyanPanelMat.dispose();
+  mintPanelGeo.dispose();
+  mintPanelMat.dispose();
+  frontFillGeo.dispose();
+  frontFillMat.dispose();
+  pmrem.dispose();
+  return rt.texture;
 }
 
 export class Chess3DArena {
   private container: HTMLElement;
   private callbacks: Chess3DCallbacks;
-  private moveArc = new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x38bdf8}));
+  private moveArc = new THREE.Line(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42 })
+  );
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
@@ -200,7 +259,8 @@ export class Chess3DArena {
   private checkRing: THREE.Mesh;
 
   private pieceGeos: Record<PieceSymbol, THREE.BufferGeometry[]>;
-  private ringGeo: THREE.RingGeometry;
+  private dotGeo: THREE.CircleGeometry;
+  private captureRingGeo: THREE.RingGeometry;
   private collarGeo: THREE.TorusGeometry;
   private squareGeo: THREE.BoxGeometry;
 
@@ -248,6 +308,7 @@ export class Chess3DArena {
 
     this.camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 60);
     this.camera.position.set(0, 7.8, 7.6);
+    this.updateResponsiveFov(width, height);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -273,70 +334,78 @@ export class Chess3DArena {
     this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.target.set(0, 0, 0);
 
-    // Studio key + rim lighting
-    const ambient = new THREE.AmbientLight(0xdce8f8, 0.72);
-    const keyLight = new THREE.DirectionalLight(0xf8fbff, 1.65);
+    // Studio key + rim lighting + baked PMREM reflections
+    const envTex = createStudioEnvironment(this.renderer);
+    this.scene.environment = envTex;
+    this.disposableTextures.push(envTex);
+
+    const ambient = new THREE.AmbientLight(0xdce8f8, 0.84);
+    const keyLight = new THREE.DirectionalLight(0xf8fbff, 1.75);
     keyLight.position.set(5, 11, 6);
-    const cyanRim = new THREE.DirectionalLight(0x38bdf8, 0.68);
+    const cyanRim = new THREE.DirectionalLight(0x38bdf8, 0.78);
     cyanRim.position.set(-7, 5, -6);
-    const mintRim = new THREE.DirectionalLight(0x00f0a0, 0.55);
+    const mintRim = new THREE.DirectionalLight(0x00f0a0, 0.65);
     mintRim.position.set(7, 4, -7);
     this.scene.add(ambient, keyLight, cyanRim, mintRim);
 
     this.whiteMat = new THREE.MeshStandardMaterial({
-      color: 0xdce4ee,
-      metalness: 0.72,
+      color: 0xe6edf6,
+      metalness: 0.58,
       roughness: 0.24,
+      envMapIntensity: 1.25,
     });
     this.blackMat = new THREE.MeshStandardMaterial({
-      color: 0x161c28,
-      metalness: 0.55,
-      roughness: 0.34,
+      color: 0x252f42,
+      metalness: 0.46,
+      roughness: 0.28,
+      envMapIntensity: 1.35,
     });
     this.whiteCollarMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x38bdf8,
-      emissiveIntensity: 0.34,
+      emissiveIntensity: 0.56,
       metalness: 0.4,
-      roughness: 0.3,
+      roughness: 0.28,
     });
     this.blackCollarMat = new THREE.MeshStandardMaterial({
       color: 0x00f0a0,
       emissive: 0x00f0a0,
-      emissiveIntensity: 0.3,
+      emissiveIntensity: 0.62,
       metalness: 0.4,
-      roughness: 0.3,
+      roughness: 0.28,
     });
 
     this.legalMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.88,
       side: THREE.DoubleSide,
     });
     this.captureMat = new THREE.MeshBasicMaterial({
       color: 0xef4444,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.92,
       side: THREE.DoubleSide,
     });
     this.checkMat = new THREE.MeshBasicMaterial({
       color: 0xef4444,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.94,
       side: THREE.DoubleSide,
     });
 
     this.pieceGeos = buildPieceGeometries();
-    this.ringGeo = new THREE.RingGeometry(0.24, 0.35, 28);
-    this.ringGeo.rotateX(-Math.PI / 2);
+    this.dotGeo = new THREE.CircleGeometry(0.16, 24);
+    this.dotGeo.rotateX(-Math.PI / 2);
+    this.captureRingGeo = new THREE.RingGeometry(0.41, 0.485, 32);
+    this.captureRingGeo.rotateX(-Math.PI / 2);
     this.collarGeo = new THREE.TorusGeometry(0.32, 0.026, 10, 24);
     this.collarGeo.rotateX(Math.PI / 2);
     this.squareGeo = new THREE.BoxGeometry(SQUARE_SIZE * 0.985, 0.08, SQUARE_SIZE * 0.985);
 
-    this.checkRing = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.46, 32), this.checkMat);
+    this.checkRing = new THREE.Mesh(new THREE.RingGeometry(0.41, 0.495, 32), this.checkMat);
     this.checkRing.geometry.rotateX(-Math.PI / 2);
-    this.checkRing.position.y = 0.055;
+    this.checkRing.position.y = 0.059;
     this.checkRing.visible = false;
     this.disposableGeos.push(this.checkRing.geometry);
     this.markersGroup.add(this.checkRing);
@@ -378,11 +447,11 @@ export class Chess3DArena {
     for (let rank = 0; rank < 8; rank++) {
       for (let file = 0; file < 8; file++) {
         const isLight = (rank + file) % 2 === 1;
-        const baseColor = isLight ? 0x1e2738 : 0x0d121b;
+        const baseColor = isLight ? 0x263245 : 0x0e141f;
         const mat = new THREE.MeshStandardMaterial({
           color: baseColor,
           metalness: isLight ? 0.32 : 0.24,
-          roughness: isLight ? 0.48 : 0.62,
+          roughness: isLight ? 0.42 : 0.56,
         });
         const mesh = new THREE.Mesh(this.squareGeo, mat);
         const sq = `${FILES[file]}${rank + 1}` as Square;
@@ -510,12 +579,15 @@ export class Chess3DArena {
     this.legalRingMeshes = [];
 
     for (const target of legalTargets) {
-      const ring = new THREE.Mesh(this.ringGeo, target.isCapture ? this.captureMat : this.legalMat);
+      const marker = new THREE.Mesh(
+        target.isCapture ? this.captureRingGeo : this.dotGeo,
+        target.isCapture ? this.captureMat : this.legalMat
+      );
       const pos = squareToWorld(target.to);
-      ring.position.set(pos.x, 0.052, pos.z);
-      ring.userData.square = target.to;
-      this.markersGroup.add(ring);
-      this.legalRingMeshes.push(ring);
+      marker.position.set(pos.x, target.isCapture ? 0.058 : 0.055, pos.z);
+      marker.userData.square = target.to;
+      this.markersGroup.add(marker);
+      this.legalRingMeshes.push(marker);
     }
 
     // Lift selected piece slightly
@@ -529,9 +601,7 @@ export class Chess3DArena {
 
   setPerspective(color: Color): void {
     this.perspective = color;
-    if (!this.isTopDown) {
-      this.applyPreset(this.isTopDown ? 'top' : '3d');
-    }
+    this.applyPreset(this.isTopDown ? 'top' : '3d');
   }
 
   applyPreset(preset: CameraPreset): void {
@@ -543,7 +613,7 @@ export class Chess3DArena {
     const zSign = this.perspective === 'w' ? 1 : -1;
     if (preset === 'top') {
       this.isTopDown = true;
-      this.cameraGoalPos = new THREE.Vector3(0, 10.6, 0.35 * zSign);
+      this.cameraGoalPos = new THREE.Vector3(0, 12.6, 1.05 * zSign);
     } else {
       this.isTopDown = false;
       this.cameraGoalPos = new THREE.Vector3(0, 7.6, 7.4 * zSign);
@@ -577,10 +647,28 @@ export class Chess3DArena {
 
     if (this.checkSquare) {
       const pos = squareToWorld(this.checkSquare);
-      this.checkRing.position.set(pos.x, 0.056, pos.z);
+      this.checkRing.position.set(pos.x, 0.059, pos.z);
       this.checkRing.visible = true;
     } else {
       this.checkRing.visible = false;
+    }
+
+    if (this.lastMove) {
+      const fromPos = squareToWorld(this.lastMove.from);
+      const toPos = squareToWorld(this.lastMove.to);
+      const mid = new THREE.Vector3()
+        .addVectors(fromPos, toPos)
+        .multiplyScalar(0.5);
+      mid.y += 0.56;
+      const curve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(fromPos.x, 0.14, fromPos.z),
+        mid,
+        new THREE.Vector3(toPos.x, 0.14, toPos.z)
+      );
+      this.moveArc.geometry.setFromPoints(curve.getPoints(18));
+      this.moveArc.visible = true;
+    } else {
+      this.moveArc.visible = false;
     }
   }
 
@@ -633,16 +721,26 @@ export class Chess3DArena {
     }
   };
 
+  private updateResponsiveFov(width: number, height: number): void {
+    const aspect = width / height;
+    this.camera.aspect = aspect;
+    // Widen vertical FOV on narrow portrait viewports so corner rooks remain inside frame
+    this.camera.fov = aspect < 1.35 ? Math.min(54, 40 * (1.35 / Math.max(0.75, aspect))) : 40;
+    this.camera.updateProjectionMatrix();
+  }
+
   private handleResize(): void {
     if (this.disposed) return;
     const width = Math.max(this.container.clientWidth, 300);
     const height = Math.max(this.container.clientHeight, 260);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    this.updateResponsiveFov(width, height);
     this.renderer.setSize(width, height);
   }
 
   private startLoop(): void {
+    const curSpherical = new THREE.Spherical();
+    const goalSpherical = new THREE.Spherical();
+    const offset = new THREE.Vector3();
     const tick = (now: number) => {
       if (this.disposed || this.paused) {
         this.rafId = null;
@@ -662,10 +760,23 @@ export class Chess3DArena {
       }
 
       if (this.cameraGoalPos) {
-        this.camera.position.lerp(this.cameraGoalPos, 0.14);
-        this.controls.target.lerp(this.cameraGoalTarget, 0.14);
-        if (this.camera.position.distanceTo(this.cameraGoalPos) < 0.04) {
+        this.controls.target.lerp(this.cameraGoalTarget, 0.16);
+        offset.copy(this.camera.position).sub(this.controls.target);
+        curSpherical.setFromVector3(offset);
+        goalSpherical.setFromVector3(this.cameraGoalPos);
+        let dTheta = goalSpherical.theta - curSpherical.theta;
+        while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+        while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+        // Nudge away from straight-0 ambiguity on 180deg flip
+        if (Math.abs(Math.abs(dTheta) - Math.PI) < 0.001) dTheta = Math.PI;
+        curSpherical.radius += (goalSpherical.radius - curSpherical.radius) * 0.16;
+        curSpherical.phi += (goalSpherical.phi - curSpherical.phi) * 0.16;
+        curSpherical.theta += dTheta * 0.16;
+        offset.setFromSpherical(curSpherical).add(this.controls.target);
+        this.camera.position.copy(offset);
+        if (this.camera.position.distanceTo(this.cameraGoalPos) < 0.05) {
           this.camera.position.copy(this.cameraGoalPos);
+          this.controls.target.copy(this.cameraGoalTarget);
           this.cameraGoalPos = null;
         }
       }
@@ -673,6 +784,9 @@ export class Chess3DArena {
       if (this.checkRing.visible && !this.reducedMotion) {
         const pulse = 0.5 + 0.4 * Math.sin(now * 0.008);
         this.checkMat.opacity = pulse;
+      }
+      if (this.legalRingMeshes.length > 0 && !this.reducedMotion) {
+        this.captureMat.opacity = 0.68 + 0.28 * Math.sin(now * 0.007);
       }
 
       this.controls.update();
@@ -701,7 +815,8 @@ export class Chess3DArena {
     for (const list of Object.values(this.pieceGeos)) {
       for (const geo of list) geo.dispose();
     }
-    this.ringGeo.dispose();
+    this.dotGeo.dispose();
+    this.captureRingGeo.dispose();
     this.collarGeo.dispose();
     this.squareGeo.dispose();
     for (const geo of this.disposableGeos) geo.dispose();

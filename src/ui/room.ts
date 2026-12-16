@@ -66,6 +66,9 @@ export class RoomUI {
   private onChessActiveChange?: (active: boolean) => void;
   private onOpenFriendsInvite?: () => void;
   private pendingChessPacket: Record<string, unknown> | null = null;
+  private pendingChatReplay: Record<string, unknown>[] | null = null;
+  private pendingWatchPacket: Record<string, unknown> | null = null;
+  private inRoomSession = false;
   private peerTypingMap = new Map<string, { name: string; until: number }>();
   private lastTypingSentAt = 0;
   private typingStopTimer: number | null = null;
@@ -151,6 +154,89 @@ export class RoomUI {
   resetChessOnLeave(): void {
     this.pendingChessPacket = null;
     this.chessCtrl?.resetRoomOnLeave();
+  }
+
+  handleChatWsPacket(packet: Record<string, unknown>): void {
+    if (packet.type === 'room-chat-history' && Array.isArray(packet.messages)) {
+      const records = packet.messages.filter(
+        (m): m is Record<string, unknown> => Boolean(m && typeof m === 'object')
+      );
+      if (!this.inRoomSession) {
+        this.pendingChatReplay = records;
+        return;
+      }
+      this.replayChatRecords(records);
+      return;
+    }
+
+    if (packet.type === 'room-chat' && packet.message && typeof packet.message === 'object') {
+      const m = packet.message as Record<string, unknown>;
+      if (!this.inRoomSession) {
+        this.pendingChatReplay = [...(this.pendingChatReplay ?? []), m];
+        return;
+      }
+      this.renderWsChatRecord(m, false);
+      return;
+    }
+
+    if (packet.type === 'room-chat-ack' && typeof packet.id === 'string') {
+      const msg = this.messages.get(packet.id);
+      if (msg?.mine) {
+        msg.wsDelivery = Number(packet.peers ?? 0) > 0 ? 'relayed' : 'saved';
+        this.updateMessageUi(msg);
+      }
+    }
+  }
+
+  private replayChatRecords(records: Record<string, unknown>[]): void {
+    if (records.length === 0) return;
+    let replayedCount = 0;
+    for (const rec of records) {
+      if (this.renderWsChatRecord(rec, true)) replayedCount++;
+    }
+    if (replayedCount > 0) {
+      this.addSystemMessage(`Restored ${replayedCount} recent room message${replayedCount === 1 ? '' : 's'}.`);
+    }
+  }
+
+  private renderWsChatRecord(rec: Record<string, unknown>, isReplay: boolean): boolean {
+    const id = typeof rec.id === 'string' ? rec.id.slice(0, 64) : '';
+    const text = typeof rec.text === 'string' ? rec.text.slice(0, 1200) : '';
+    if (!id || !text) return false;
+    if (this.messages.has(id)) return false;
+
+    const peerId = typeof rec.peerId === 'string' ? rec.peerId : 'peer';
+    const name = typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim().slice(0, 24) : 'Peer';
+    const rawReply = rec.reply as Record<string, unknown> | null | undefined;
+    const safeReply: ChatQuote | null =
+      rawReply &&
+      typeof rawReply === 'object' &&
+      typeof rawReply.name === 'string' &&
+      typeof rawReply.text === 'string'
+        ? {
+            name: rawReply.name.slice(0, 24),
+            text: rawReply.text.slice(0, 160),
+          }
+        : null;
+    const ts = typeof rec.ts === 'number' && Number.isFinite(rec.ts) ? rec.ts : undefined;
+    const mine = peerId === this.rtc.myPeerId;
+    const msg = this.addMessageCard(id, name, text, mine, peerId, safeReply, undefined, {
+      timestamp: ts,
+      silent: isReplay,
+    });
+    if (mine) {
+      msg.wsDelivery = this.rtc.members.size > 0 ? 'relayed' : 'saved';
+      this.updateMessageUi(msg);
+    }
+    return true;
+  }
+
+  handleWatchWsPacket(packet: Record<string, unknown>): void {
+    if (!this.inRoomSession) {
+      this.pendingWatchPacket = packet;
+      return;
+    }
+    void this.getWatch().then((w) => w.handleWsPacket(packet));
   }
 
   private async getChess(): Promise<ChessController> {
@@ -444,6 +530,17 @@ export class RoomUI {
     animateRoomTransition(this.roomSection);
 
     this.addSystemMessage(`Room ${code} active. Idle rooms expire automatically after 15 minutes.`);
+    this.inRoomSession = true;
+    if (this.pendingChatReplay) {
+      const replay = this.pendingChatReplay;
+      this.pendingChatReplay = null;
+      this.replayChatRecords(replay);
+    }
+    if (this.pendingWatchPacket) {
+      const watchPkt = this.pendingWatchPacket;
+      this.pendingWatchPacket = null;
+      void this.getWatch().then((w) => w.handleWsPacket(watchPkt));
+    }
     this.renderLocalTile();
     this.renderPeople();
     this.syncControls();
@@ -721,7 +818,8 @@ export class RoomUI {
     mine: boolean,
     ownerPeerId: string,
     quote?: ChatQuote | null,
-    attachment?: { image?: string; audioBlob?: Blob }
+    attachment?: { image?: string; audioBlob?: Blob },
+    opts?: { timestamp?: number; silent?: boolean }
   ): ChatMessage {
     const existing = this.messages.get(id);
     if (existing) return existing;
@@ -734,7 +832,10 @@ export class RoomUI {
     const author = document.createElement('b');
     author.textContent = mine ? 'You' : senderName;
     const time = document.createElement('time');
-    time.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    time.textContent = new Date(opts?.timestamp ?? Date.now()).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
     head.append(author, time);
     row.appendChild(head);
 
@@ -817,7 +918,7 @@ export class RoomUI {
     this.chatLog.appendChild(row);
     this.chatLog.scrollTop = this.chatLog.scrollHeight;
 
-    if (!mine) {
+    if (!mine && !opts?.silent) {
       if (this.activeTab !== 'chat' || this.sidebar.getBoundingClientRect().top > window.innerHeight) {
         this.unreadCount++;
         this.unreadBadge.textContent = String(this.unreadCount);
@@ -854,11 +955,17 @@ export class RoomUI {
     const delivery = row.querySelector('.delivery');
     if (delivery && msg.mine) {
       delivery.textContent =
-        msg.expectedPeers.size === 0
-          ? 'Only on your device'
-          : msg.acks.size === msg.expectedPeers.size
+        msg.acks.size > 0
+          ? msg.expectedPeers.size > 0 && msg.acks.size === msg.expectedPeers.size
             ? `Delivered to ${msg.acks.size}`
-            : `Delivered ${msg.acks.size}/${msg.expectedPeers.size}`;
+            : `Delivered ${msg.acks.size}/${Math.max(msg.acks.size, msg.expectedPeers.size)}`
+          : msg.wsDelivery === 'relayed'
+            ? 'Delivered via room'
+            : msg.wsDelivery === 'saved'
+              ? 'Saved in room'
+              : msg.expectedPeers.size === 0
+                ? 'Only on your device'
+                : `Delivered ${msg.acks.size}/${msg.expectedPeers.size}`;
     }
   }
 
@@ -888,6 +995,10 @@ export class RoomUI {
     }
     this.updateMessageUi(msg);
     this.rtc.broadcast({ t: 'chat', id, text, reply: this.replyTarget });
+    if (this.rtc.sendWs({ type: 'room-chat', id, text, reply: this.replyTarget })) {
+      msg.wsDelivery = this.rtc.members.size > 0 ? 'relayed' : 'saved';
+      this.updateMessageUi(msg);
+    }
     this.msgInput.value = '';
     this.clearReply();
     synth.tap(6);
@@ -1393,6 +1504,9 @@ export class RoomUI {
     this.memoStream?.getTracks().forEach((t) => t.stop());
     this.memoStream = null;
     this.memoRecorder = null;
+    this.inRoomSession = false;
+    this.pendingChatReplay = null;
+    this.pendingWatchPacket = null;
     this.watchCtrl?.close(false);
     this.rtc.leave();
 

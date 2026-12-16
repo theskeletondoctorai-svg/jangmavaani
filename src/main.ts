@@ -54,6 +54,14 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
     }
     if (p.type === 'chess') {
       room.handleChessWsPacket(p);
+      return;
+    }
+    if (p.type === 'room-chat' || p.type === 'room-chat-ack' || p.type === 'room-chat-history') {
+      room.handleChatWsPacket(p);
+      return;
+    }
+    if (p.type === 'watch') {
+      room.handleWatchWsPacket(p);
     }
   },
   onDataPacket: (m, p) => {
@@ -215,6 +223,26 @@ document
         (await getGerman()).open();
       } catch {
         toast('Could not open Deutsch Lab. Please try again.');
+      }
+    };
+  });
+document
+  .querySelectorAll<HTMLButtonElement>('[data-open-chess]')
+  .forEach((button) => {
+    button.onclick = () => {
+      synth.tap();
+      document.getElementById('openChess')?.click();
+    };
+  });
+document
+  .querySelectorAll<HTMLButtonElement>('[data-open-examiner]')
+  .forEach((button) => {
+    button.onclick = async () => {
+      synth.tap();
+      try {
+        (await getGerman()).open('examiner');
+      } catch {
+        toast('Could not open Goethe AI Examiner. Please try again.');
       }
     };
   });
@@ -645,3 +673,16 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 initStudioReveals();
 void initWeightedScroll();
+
+const openParam = new URLSearchParams(window.location.search).get('open')?.toLowerCase();
+if (openParam) {
+  window.setTimeout(() => {
+    if (rtc.joined) return;
+    if (openParam === 'chess') document.getElementById('openChess')?.click();
+    else if (openParam === 'deutsch' || openParam === 'german') void getGerman().then((g) => g.open()).catch(() => {});
+    else if (openParam === 'examiner' || openParam === 'goethe') void getGerman().then((g) => g.open('examiner')).catch(() => {});
+    else if (openParam === 'thermal' || openParam === 'booth') void getThermal().then((t) => t.open()).catch(() => {});
+    else if (openParam === 'ash') void getAsh().then((a) => a.open()).catch(() => {});
+    else if (openParam === 'comms' || openParam === 'friends' || openParam === 'messages') void getComms().then((c) => c.open()).catch(() => {});
+  }, 180);
+}

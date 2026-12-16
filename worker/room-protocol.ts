@@ -5,6 +5,7 @@ import { Chess } from 'chess.js';
 export const MAX_ROOM_PEERS = 10;
 export const MAX_THERMAL_WALL_STRIPS = 12;
 export const MAX_THERMAL_PAYLOAD_BYTES = 36_864; // 36 KB
+export const MAX_ROOM_CHAT_HISTORY = 40;
 
 const DEUTSCH_ACTIONS = new Set(['round-sync', 'score', 'prompt']);
 const DEUTSCH_LEVELS = new Set(['ALL', 'A1', 'A2', 'B1']);
@@ -385,4 +386,112 @@ export function applyChessPacket(
   }
 
   return null;
+}
+
+export interface RoomChatReply {
+  name: string;
+  text: string;
+}
+
+export interface RoomChatRecord {
+  id: string;
+  peerId: string;
+  name: string;
+  text: string;
+  reply: RoomChatReply | null;
+  ts: number;
+}
+
+export interface WatchSyncRecord {
+  active: boolean;
+  kind: 'youtube' | 'local';
+  videoId: string;
+  title: string;
+  playing: boolean;
+  positionSec: number;
+  updatedAt: number;
+  by: string;
+}
+
+const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const CHAT_ID_RE = /^[a-zA-Z0-9._-]{4,64}$/;
+
+export function sanitizeRoomChatPacket(
+  raw: Record<string, unknown>,
+  sender: { peerId: string; name: string }
+): RoomChatRecord | null {
+  const rawText = typeof raw.text === 'string' ? raw.text.trim().slice(0, 1200) : '';
+  if (!rawText) return null;
+
+  const rawId = typeof raw.id === 'string' ? raw.id.trim().slice(0, 64) : '';
+  const id = CHAT_ID_RE.test(rawId)
+    ? rawId
+    : `${sender.peerId}.${crypto.randomUUID().slice(0, 12)}`;
+
+  let reply: RoomChatReply | null = null;
+  if (raw.reply && typeof raw.reply === 'object' && !Array.isArray(raw.reply)) {
+    const rep = raw.reply as Record<string, unknown>;
+    const rName = typeof rep.name === 'string' ? rep.name.replace(/[\r\n]+/g, ' ').trim().slice(0, 24) : '';
+    const rText = typeof rep.text === 'string' ? rep.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 160) : '';
+    if (rName && rText) {
+      reply = { name: rName, text: rText };
+    }
+  }
+
+  return {
+    id,
+    peerId: sender.peerId,
+    name: sender.name.slice(0, 24) || 'Peer',
+    text: rawText,
+    reply,
+    ts: Date.now(),
+  };
+}
+
+export function sanitizeWatchPacket(
+  raw: Record<string, unknown>,
+  sender: { peerId: string; name: string }
+): WatchSyncRecord | null {
+  const now = Date.now();
+  const by = sender.name.slice(0, 24) || 'Peer';
+  if (raw.active === false) {
+    return {
+      active: false,
+      kind: 'youtube',
+      videoId: '',
+      title: '',
+      playing: false,
+      positionSec: 0,
+      updatedAt: now,
+      by,
+    };
+  }
+
+  const kind = raw.kind === 'local' ? 'local' : 'youtube';
+  const videoId = typeof raw.videoId === 'string' ? raw.videoId.trim() : '';
+  if (kind === 'youtube' && !YT_ID_RE.test(videoId)) return null;
+
+  const title =
+    typeof raw.title === 'string'
+      ? raw.title.replace(/[\r\n]+/g, ' ').trim().slice(0, 120)
+      : kind === 'youtube'
+        ? `YouTube · ${videoId}`
+        : 'Local video';
+  const playing = raw.playing === true;
+  const rawPos =
+    typeof raw.positionSec === 'number' && Number.isFinite(raw.positionSec)
+      ? raw.positionSec
+      : 0;
+  const positionSec = Math.max(0, Math.min(86_400, rawPos));
+
+  return {
+    active: true,
+    kind,
+    videoId: kind === 'youtube' ? videoId : '',
+    title,
+    playing,
+    positionSec,
+    updatedAt: now,
+    by,
+  };
 }

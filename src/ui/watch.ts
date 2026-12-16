@@ -316,32 +316,59 @@ export class WatchTogetherController {
       positionSec: pos,
       sentAt: Date.now(),
     });
+    this.rtc.sendWs({
+      type: 'watch',
+      active: this.state.active,
+      kind: this.state.kind,
+      videoId: this.state.videoId,
+      title: this.state.title,
+      playing: this.state.playing,
+      positionSec: pos,
+    });
+  }
+
+  handleWsPacket(packet: Record<string, unknown>): void {
+    const raw = packet.watch as Record<string, unknown> | null | undefined;
+    if (!raw || typeof raw !== 'object') return;
+    const isReplay = packet.replay === true;
+    const byName = typeof raw.by === 'string' && raw.by.trim() ? raw.by.trim().slice(0, 24) : 'Peer';
+    if (isReplay && raw.active !== true) return;
+    this.applyRemoteWatchState(byName, raw, isReplay);
   }
 
   handlePacket(member: RoomMember, d: Record<string, unknown>): boolean {
     if (d.t !== 'watchState') return false;
+    this.applyRemoteWatchState(member.name, d, false);
+    return true;
+  }
 
+  private applyRemoteWatchState(byName: string, d: Record<string, unknown>, isReplay: boolean): void {
     if (d.active === false) {
       this.close(false);
-      this.onToast(`${member.name} closed Watch Together.`);
-      return true;
+      if (!isReplay) this.onToast(`${byName} closed Watch Together.`);
+      return;
     }
 
     const kind = d.kind === 'local' ? 'local' : 'youtube';
     const playing = d.playing === true;
     const rawPos = typeof d.positionSec === 'number' && Number.isFinite(d.positionSec) ? d.positionSec : 0;
-    const sentAt = typeof d.sentAt === 'number' && Number.isFinite(d.sentAt) ? d.sentAt : Date.now();
-    const drift = playing ? Math.min(4, Math.max(0, (Date.now() - sentAt) / 1000)) : 0;
+    const sentAtRaw =
+      typeof d.sentAt === 'number' && Number.isFinite(d.sentAt)
+        ? d.sentAt
+        : typeof d.updatedAt === 'number' && Number.isFinite(d.updatedAt)
+          ? d.updatedAt
+          : Date.now();
+    const drift = playing ? Math.min(6, Math.max(0, (Date.now() - sentAtRaw) / 1000)) : 0;
     const targetPos = Math.max(0, rawPos + drift);
 
     if (kind === 'youtube') {
       const vid = extractYouTubeId(String(d.videoId ?? ''));
-      if (!vid) return true;
-      this.state.by = member.name;
+      if (!vid) return;
+      this.state.by = byName;
       if (!this.state.active || this.state.kind !== 'youtube' || this.state.videoId !== vid) {
         this.loadYouTube(vid, false, targetPos, playing);
-        this.onToast(`${member.name} started Watch Together.`);
-        return true;
+        this.onToast(isReplay ? `Resumed Watch Together · ${this.state.title}` : `${byName} started Watch Together.`);
+        return;
       }
       const diff = Math.abs(this.currentPosition() - targetPos);
       if (diff > 1.8) {
@@ -350,20 +377,19 @@ export class WatchTogetherController {
       if (this.state.playing !== playing) {
         this.setPlaying(playing, false);
       }
-      return true;
+      return;
     }
 
     // Local file sync: align playback if peer has the same local video loaded
-    this.state.by = member.name;
+    this.state.by = byName;
     this.theaterEl.classList.remove('hidden');
     if (this.videoEl) {
       const diff = Math.abs(this.videoEl.currentTime - targetPos);
       if (diff > 1.2) this.seekTo(targetPos, false);
       if (this.state.playing !== playing) this.setPlaying(playing, false);
     } else {
-      this.statusEl.textContent = `${member.name} is watching local file "${String(d.title ?? 'video').slice(0, 32)}". Pick the same file to sync.`;
+      this.statusEl.textContent = `${byName} is watching local file "${String(d.title ?? 'video').slice(0, 32)}". Pick the same file to sync.`;
     }
-    return true;
   }
 
   private updateUi(): void {
@@ -400,6 +426,7 @@ export class WatchTogetherController {
     this.theaterEl.classList.add('hidden');
     if (broadcast && this.rtc.joined) {
       this.rtc.broadcast({ t: 'watchState', active: false });
+      this.rtc.sendWs({ type: 'watch', active: false });
     }
   }
 }

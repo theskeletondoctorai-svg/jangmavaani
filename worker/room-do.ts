@@ -3,18 +3,31 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   applyChessPacket,
   createInitialChessRoomState,
+  MAX_ROOM_CHAT_HISTORY,
   MAX_ROOM_PEERS,
   MAX_THERMAL_PAYLOAD_BYTES,
   MAX_THERMAL_WALL_STRIPS,
   ROOM_IDLE_TTL_MS,
   sanitizeDeutschRelay,
+  sanitizeRoomChatPacket,
   sanitizeThermalPacket,
+  sanitizeWatchPacket,
   vacateChessSeat,
   type ChessRoomState,
+  type RoomChatRecord,
   type ThermalStrip,
+  type WatchSyncRecord,
 } from './room-protocol';
 
-export { MAX_ROOM_PEERS, ROOM_IDLE_TTL_MS, sanitizeDeutschRelay, sanitizeThermalPacket };
+export {
+  MAX_ROOM_CHAT_HISTORY,
+  MAX_ROOM_PEERS,
+  ROOM_IDLE_TTL_MS,
+  sanitizeDeutschRelay,
+  sanitizeRoomChatPacket,
+  sanitizeThermalPacket,
+  sanitizeWatchPacket,
+};
 
 const TRIVIAL_CODES = new Set([
   '0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999',
@@ -211,14 +224,19 @@ export interface RoomEnv {
 export class RoomSessionDO extends DurableObject<RoomEnv> {
   private stage = emptyStage();
   private stageRates = new Map<string, { window: number; count: number }>();
+  private chatRates = new Map<string, { window: number; count: number }>();
   constructor(ctx: DurableObjectState, env: RoomEnv) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.stage = await ctx.storage.get<StageState>('stage') ?? emptyStage();
       this.chessState = await ctx.storage.get<ChessRoomState>('chess') ?? createInitialChessRoomState();
+      this.chatHistory = await ctx.storage.get<RoomChatRecord[]>('chat') ?? [];
+      this.watchState = await ctx.storage.get<WatchSyncRecord>('watch') ?? null;
     });
   }
   private thermalWall: ThermalStrip[] = [];
+  private chatHistory: RoomChatRecord[] = [];
+  private watchState: WatchSyncRecord | null = null;
   private chessState: ChessRoomState = createInitialChessRoomState();
 
   private getPeers(): Array<{ ws: WebSocket; meta: PeerAttachment }> {
@@ -270,6 +288,7 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     const [client, server] = Object.values(pair);
 
     const meta: PeerAttachment = { peerId, slot, name: rawName, code, token };
+    await this.ctx.storage.deleteAlarm();
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(meta);
 
@@ -288,6 +307,8 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
         stage: this.stage, serverNow: Date.now(),
         thermalWall: this.thermalWall,
         chessState: this.chessState,
+        chatHistory: this.chatHistory,
+        watchState: this.watchState,
       })
     );
 
@@ -426,6 +447,63 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
       return;
     }
 
+    if (data.type === 'room-chat') {
+      if (message.length > 4096) return;
+      const now = Date.now();
+      const win = Math.floor(now / 5000);
+      let rate = this.chatRates.get(sender.peerId);
+      if (rate?.window !== win) {
+        rate = { window: win, count: 0 };
+        this.chatRates.set(sender.peerId, rate);
+      }
+      if (++rate.count > 16) return;
+      const record = sanitizeRoomChatPacket(data, sender);
+      if (!record) return;
+      if (!this.chatHistory.some((m) => m.id === record.id)) {
+        this.chatHistory = [...this.chatHistory, record].slice(-MAX_ROOM_CHAT_HISTORY);
+        this.ctx.storage.put('chat', this.chatHistory);
+      }
+      const peers = this.getPeers();
+      const packet = JSON.stringify({ type: 'room-chat', message: record });
+      let relayedPeers = 0;
+      for (const p of peers) {
+        if (p.meta.peerId !== sender.peerId) {
+          try {
+            p.ws.send(packet);
+            relayedPeers++;
+          } catch {
+            // Ignore stale socket
+          }
+        }
+      }
+      try {
+        ws.send(JSON.stringify({ type: 'room-chat-ack', id: record.id, peers: relayedPeers }));
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    if (data.type === 'watch') {
+      if (message.length > 2048) return;
+      const nextWatch = sanitizeWatchPacket(data, sender);
+      if (!nextWatch) return;
+      this.watchState = nextWatch.active ? nextWatch : null;
+      if (this.watchState) this.ctx.storage.put('watch', this.watchState);
+      else this.ctx.storage.delete('watch');
+      const packet = JSON.stringify({ type: 'watch', watch: nextWatch });
+      for (const p of this.getPeers()) {
+        if (p.meta.peerId !== sender.peerId) {
+          try {
+            p.ws.send(packet);
+          } catch {
+            // Ignore stale socket
+          }
+        }
+      }
+      return;
+    }
+
     if (data.type === 'deutsch') {
       if (message.length > 2048) return;
       const relay = sanitizeDeutschRelay(data, sender);
@@ -474,27 +552,26 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
 
     const remaining = this.getPeers().filter((p) => p.meta.peerId !== sender.peerId);
     this.stageRates.delete(sender.peerId);
+    this.chatRates.delete(sender.peerId);
+    const vacated = vacateChessSeat(this.chessState, sender.peerId);
+    if (vacated) {
+      this.chessState = vacated;
+      this.ctx.storage.put('chess', vacated);
+    }
     if (remaining.length === 0) {
-      this.stage = emptyStage();
-      this.ctx.storage.delete(['stage','chess']);
-      this.thermalWall = [];
-      this.chessState = createInitialChessRoomState();
-    } else {
-      const vacated = vacateChessSeat(this.chessState, sender.peerId);
-      if (vacated) {
-        this.chessState = vacated;
-        this.ctx.storage.put('chess', vacated);
-        const chessUpdate = JSON.stringify({
-          type: 'chess',
-          state: this.chessState,
-          serverNow: Date.now(),
-        });
-        for (const p of remaining) {
-          try {
-            p.ws.send(chessUpdate);
-          } catch {
-            // Ignore
-          }
+      // Preserve ephemeral room chat, watch state, chess & stage across quick reloads/network hops (90s TTL when empty)
+      await this.ctx.storage.setAlarm(Date.now() + 90_000);
+    } else if (vacated) {
+      const chessUpdate = JSON.stringify({
+        type: 'chess',
+        state: this.chessState,
+        serverNow: Date.now(),
+      });
+      for (const p of remaining) {
+        try {
+          p.ws.send(chessUpdate);
+        } catch {
+          // Ignore
         }
       }
     }
@@ -519,5 +596,15 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
 
   async webSocketError(ws: WebSocket): Promise<void> {
     await this.handleDisconnect(ws);
+  }
+
+  async alarm(): Promise<void> {
+    if (this.getPeers().length > 0) return;
+    this.stage = emptyStage();
+    this.thermalWall = [];
+    this.chatHistory = [];
+    this.watchState = null;
+    this.chessState = createInitialChessRoomState();
+    await this.ctx.storage.delete(['stage', 'chess', 'chat', 'watch']);
   }
 }

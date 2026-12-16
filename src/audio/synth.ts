@@ -2,6 +2,17 @@
  * Zero-asset Web Audio API synthesizer + subtle Vibration API haptics.
  * Unlocked safely on the user's first tap or Hold-to-Power-Up gesture.
  */
+export function safeVibrate(pattern: number | number[]): void {
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  const act = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
+  if (act && !act.hasBeenActive) return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // Ignore unsupported haptic failures
+  }
+}
+
 class AudioSynth {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -109,24 +120,12 @@ class AudioSynth {
   tap(hapticMs = 10): void {
     if (!this.enabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     this.tick(1.15);
-    if (hapticMs > 0 && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(8);
-      } catch {
-        // Ignore
-      }
-    }
+    if (hapticMs > 0) safeVibrate(8);
   }
 
   /** Harmonic lock-in chime when powering up or joining a room */
   lockIn(): void {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate([12, 24, 18]);
-      } catch {
-        // Ignore
-      }
-    }
+    safeVibrate([12, 24, 18]);
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
@@ -192,13 +191,7 @@ class AudioSynth {
 
   /** Soft low thud on invalid code / rate limit */
   error(): void {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate([25, 30, 25]);
-      } catch {
-        // Ignore
-      }
-    }
+    safeVibrate([25, 30, 25]);
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx || ctx.state !== 'running') return;
@@ -363,11 +356,7 @@ class AudioSynth {
   /** Mechanical leaf-shutter snap for Thermal Snap-Strip */
   shutterClick(): void {
     if (!this.enabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(8);
-      } catch {}
-    }
+    safeVibrate(8);
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
@@ -454,11 +443,7 @@ class AudioSynth {
 
   /** Crisp filtered-noise paper tear sound */
   paperTear(): void {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(8);
-      } catch {}
-    }
+    safeVibrate(8);
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
@@ -491,11 +476,7 @@ class AudioSynth {
   /** Tactile metallic-stone clack for 3D Chess placement */
   chessMove(): void {
     if (!this.enabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(8);
-      } catch {}
-    }
+    safeVibrate(8);
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
@@ -519,11 +500,7 @@ class AudioSynth {
   /** Deeper resonant thud for captures */
   chessCapture(): void {
     if (!this.enabled || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(8);
-      } catch {}
-    }
+    safeVibrate(8);
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;

@@ -2211,6 +2211,9 @@ dialog[open] {
 }
 
 @media (max-width: 640px) {
+  body.in-room .sidebar {
+    margin-bottom: 74px;
+  }
   body.in-room .ash-fab {
     bottom: calc(92px + env(safe-area-inset-bottom));
   }

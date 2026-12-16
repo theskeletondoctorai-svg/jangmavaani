@@ -4,7 +4,10 @@ import { Chess } from 'chess.js';
 import {
   applyChessPacket,
   createInitialChessRoomState,
+  MAX_ROOM_CHAT_HISTORY,
+  sanitizeRoomChatPacket,
   sanitizeThermalPacket,
+  sanitizeWatchPacket,
   vacateChessSeat,
 } from '../worker/room-protocol.ts';
 import { computeCaptured, isPromotionSquare, pickBotMove } from '../src/ui/chess-rules.ts';
@@ -118,4 +121,68 @@ test('sanitizeThermalPacket rejects oversized or non-image payloads', () => {
     sender
   );
   assert.equal(badPrefix, null);
+});
+
+test('sanitizeRoomChatPacket validates, bounds, and preserves deduplication IDs', () => {
+  const sender = { peerId: 'p1-alice', name: 'Alice' };
+  assert.equal(MAX_ROOM_CHAT_HISTORY, 40);
+  assert.equal(sanitizeRoomChatPacket({ text: '   ' }, sender), null);
+
+  const rec = sanitizeRoomChatPacket(
+    {
+      id: 'p1-alice.msg-42',
+      text: '  Hallo Freunde!  ',
+      reply: { name: 'Bob', text: 'Wie geht es dir?\n' },
+    },
+    sender
+  );
+  assert.ok(rec !== null);
+  assert.equal(rec.id, 'p1-alice.msg-42');
+  assert.equal(rec.text, 'Hallo Freunde!');
+  assert.equal(rec.peerId, 'p1-alice');
+  assert.deepEqual(rec.reply, { name: 'Bob', text: 'Wie geht es dir?' });
+
+  const longRec = sanitizeRoomChatPacket({ text: 'x'.repeat(2000), id: 'bad id with spaces' }, sender);
+  assert.ok(longRec !== null);
+  assert.equal(longRec.text.length, 1200);
+  assert.notEqual(longRec.id, 'bad id with spaces');
+});
+
+test('sanitizeWatchPacket validates YouTube IDs, local positions, and close packets', () => {
+  const sender = { peerId: 'p2-bob', name: 'Bob' };
+  assert.equal(sanitizeWatchPacket({ active: true, kind: 'youtube', videoId: 'bad-id' }, sender), null);
+
+  const yt = sanitizeWatchPacket(
+    { active: true, kind: 'youtube', videoId: 'dQw4w9WgXcQ', playing: true, positionSec: 95.5 },
+    sender
+  );
+  assert.ok(yt !== null);
+  assert.equal(yt.videoId, 'dQw4w9WgXcQ');
+  assert.equal(yt.playing, true);
+  assert.equal(yt.positionSec, 95.5);
+
+  const closed = sanitizeWatchPacket({ active: false }, sender);
+  assert.ok(closed !== null);
+  assert.equal(closed.active, false);
+  assert.equal(closed.videoId, '');
+
+  const localClamped = sanitizeWatchPacket(
+    { active: true, kind: 'local', title: 'Movie\nTitle', positionSec: 999_999 },
+    sender
+  );
+  assert.ok(localClamped !== null);
+  assert.equal(localClamped.title, 'Movie Title');
+  assert.equal(localClamped.positionSec, 86_400);
+});
+
+test('upgraded chess AI finds hanging queen capture and forced mate-in-1', () => {
+  const hangingQueen = new Chess('4k3/8/8/3q4/8/3R4/8/4K3 w - - 0 1');
+  const qCapture = pickBotMove(hangingQueen, 'tactical');
+  assert.ok(qCapture !== null);
+  assert.equal(`${qCapture.from}${qCapture.to}`, 'd3d5');
+
+  const mateInOne = new Chess('6k1/5ppp/8/8/8/8/5PPP/3QR1K1 w - - 0 1');
+  const mate = pickBotMove(mateInOne, 'master');
+  assert.ok(mate !== null);
+  assert.equal(`${mate.from}${mate.to}`, 'd1d8');
 });
