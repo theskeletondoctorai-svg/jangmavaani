@@ -671,6 +671,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
     })
     .catch(() => {});
 }
+document.documentElement.dataset.appVersion = '5.1';
 initStudioReveals();
 void initWeightedScroll();
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jangamavaani-studio-2026-v5';
+const CACHE_NAME = 'jangamavaani-studio-2026-v6';
 const SHELL_URLS = [
   '/',
   '/manifest.json',
@@ -55,7 +55,12 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((res) => {
-        if (res.ok && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/hardware/'))) {
+        const ct = res.headers.get('Content-Type') || '';
+        if (
+          res.ok &&
+          !ct.includes('text/html') &&
+          (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/hardware/'))
+        ) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
         }

@@ -644,6 +644,21 @@ export default {
 
       // Static assets fallback (Vite build in ./dist) with security headers
       const assetRes = await env.ASSETS.fetch(request);
+      const isStaticAssetPath =
+        url.pathname.startsWith('/assets/') ||
+        /\.(?:js|mjs|css|json|png|jpg|jpeg|webp|svg|woff2|ico|xml|txt)$/i.test(url.pathname);
+      if (isStaticAssetPath && assetRes.headers.get('content-type')?.includes('text/html')) {
+        return respond(
+          new Response('Static asset temporarily unavailable', {
+            status: 503,
+            headers: {
+              'content-type': 'text/plain; charset=utf-8',
+              'cache-control': 'no-store, max-age=0',
+              'retry-after': '2',
+            },
+          })
+        );
+      }
       return respond(assetRes);
     } catch (err) {
       console.error('Worker request failure:', err instanceof Error ? err.name : 'Error');
