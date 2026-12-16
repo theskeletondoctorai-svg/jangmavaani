@@ -52,7 +52,7 @@ export class ThermalBoothController {
   private video: HTMLVideoElement;
   private loadedImg: HTMLImageElement | null = null;
   private raf = 0;
-  private stock: PaperStock = 'CYAN-THERMAL';
+  private stock: PaperStock = 'SILVER-HALIDE';
   private facing: 'user' | 'environment' = 'user';
   private burstMode = false;
   private busy = false;
@@ -106,9 +106,9 @@ export class ThermalBoothController {
     const kicker = this.el('div', 'th-kicker');
     kicker.append(
       this.el('span', 'th-badge', 'THERMAL SNAP-STRIP'),
-      this.el('span', 'th-badge is-mint', '1-BIT DITHER STUDIO')
+      this.el('span', 'th-badge is-mint', '6 B&W CAMERA FX')
     );
-    const title = this.el('h2', 'th-title', 'Lo-Fi Thermal Photo Booth');
+    const title = this.el('h2', 'th-title', 'B&W Thermal Photo Booth');
     title.id = 'thermalTitle';
     headLeft.append(kicker, title);
 

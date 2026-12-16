@@ -1,7 +1,12 @@
 export type PaperStock =
+  | 'SILVER-HALIDE'
+  | 'NOIR-DITHER'
+  | 'NEWSPRINT'
+  | 'CHARCOAL-EDGE'
+  | 'XRAY-NEGATIVE'
+  | 'SCANLINE-CRT'
   | 'CYAN-THERMAL'
   | 'MINT-PHOSPHOR'
-  | 'SILVER-HALIDE'
   | 'CAD-WIREFRAME';
 
 export const PAPER_STOCKS: ReadonlyArray<{
@@ -10,17 +15,24 @@ export const PAPER_STOCKS: ReadonlyArray<{
   desc: string;
   ink: string;
 }> = [
-  { id: 'CYAN-THERMAL', label: 'Cyan Thermal', desc: '1-bit Atkinson diffusion', ink: '#38BDF8' },
-  { id: 'MINT-PHOSPHOR', label: 'Mint Phosphor', desc: '4×4 Bayer dot matrix', ink: '#00F0A0' },
-  { id: 'SILVER-HALIDE', label: 'Silver Halide', desc: 'High-contrast duotone', ink: '#EEF2F6' },
-  { id: 'CAD-WIREFRAME', label: 'CAD Wireframe', desc: 'Sobel edge schematic', ink: '#38BDF8' },
+  { id: 'SILVER-HALIDE', label: 'Silver Noir', desc: 'Leica B&W duotone', ink: '#EEF2F6' },
+  { id: 'NOIR-DITHER', label: 'Ink Dither', desc: '1-bit B&W Atkinson', ink: '#EEF2F6' },
+  { id: 'NEWSPRINT', label: 'Halftone Press', desc: 'B&W 4×4 dot matrix', ink: '#EEF2F6' },
+  { id: 'CHARCOAL-EDGE', label: 'Pencil Sketch', desc: 'B&W Sobel contour', ink: '#EEF2F6' },
+  { id: 'XRAY-NEGATIVE', label: 'Film Negative', desc: 'Inverted mono X-ray', ink: '#EEF2F6' },
+  { id: 'SCANLINE-CRT', label: 'CRT Mono', desc: 'B&W scanline grain', ink: '#EEF2F6' },
 ];
 
 const BG_RGB: readonly [number, number, number] = [6, 8, 11];
 const STOCK_RGB: Record<PaperStock, readonly [number, number, number]> = {
+  'SILVER-HALIDE': [238, 242, 246],
+  'NOIR-DITHER': [238, 242, 246],
+  NEWSPRINT: [238, 242, 246],
+  'CHARCOAL-EDGE': [238, 242, 246],
+  'XRAY-NEGATIVE': [238, 242, 246],
+  'SCANLINE-CRT': [238, 242, 246],
   'CYAN-THERMAL': [56, 189, 248],
   'MINT-PHOSPHOR': [0, 240, 160],
-  'SILVER-HALIDE': [238, 242, 246],
   'CAD-WIREFRAME': [56, 189, 248],
 };
 
@@ -102,7 +114,7 @@ export function renderDitheredFrame(
   const [ir, ig, ib] = STOCK_RGB[stock];
   const [br, bg, bb] = BG_RGB;
 
-  if (stock === 'CYAN-THERMAL') {
+  if (stock === 'CYAN-THERMAL' || stock === 'NOIR-DITHER') {
     // 1-bit Atkinson error diffusion
     for (let y = 0; y < FRAME_H; y++) {
       for (let x = 0; x < FRAME_W; x++) {
@@ -128,7 +140,7 @@ export function renderDitheredFrame(
       data[i + 2] = on ? ib : bb;
       data[i + 3] = 255;
     }
-  } else if (stock === 'MINT-PHOSPHOR') {
+  } else if (stock === 'MINT-PHOSPHOR' || stock === 'NEWSPRINT') {
     // Ordered 4x4 Bayer halftone dot matrix
     for (let y = 0; y < FRAME_H; y++) {
       for (let x = 0; x < FRAME_W; x++) {
@@ -143,17 +155,54 @@ export function renderDitheredFrame(
       }
     }
   } else if (stock === 'SILVER-HALIDE') {
-    // High-contrast monochrome duotone with crisp S-curve
+    // High-contrast Leica monochrome duotone with crisp S-curve + optical vignette
+    const cx = FRAME_W * 0.5;
+    const cy = FRAME_H * 0.5;
+    const maxDist = Math.hypot(cx, cy);
+    for (let y = 0; y < FRAME_H; y++) {
+      for (let x = 0; x < FRAME_W; x++) {
+        const p = y * FRAME_W + x;
+        const i = p * 4;
+        const norm = Math.max(0, Math.min(1, luma[p] / 255));
+        const scurve = norm < 0.5 ? 2 * norm * norm : 1 - Math.pow(-2 * norm + 2, 2) / 2;
+        const dist = Math.hypot(x - cx, y - cy) / maxDist;
+        const vignette = 1 - Math.max(0, dist - 0.35) * 0.45;
+        const contrast = Math.max(0, Math.min(1, scurve * vignette));
+        data[i] = Math.round(br + (ir - br) * contrast);
+        data[i + 1] = Math.round(bg + (ig - bg) * contrast);
+        data[i + 2] = Math.round(bb + (ib - bb) * contrast);
+        data[i + 3] = 255;
+      }
+    }
+  } else if (stock === 'XRAY-NEGATIVE') {
+    // High-contrast inverted monochrome silver negative
     for (let p = 0, i = 0; p < luma.length; p++, i += 4) {
-      const norm = Math.max(0, Math.min(1, luma[p] / 255));
-      const contrast = norm < 0.5 ? 2 * norm * norm : 1 - Math.pow(-2 * norm + 2, 2) / 2;
+      const inv = 1 - Math.max(0, Math.min(1, luma[p] / 255));
+      const contrast = Math.pow(inv, 1.35);
       data[i] = Math.round(br + (ir - br) * contrast);
       data[i + 1] = Math.round(bg + (ig - bg) * contrast);
       data[i + 2] = Math.round(bb + (ib - bb) * contrast);
       data[i + 3] = 255;
     }
+  } else if (stock === 'SCANLINE-CRT') {
+    // B&W CRT raster scanlines + deterministic analog silver grain
+    for (let y = 0; y < FRAME_H; y++) {
+      const scanGain = y % 3 === 0 ? 0.62 : 1.06;
+      for (let x = 0; x < FRAME_W; x++) {
+        const p = y * FRAME_W + x;
+        const i = p * 4;
+        const noise = (((x * 374761393 + y * 668265263) ^ (x * y)) & 31) - 16;
+        const norm = Math.max(0, Math.min(1, ((luma[p] + noise) / 255) * scanGain));
+        const val = norm < 0.5 ? 2 * norm * norm : 1 - Math.pow(-2 * norm + 2, 2) / 2;
+        data[i] = Math.round(br + (ir - br) * val);
+        data[i + 1] = Math.round(bg + (ig - bg) * val);
+        data[i + 2] = Math.round(bb + (ib - bb) * val);
+        data[i + 3] = 255;
+      }
+    }
   } else {
-    // CAD-WIREFRAME: Sobel edge-detection contour portrait
+    // CAD-WIREFRAME & CHARCOAL-EDGE: Sobel edge-detection contour portrait
+    const isSketch = stock === 'CHARCOAL-EDGE';
     for (let y = 0; y < FRAME_H; y++) {
       for (let x = 0; x < FRAME_W; x++) {
         const p = y * FRAME_W + x;
@@ -176,9 +225,13 @@ export function renderDitheredFrame(
 
         const gx = -tl + tr - 2 * ml + 2 * mr - bl + brp;
         const gy = -tl - 2 * tc - tr + bl + 2 * bc + brp;
-        const mag = Math.min(1, Math.hypot(gx, gy) / 260);
-        const gridLine = x % 32 === 0 || y % 32 === 0 ? 0.12 : 0;
-        const mix = Math.max(mag > 0.2 ? mag : 0, gridLine);
+        const mag = Math.min(1, Math.hypot(gx, gy) / 240);
+        const aux = isSketch
+          ? (luma[p] / 255) * 0.24
+          : x % 32 === 0 || y % 32 === 0
+            ? 0.12
+            : 0;
+        const mix = Math.min(1, Math.max(mag > 0.16 ? mag : 0, aux));
 
         data[i] = Math.round(br + (ir - br) * mix);
         data[i + 1] = Math.round(bg + (ig - bg) * mix);
@@ -216,9 +269,9 @@ export function composeThermalReceipt(
   const ink =
     stock === 'MINT-PHOSPHOR'
       ? '#00F0A0'
-      : stock === 'SILVER-HALIDE'
-        ? '#EEF2F6'
-        : '#38BDF8';
+      : stock === 'CYAN-THERMAL' || stock === 'CAD-WIREFRAME'
+        ? '#38BDF8'
+        : '#EEF2F6';
 
   // Serrated receipt silhouette
   ctx.clearRect(0, 0, w, totalH);

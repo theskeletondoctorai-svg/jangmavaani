@@ -56,6 +56,18 @@ test('sanitizeThermalPacket enforces <= 36 KB data URL, valid MIME, and <= 32 ch
   assert.ok(ok && ok.kind === 'post-strip');
   assert.equal(ok.strip.caption.length, 32);
 
+  const bwNoir = sanitizeThermalPacket(
+    {
+      action: 'post-strip',
+      stock: 'NOIR-DITHER',
+      caption: 'Monochrome effect check',
+      dataUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4',
+    },
+    sender
+  );
+  assert.ok(bwNoir && bwNoir.kind === 'post-strip');
+  assert.equal(bwNoir.strip.stock, 'NOIR-DITHER');
+
   // Disallowed SVG / oversized payload rejected
   assert.equal(
     sanitizeThermalPacket(

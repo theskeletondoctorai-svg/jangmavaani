@@ -11,9 +11,14 @@ const DEUTSCH_ACTIONS = new Set(['round-sync', 'score', 'prompt']);
 const DEUTSCH_LEVELS = new Set(['ALL', 'A1', 'A2', 'B1']);
 const DEUTSCH_TOPICS = new Set(['All', 'Café', 'Travel', 'Work', 'Small Talk', 'Tech']);
 const THERMAL_STOCKS = new Set([
+  'SILVER-HALIDE',
+  'NOIR-DITHER',
+  'NEWSPRINT',
+  'CHARCOAL-EDGE',
+  'XRAY-NEGATIVE',
+  'SCANLINE-CRT',
   'CYAN-THERMAL',
   'MINT-PHOSPHOR',
-  'SILVER-HALIDE',
   'CAD-WIREFRAME',
 ]);
 const THERMAL_DATA_RE = /^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/;
