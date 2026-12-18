@@ -7,7 +7,16 @@ import './styles/studio.css';
 import { synth } from './audio/synth';
 import { speakWithAshSettings } from './audio/ash-voice';
 import { setProgressUser } from './net/progress-sync';
-import { fetchMe, type AuthUserProfile } from './net/comms-api';
+import { fetchMe, saveUserMemory, type AuthUserProfile } from './net/comms-api';
+import {
+  applyModulesToDom,
+  dismissModulesHint,
+  getStudioModules,
+  isModulesHintDismissed,
+  setStudioModules,
+  subscribeStudioModules,
+  type StudioModules,
+} from './ui/modules';
 import { RoomRtcEngine } from './net/rtc';
 import { LobbyUI } from './ui/lobby';
 import { RoomUI } from './ui/room';
@@ -158,8 +167,10 @@ const commsTriggerBtn = document.getElementById('commsTrigger') as HTMLButtonEle
 const commsTriggerLabel = document.getElementById('commsTriggerLabel');
 const commsUnreadBadge = document.getElementById('commsUnreadBadge');
 
+let currentUserId: string | null = null;
 function updateCommsHud(user: AuthUserProfile | null, unreadTotal: number): void {
-  setProgressUser(user?.id ?? null);
+  currentUserId = user?.id ?? null;
+  setProgressUser(currentUserId);
   if (commsTriggerLabel) {
     commsTriggerLabel.textContent = user ? `@${user.username}` : 'Sign In';
   }
@@ -169,6 +180,47 @@ function updateCommsHud(user: AuthUserProfile | null, unreadTotal: number): void
     commsUnreadBadge.classList.toggle('hidden', !user || unreadTotal <= 0);
   }
 }
+
+// Initialize Studio Modules toggles immediately (zero flicker, no reload needed)
+applyModulesToDom(getStudioModules());
+const modulesHintBar = document.getElementById('modulesHintBar');
+if (modulesHintBar && isModulesHintDismissed()) {
+  modulesHintBar.classList.add('hidden');
+}
+document.getElementById('modulesHintOpen')?.addEventListener('click', () => {
+  synth.tap();
+  const dlg = document.getElementById('settingsDialog') as HTMLDialogElement | null;
+  if (dlg && !dlg.open) dlg.showModal();
+  window.setTimeout(() => {
+    document.getElementById('settingsModulesSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 60);
+});
+document.getElementById('modulesHintDismiss')?.addEventListener('click', () => {
+  dismissModulesHint();
+  modulesHintBar?.classList.add('hidden');
+});
+
+const bindModuleToggle = (id: string, key: keyof StudioModules) => {
+  const box = document.getElementById(id) as HTMLInputElement | null;
+  if (!box) return;
+  box.addEventListener('change', () => {
+    const next = setStudioModules({ [key]: box.checked });
+    if (currentUserId) {
+      void saveUserMemory({ preferences: { modules: next } }, currentUserId).catch(() => {});
+    }
+    toast(
+      key === 'german'
+        ? (next.german ? 'Deutsch Lab enabled.' : 'Deutsch Lab hidden.')
+        : key === 'chess'
+          ? (next.chess ? '3D Chess enabled.' : '3D Chess hidden.')
+          : (next.thermal ? 'Thermal Booth enabled.' : 'Thermal Booth hidden.')
+    );
+  });
+};
+bindModuleToggle('modToggleGerman', 'german');
+bindModuleToggle('modToggleChess', 'chess');
+bindModuleToggle('modToggleThermal', 'thermal');
+subscribeStudioModules((mods) => applyModulesToDom(mods));
 
 const getComms = async () => {
   if (!commsPromise) {
@@ -351,9 +403,12 @@ const wakeAshOnFirstGesture = () => {
         }
       })();
     const name = rawName || 'Operator';
+    const germanOn = getStudioModules().german;
     ashWakeGreetingText = rtc.joined
       ? `${part}, ${name}. ASH online inside room telemetry.`
-      : `${part}, ${name}. ASH online. Studio calibrated — tap to ask or start Day 1 German.`;
+      : germanOn
+        ? `${part}, ${name}. ASH online. Studio calibrated — tap to ask or start Day 1 German.`
+        : `${part}, ${name}. ASH online. Signal Studio ready — launch a room, squad chat, or hangout game.`;
 
     if (ashWakeEl && ashWakeOpen) {
       ashWakeOpen.textContent = ashWakeGreetingText;
@@ -506,52 +561,66 @@ async function roomAction(action:()=>void | Promise<void>) {
   if (rtc.joined) await action();
 }
 function availableCommands(): QuickCommand[] {
-  const list: QuickCommand[] = [
-    {label:'Goethe A1/A2 AI Examiner',hint:'Sprechen and Schreiben',run:async()=>(await getGerman()).open('examiner')},
-    {label:'3D Hardware Chess',hint:'Play or spectate',run:()=>document.getElementById('openChess')?.click()},
+  const mods = getStudioModules();
+  const list: QuickCommand[] = [];
+  if (mods.german) {
+    list.push({label:'Goethe A1/A2 AI Examiner',hint:'Sprechen and Schreiben',run:async()=>(await getGerman()).open('examiner')});
+  }
+  if (mods.chess) {
+    list.push({label:'3D Hardware Chess',hint:'Play or spectate',run:()=>document.getElementById('openChess')?.click()});
+  }
+  list.push(
     {label:'Watch Party',hint:'Watch together in a room',run:()=>roomAction(()=>document.getElementById('openWatch')?.click())},
     {label:'Blueprint Whiteboard',hint:'Smart shapes, text, sticky notes & Thermal Print',run:()=>roomAction(()=>document.getElementById('openBoard')?.click())},
     {label:'Focus Radio & Sprint',hint:'Curated Lo-Fi YouTube radio, local MP3s & timer',run:()=>roomAction(()=>document.getElementById('openFocus')?.click())},
     {label:'Studio Mixer & Voice FX',hint:'0-150% peer levels & live mic Voice FX',run:()=>roomAction(()=>document.getElementById('openMixer')?.click())},
     {label:'Viral Meme Soundboard',hint:'Meme clips + custom uploader inside room',run:()=>roomAction(()=>document.getElementById('openSoundboard')?.click())},
     {label:'Switch Chassis Finish',hint:'Titanium, Carbon, Blueprint or Gold',run:()=>document.querySelector<HTMLDialogElement>('#paletteDialog')?.showModal()},
-
+    {label:'Customize Studio Modules',hint:'Toggle Deutsch Lab, 3D Chess & Thermal Booth',run:()=>document.querySelector<HTMLDialogElement>('#settingsDialog')?.showModal()},
     {
-      label: 'Account & @username Messenger',
-      hint: 'Sign in, saved memory, DMs & 1-tap room invites',
+      label: 'Account, Squads & @username Messenger',
+      hint: 'Sign in, group chats, voice notes, avatars & invites',
       run: async () => (await getComms()).open(),
     },
     {
-      label: 'ASH · Studio & German AI Assistant',
-      hint: 'Voice/text Jarvis companion for tasks, timers & German',
+      label: 'ASH · Studio AI Assistant',
+      hint: mods.german ? 'Voice/text companion for tasks, timers & German' : 'Voice/text companion for rooms, timers & studio commands',
       shortcut: 'J',
       run: async () => (await getAsh()).open(),
-    },
-    {
-      label: 'Deutsch Lab · Day 1 German & Voice',
-      hint: rtc.joined ? 'Start from zero with room peers' : 'Day 1 survival phrases + phonetics',
-      run: async () => (await getGerman()).open('pronounce'),
-    },
-    {
-      label: 'Deutsch Lab · Der/Die/Das Blitz',
-      hint: 'Article matching with gender rule clues',
-      run: async () => (await getGerman()).open('blitz'),
-    },
-    {
-      label: 'Deutsch Lab · 2-Person Roleplay Prompts',
-      hint: 'Partner A & B scripts + vocab chips',
-      run: async () => (await getGerman()).open('prompts'),
-    },
-    {
-      label: 'Deutsch Lab · Progress Vault',
-      hint: 'Missed words & spaced-repetition queue',
-      run: async () => (await getGerman()).open('vault'),
-    },
-    {
-      label: 'Thermal Snap-Strip · Lo-Fi Photo Booth',
-      hint: '1-bit dithering, burst strip & ephemeral room wall',
+    }
+  );
+  if (mods.german) {
+    list.push(
+      {
+        label: 'Deutsch Lab · Day 1 German & Voice',
+        hint: rtc.joined ? 'Start from zero with room peers' : 'Day 1 survival phrases + phonetics',
+        run: async () => (await getGerman()).open('pronounce'),
+      },
+      {
+        label: 'Deutsch Lab · Der/Die/Das Blitz',
+        hint: 'Article matching with gender rule clues',
+        run: async () => (await getGerman()).open('blitz'),
+      },
+      {
+        label: 'Deutsch Lab · 2-Person Roleplay Prompts',
+        hint: 'Partner A & B scripts + vocab chips',
+        run: async () => (await getGerman()).open('prompts'),
+      },
+      {
+        label: 'Deutsch Lab · Progress Vault',
+        hint: 'Missed words & spaced-repetition queue',
+        run: async () => (await getGerman()).open('vault'),
+      }
+    );
+  }
+  if (mods.thermal) {
+    list.push({
+      label: 'Thermal Snap-Strip · B&W Camera Booth',
+      hint: '6 monochrome effects, burst strip & ephemeral room wall',
       run: async () => (await getThermal()).open(),
-    },
+    });
+  }
+  list.push(
     {
       label: synth.isEnabled() ? 'Mute interface audio' : 'Enable interface audio',
       hint: 'Web Audio detents & chimes',
@@ -563,8 +632,8 @@ function availableCommands(): QuickCommand[] {
       hint: 'Help & studio manual',
       shortcut: '?',
       run: () => document.querySelector<HTMLDialogElement>('#helpDialog')?.showModal(),
-    },
-  ];
+    }
+  );
   if (!rtc.joined) {
     list.push(
       {
@@ -681,7 +750,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
     })
     .catch(() => {});
 }
-document.documentElement.dataset.appVersion = '5.1';
+document.documentElement.dataset.appVersion = '7.0';
 initStudioReveals();
 void initWeightedScroll();
 

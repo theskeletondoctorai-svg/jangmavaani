@@ -4,6 +4,8 @@ export interface AuthUserProfile {
   id: string;
   username: string;
   displayName: string;
+  avatarKey?: string | null;
+  statusText?: string | null;
   online: boolean;
   status?: 'online' | 'in_room' | 'chess_match' | 'watch_party' | 'german_drill' | 'offline';
   roomCode?: string | null;
@@ -44,7 +46,7 @@ export interface DmThreadSummary {
   conversationId: string;
   lastMessageAt: number;
   peer: AuthUserProfile;
-  lastKind: 'text' | 'image' | 'room_invite';
+  lastKind: 'text' | 'image' | 'voice' | 'room_invite';
   lastPreview: string;
   unreadCount: number;
 }
@@ -54,9 +56,10 @@ export interface DmMessage {
   senderId: string;
   senderUsername: string;
   senderDisplayName?: string;
+  senderAvatarKey?: string | null;
   recipientUsername?: string;
   mine: boolean;
-  kind: 'text' | 'image' | 'room_invite';
+  kind: 'text' | 'image' | 'voice' | 'room_invite';
   body: string | null;
   mediaKey: string | null;
   roomCode: string | null;
@@ -64,6 +67,50 @@ export interface DmMessage {
   reactions?: DmReaction[];
   createdAt: number;
   readAt: number | null;
+}
+
+export interface GroupPinnedMessage {
+  id: string;
+  senderUsername: string;
+  kind: string;
+  body: string;
+}
+
+export interface GroupSummary {
+  id: string;
+  name: string;
+  emoji: string;
+  role: 'owner' | 'member';
+  memberCount: number;
+  pinnedMessageId: string | null;
+  pinnedMessage?: GroupPinnedMessage | null;
+  lastKind?: string;
+  lastPreview?: string;
+  lastMessageAt: number;
+  unreadCount?: number;
+}
+
+export interface GroupMemberProfile extends AuthUserProfile {
+  role: 'owner' | 'member';
+}
+
+export interface GroupMessage {
+  id: string;
+  groupId: string;
+  groupName?: string;
+  groupEmoji?: string;
+  senderId: string;
+  senderUsername: string;
+  senderDisplayName?: string;
+  senderAvatarKey?: string | null;
+  mine: boolean;
+  kind: 'text' | 'image' | 'voice' | 'room_invite';
+  body: string | null;
+  mediaKey: string | null;
+  roomCode: string | null;
+  replyTo?: DmReplyQuote | null;
+  reactions?: DmReaction[];
+  createdAt: number;
 }
 
 async function readJsonOrThrow<T>(res: Response): Promise<T> {
@@ -159,11 +206,26 @@ export async function fetchMessages(
   return readJsonOrThrow<{ peer: AuthUserProfile; messages: DmMessage[] }>(res);
 }
 
+export async function updateMyProfile(patch: {
+  displayName?: string;
+  statusText?: string | null;
+  avatarKey?: string | null;
+}): Promise<{ user: AuthUserProfile }> {
+  const res = await fetch('/api/me/profile', {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return readJsonOrThrow<{ user: AuthUserProfile }>(res);
+}
+
 export async function sendDmMessage(
   username: string,
   payload:
     | { kind: 'text'; body: string; replyToId?: string }
     | { kind: 'image'; mediaKey: string; body?: string; replyToId?: string }
+    | { kind: 'voice'; mediaKey: string; replyToId?: string }
     | { kind: 'room_invite'; roomCode: string; chess?: boolean }
 ): Promise<{ message: DmMessage }> {
   const res = await fetch(`/api/messages/${encodeURIComponent(username)}`, {
@@ -268,9 +330,54 @@ export async function compressImageForDm(file: File): Promise<File> {
   }
 }
 
-export async function uploadDmImage(file: File): Promise<string> {
-  const prepared = await compressImageForDm(file);
+export async function compressAvatarFile(file: File): Promise<File> {
+  const maxBytes = 60 * 1024;
+  const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(file).catch(() => null) : null;
+  if (!bitmap) {
+    if (file.size <= maxBytes) return file;
+    throw new Error('Could not decode avatar image.');
+  }
+  try {
+    const size = 160;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unavailable.');
+    const minSide = Math.min(bitmap.width, bitmap.height);
+    const sx = (bitmap.width - minSide) * 0.5;
+    const sy = (bitmap.height - minSide) * 0.5;
+    ctx.drawImage(bitmap, sx, sy, minSide, minSide, 0, 0, size, size);
+    for (const q of [0.85, 0.72, 0.58, 0.42]) {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/webp', q)
+      );
+      if (blob && blob.size > 0 && blob.size <= maxBytes) {
+        return new File([blob], blob.type === 'image/png' ? 'avatar.png' : 'avatar.webp', { type: blob.type });
+      }
+    }
+    const jpg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.72));
+    if (jpg && jpg.size > 0 && jpg.size <= maxBytes) {
+      return new File([jpg], 'avatar.jpg', { type: 'image/jpeg' });
+    }
+    throw new Error('Avatar could not be compressed under 60 KB.');
+  } finally {
+    bitmap.close();
+  }
+}
+
+export async function uploadMediaFile(
+  file: File,
+  kind: 'image' | 'voice' | 'avatar' = 'image'
+): Promise<string> {
+  const prepared =
+    kind === 'avatar'
+      ? await compressAvatarFile(file)
+      : kind === 'image'
+        ? await compressImageForDm(file)
+        : file;
   const form = new FormData();
+  form.append('kind', kind);
   form.append('file', prepared, prepared.name);
   const res = await fetch('/api/messages/upload', {
     method: 'POST',
@@ -279,6 +386,111 @@ export async function uploadDmImage(file: File): Promise<string> {
   });
   const data = await readJsonOrThrow<{ mediaKey: string }>(res);
   return data.mediaKey;
+}
+
+export async function uploadDmImage(file: File): Promise<string> {
+  return uploadMediaFile(file, 'image');
+}
+
+export async function fetchGroups(): Promise<GroupSummary[]> {
+  const res = await fetch('/api/groups', { credentials: 'same-origin', cache: 'no-store' });
+  const data = await readJsonOrThrow<{ groups: GroupSummary[] }>(res);
+  return Array.isArray(data.groups) ? data.groups : [];
+}
+
+export async function createGroup(
+  name: string,
+  emoji: string,
+  usernames: string[]
+): Promise<{ group: GroupSummary }> {
+  const res = await fetch('/api/groups', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name, emoji, usernames }),
+  });
+  return readJsonOrThrow<{ group: GroupSummary }>(res);
+}
+
+export async function fetchGroupMessages(
+  groupId: string
+): Promise<{ group: GroupSummary; members: GroupMemberProfile[]; messages: GroupMessage[] }> {
+  const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/messages?limit=50`, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  return readJsonOrThrow<{ group: GroupSummary; members: GroupMemberProfile[]; messages: GroupMessage[] }>(res);
+}
+
+export async function sendGroupMessage(
+  groupId: string,
+  payload:
+    | { kind: 'text'; body: string; replyToId?: string }
+    | { kind: 'image'; mediaKey: string; body?: string; replyToId?: string }
+    | { kind: 'voice'; mediaKey: string; replyToId?: string }
+    | { kind: 'room_invite'; roomCode: string }
+): Promise<{ message: GroupMessage }> {
+  const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/messages`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return readJsonOrThrow<{ message: GroupMessage }>(res);
+}
+
+export async function reactToGroupMessage(
+  groupId: string,
+  messageId: string,
+  emoji: string
+): Promise<{ reactions: DmReaction[] }> {
+  const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/react`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messageId, emoji }),
+  });
+  return readJsonOrThrow<{ reactions: DmReaction[] }>(res);
+}
+
+export async function pinGroupMessage(
+  groupId: string,
+  messageId: string | null
+): Promise<{ pinnedMessageId: string | null; pinnedMessage: GroupPinnedMessage | null }> {
+  const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/pin`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messageId }),
+  });
+  return readJsonOrThrow<{ pinnedMessageId: string | null; pinnedMessage: GroupPinnedMessage | null }>(res);
+}
+
+export async function addGroupMember(groupId: string, username: string): Promise<void> {
+  const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/members`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username }),
+  });
+  await readJsonOrThrow<Record<string, unknown>>(res);
+}
+
+export async function removeGroupMember(groupId: string, username: string): Promise<{ deletedGroup: boolean }> {
+  const res = await fetch(
+    `/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(username)}`,
+    { method: 'DELETE', credentials: 'same-origin' }
+  );
+  return readJsonOrThrow<{ deletedGroup: boolean }>(res);
+}
+
+export async function sendGroupTyping(groupId: string, active: boolean): Promise<void> {
+  await fetch(`/api/groups/${encodeURIComponent(groupId)}/typing`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ active }),
+  }).catch(() => {});
 }
 
 export function buildHubWsUrl(): string {

@@ -844,6 +844,119 @@ textarea.dark-input {
   color: var(--ink-muted);
 }
 
+/* v7 Modular Studio Toggles, Hint Pill & Floating Stage Meme Pill */
+html[data-mod-german="off"] [data-open-deutsch],
+html[data-mod-german="off"] [data-open-examiner],
+html[data-mod-german="off"] #dgStartGerman {
+  display: none !important;
+}
+html[data-mod-chess="off"] [data-open-chess],
+html[data-mod-chess="off"] #openChess {
+  display: none !important;
+}
+html[data-mod-thermal="off"] [data-open-thermal],
+html[data-mod-thermal="off"] #roomThermal {
+  display: none !important;
+}
+
+.modules-hint-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(6, 8, 11, 0.72);
+  width: fit-content;
+  max-width: 100%;
+}
+.modules-hint-bar.hidden {
+  display: none !important;
+}
+.modules-hint-pill {
+  background: transparent;
+  border: none;
+  color: #38bdf8;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 0 4px;
+}
+.modules-hint-dismiss {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+
+.settings-modules-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: rgba(6, 8, 11, 0.55);
+}
+.settings-modules-card input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #00f0a0;
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+
+.meme-stage-pill {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  z-index: 26;
+  max-width: min(92%, 380px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(6, 8, 11, 0.92);
+  border: 1px solid rgba(0, 240, 160, 0.65);
+  color: #eef2f6;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 18px rgba(56, 189, 248, 0.28);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: meme-pill-pop 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.meme-stage-pill.hidden {
+  display: none;
+}
+@keyframes meme-pill-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .meme-stage-pill {
+    animation: none;
+  }
+}
+
 .preview-stage {
   position: relative;
   aspect-ratio: 16 / 9;
@@ -2449,6 +2562,7 @@ dialog[open] {
     font-size: 14px;
     margin-bottom: 16px;
   }
+  /* v7 duplicate removed */
   .preview-stage {
     aspect-ratio: 16 / 8;
   }

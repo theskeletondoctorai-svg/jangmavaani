@@ -12,6 +12,7 @@ import {
 } from '../audio/ash-voice';
 import type { RoomRtcEngine } from '../net/rtc';
 import { GERMAN_NOUNS, GERMAN_PHRASES } from '../data/german-deck';
+import { getStudioModules, subscribeStudioModules } from './modules';
 
 export interface AshBridge {
   rtc: RoomRtcEngine;
@@ -56,9 +57,15 @@ export function buildAshGreeting(callsign: string, inRoom: boolean): string {
   const hr = new Date().getHours();
   const part = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   const name = callsign.trim() || 'Operator';
-  return inRoom
-    ? `${part}, ${name}. ASH online inside room telemetry. Ask me for controls, timers, or German coaching.`
-    : `${part}, ${name}. ASH online. Signal Studio channels nominal — ready to launch a room or start Day 1 German.`;
+  const germanOn = getStudioModules().german;
+  if (inRoom) {
+    return germanOn
+      ? `${part}, ${name}. ASH online inside room telemetry. Ask me for controls, timers, or German coaching.`
+      : `${part}, ${name}. ASH online inside room telemetry. Ask me for room controls, games, or timers.`;
+  }
+  return germanOn
+    ? `${part}, ${name}. ASH online. Signal Studio channels nominal — ready to launch a room or start Day 1 German.`
+    : `${part}, ${name}. ASH online. Signal Studio ready — launch a room, squad chat, or hangout game.`;
 }
 
 export class AshController {
@@ -99,6 +106,39 @@ export class AshController {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.addEventListener?.('voiceschanged', () => this.populateVoices());
     }
+    subscribeStudioModules(() => this.syncModuleUi());
+  }
+
+  private syncModuleUi(): void {
+    const germanOn = getStudioModules().german;
+    const sub = this.dialog.querySelector('.ash-sub');
+    if (sub) {
+      sub.textContent = germanOn
+        ? 'HYBRID EDGE AI · VOICE · ROOMS · DEUTSCH'
+        : 'HYBRID EDGE AI · VOICE · ROOMS · SQUADS';
+    }
+    if (this.inputEl) {
+      this.inputEl.placeholder = germanOn
+        ? 'Ask ASH to open a room, set a timer, or teach German…'
+        : 'Ask ASH to open a room, start a game, or set a timer…';
+    }
+    const quickRow = this.dialog.querySelector('.ash-quick-row');
+    if (quickRow) {
+      const chips = germanOn
+        ? ['Open a room', 'Day 1 German', 'How do you say excuse me in German?', '2-min timer', 'Toggle blueprint', 'What is our status?']
+        : ['Open a room', 'Open messenger', 'Start 3D chess', '2-min timer', 'Toggle blueprint', 'What is our status?'];
+      quickRow.replaceChildren(
+        ...chips.map((q) => {
+          const chip = this.el('button', 'ash-chip', q);
+          chip.type = 'button';
+          chip.addEventListener('click', () => {
+            synth.tap();
+            void this.ask(q);
+          });
+          return chip;
+        })
+      );
+    }
   }
 
   private el<K extends keyof HTMLElementTagNameMap>(
@@ -135,7 +175,12 @@ export class AshController {
     );
     const title = this.el('h2', 'ash-title', 'ASH Studio Assistant');
     title.id = 'ashTitle';
-    const sub = this.el('p', 'ash-sub', 'HYBRID EDGE AI · VOICE · ROOMS · DEUTSCH');
+    const germanOn = getStudioModules().german;
+    const sub = this.el(
+      'p',
+      'ash-sub',
+      germanOn ? 'HYBRID EDGE AI · VOICE · ROOMS · DEUTSCH' : 'HYBRID EDGE AI · VOICE · ROOMS · SQUADS'
+    );
     titleWrap.append(kicker, title, sub);
     idWrap.append(this.orbCanvas, titleWrap);
 
@@ -202,14 +247,23 @@ export class AshController {
     voiceBar.append(this.voiceSelectEl, testVoiceBtn, toneRow);
 
     const quickRow = this.el('div', 'ash-quick-row');
-    const quickPrompts = [
-      'Open a room',
-      'Day 1 German',
-      'How do you say excuse me in German?',
-      '2-min timer',
-      'Toggle blueprint',
-      'What is our status?',
-    ];
+    const quickPrompts = germanOn
+      ? [
+          'Open a room',
+          'Day 1 German',
+          'How do you say excuse me in German?',
+          '2-min timer',
+          'Toggle blueprint',
+          'What is our status?',
+        ]
+      : [
+          'Open a room',
+          'Open messenger',
+          'Start 3D chess',
+          '2-min timer',
+          'Toggle blueprint',
+          'What is our status?',
+        ];
     for (const q of quickPrompts) {
       const chip = this.el('button', 'ash-chip', q);
       chip.type = 'button';
@@ -234,7 +288,9 @@ export class AshController {
     this.micBtn.addEventListener('click', () => this.toggleVoiceInput());
 
     this.inputEl = this.el('input', 'dark-input');
-    this.inputEl.placeholder = 'Ask ASH to open a room, set a timer, or teach German…';
+    this.inputEl.placeholder = germanOn
+      ? 'Ask ASH to open a room, set a timer, or teach German…'
+      : 'Ask ASH to open a room, start a game, or set a timer…';
     this.inputEl.maxLength = 320;
     this.inputEl.setAttribute('aria-label', 'Ask ASH');
 

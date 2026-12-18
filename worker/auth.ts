@@ -1,7 +1,11 @@
 export const SESSION_COOKIE_NAME = 'jv_session';
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_MEDIA_UPLOAD_BYTES = 300 * 1024;
+export const MAX_VOICE_UPLOAD_BYTES = 250 * 1024;
+export const MAX_AVATAR_UPLOAD_BYTES = 64 * 1024;
+export const MAX_GROUP_MEMBERS = 10;
 export const MAX_DM_BODY_LENGTH = 1000;
+export const MAX_STATUS_TEXT_LENGTH = 48;
 export const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 
 const RESERVED_USERNAMES = new Set([
@@ -29,6 +33,7 @@ export interface UserRow {
   password_hash: string;
   password_salt: string;
   avatar_key: string | null;
+  status_text?: string | null;
   created_at: number;
 }
 
@@ -37,6 +42,7 @@ export interface AuthenticatedUser {
   username: string;
   displayName: string;
   avatarKey: string | null;
+  statusText: string | null;
 }
 
 export interface UserMemoryPayload {
@@ -195,6 +201,55 @@ export function buildSessionCookie(token: string, requestUrl: URL, maxAgeSec: nu
   return parts.join('; ');
 }
 
+export function validateStatusText(raw: unknown):
+  | { ok: true; statusText: string | null }
+  | { ok: false; error: string } {
+  if (raw === null || raw === '') return { ok: true, statusText: null };
+  if (typeof raw !== 'string') return { ok: false, error: 'Status text must be text.' };
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  if (cleaned.length > MAX_STATUS_TEXT_LENGTH) {
+    return { ok: false, error: `Status line must be ${MAX_STATUS_TEXT_LENGTH} characters or fewer.` };
+  }
+  return { ok: true, statusText: cleaned || null };
+}
+
+export function validateGroupName(raw: unknown):
+  | { ok: true; name: string }
+  | { ok: false; error: string } {
+  if (typeof raw !== 'string') return { ok: false, error: 'Group name is required.' };
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  if (cleaned.length < 1 || cleaned.length > 40) {
+    return { ok: false, error: 'Group name must be 1–40 characters.' };
+  }
+  return { ok: true, name: cleaned };
+}
+
+export function validateGroupEmoji(raw: unknown): string {
+  if (typeof raw !== 'string') return '⚡';
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (!cleaned) return '⚡';
+  return Array.from(cleaned).slice(0, 2).join('');
+}
+
+export function detectAudioMagicBytes(
+  bytes: Uint8Array
+): { mime: 'audio/webm' | 'audio/ogg' | 'audio/mp4'; ext: 'webm' | 'ogg' | 'mp4' } | null {
+  if (bytes.length < 12) return null;
+  // WebM / EBML: 1A 45 DF A3
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    return { mime: 'audio/webm', ext: 'webm' };
+  }
+  // OggS: 4F 67 67 53
+  if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
+    return { mime: 'audio/ogg', ext: 'ogg' };
+  }
+  // MP4 / M4A: bytes 4..7 == 'ftyp'
+  if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    return { mime: 'audio/mp4', ext: 'mp4' };
+  }
+  return null;
+}
+
 export function detectImageMagicBytes(
   bytes: Uint8Array
 ): { mime: 'image/png' | 'image/jpeg' | 'image/webp'; ext: 'png' | 'jpg' | 'webp' } | null {
@@ -303,7 +358,7 @@ export async function authenticateRequest(
   const now = Date.now();
   const row = await db
     .prepare(
-      `SELECT u.id, u.username, u.display_name, u.avatar_key, s.expires_at
+      `SELECT u.id, u.username, u.display_name, u.avatar_key, u.status_text, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
@@ -314,6 +369,7 @@ export async function authenticateRequest(
       username: string;
       display_name: string;
       avatar_key: string | null;
+      status_text?: string | null;
       expires_at: number;
     }>();
 
@@ -327,9 +383,10 @@ export async function authenticateRequest(
     username: row.username,
     displayName: row.display_name,
     avatarKey: row.avatar_key,
+    statusText: row.status_text ?? null,
   };
 }
 
 export function isAuthorizedMediaKeyFormat(key: string): boolean {
-  return /^dm\/[a-zA-Z0-9-]{8,64}\/[a-zA-Z0-9-]{8,64}\.(png|jpg|webp)$/.test(key);
+  return /^(dm|grp|avatar)\/[a-zA-Z0-9-]{8,64}\/[a-zA-Z0-9-]{8,64}\.(png|jpg|webp|webm|ogg|mp4)$/.test(key);
 }

@@ -142,7 +142,7 @@ export default {
       return respond(
         Response.json({
           ok: true,
-          version: '5.0-apex',
+          version: '7.0-squads',
           codeDigits: 4,
           ash: Boolean(env.AI || env.NVIDIA_API_KEY),
         })

@@ -106,6 +106,34 @@ export class UserHubDO extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
 
+    if (url.pathname === '/push-many' && request.method === 'POST') {
+      const body = (await request.json().catch(() => null)) as {
+        targetUserIds?: unknown;
+        event?: unknown;
+      } | null;
+      if (!body || !Array.isArray(body.targetUserIds) || !body.event || typeof body.event !== 'object') {
+        return Response.json({ delivered: 0 }, { status: 400 });
+      }
+      const serialized = JSON.stringify(body.event);
+      const map = this.socketsByUser();
+      let delivered = 0;
+      const seen = new Set<string>();
+      for (const rawId of body.targetUserIds.slice(0, 64)) {
+        if (typeof rawId !== 'string' || seen.has(rawId)) continue;
+        seen.add(rawId);
+        const list = map.get(rawId) ?? [];
+        for (const item of list) {
+          try {
+            item.ws.send(serialized);
+            delivered++;
+          } catch {
+            // Ignore closing sockets
+          }
+        }
+      }
+      return Response.json({ delivered });
+    }
+
     if (url.pathname === '/push' && request.method === 'POST') {
       const body = (await request.json().catch(() => null)) as {
         targetUserId?: unknown;

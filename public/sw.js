@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jangamavaani-studio-2026-v7';
+const CACHE_NAME = 'jangamavaani-studio-2026-v8';
 const SHELL_URLS = [
   '/',
   '/manifest.json',

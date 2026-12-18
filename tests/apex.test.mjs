@@ -117,6 +117,7 @@ test("real migration schema authorizes immediate uploader preview and attached p
       "0001_accounts_messenger",
       "0002_media_blobs",
       "0003_friends_interactive",
+      "0004_groups_and_polish",
     ])
       sql.exec(
         readFileSync(

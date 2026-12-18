@@ -400,11 +400,25 @@ export class MemeSoundboardController {
     }
   }
 
+  private memePillTimer: number | null = null;
+
   private logTrigger(who: string, emoji: string, label: string): void {
     const text = `${who} played ${emoji} ${label}`;
     this.feedEl.textContent = text;
     if (who !== 'You') {
       this.onToast(text);
+    }
+    const pill = document.getElementById('memeStagePill');
+    if (pill) {
+      pill.textContent = `${who} dropped ${label} ${emoji}`;
+      pill.classList.remove('hidden');
+      pill.style.animation = 'none';
+      void pill.offsetWidth;
+      pill.style.animation = '';
+      if (this.memePillTimer !== null) window.clearTimeout(this.memePillTimer);
+      this.memePillTimer = window.setTimeout(() => {
+        pill.classList.add('hidden');
+      }, 2600);
     }
   }
 

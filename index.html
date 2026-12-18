@@ -189,6 +189,10 @@
     <div class="view-tools"><button id="loupeToggle" title="X-ray loupe (hold Shift)" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-loupe"/></svg><span>Loupe</span></button><button id="blueprintToggle" title="Blueprint (B)" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Blueprint</span></button></div></div>
     <div class="hardware-foot"><span><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> Drag to tune <b>·</b> Flick to generate</span><span class="position-readout">DETENT <b id="detent">00</b> / 09</span></div>
     </section></div></div>
+    <div id="modulesHintBar" class="modules-hint-bar">
+      <button id="modulesHintOpen" type="button" class="modules-hint-pill">Customize Modules · German, Chess, Thermal</button>
+      <button id="modulesHintDismiss" type="button" class="modules-hint-dismiss" aria-label="Dismiss customize modules hint">×</button>
+    </div>
     <div class="lab-dock-grid"><section class="device-strip" data-reveal-stagger style="--stagger:0"><div class="device-label"><span class="module-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span><div><h2>Device check</h2><p>Set up before you connect.</p></div></div>
     <div class="device-tools"><button id="previewMic" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg><span>Mic off</span><i></i></button><button id="previewCam" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cam"/></svg><span>Camera off</span><i></i></button><button id="micTestQuick" type="button"><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg><span>Test mic</span></button></div></section>
     <button class="lab-launch" type="button" data-open-thermal data-reveal-stagger style="--stagger:1">
@@ -298,6 +302,7 @@
               <button id="emptyInvite" type="button" class="btn-accent btn-magnetic">Share invite</button>
             </div>
             <div id="reactionFloat" aria-hidden="true"></div>
+            <div id="memeStagePill" class="meme-stage-pill hidden" role="status" aria-live="polite"></div>
           </div>
 
           <div class="call-controls" role="toolbar" aria-label="Room tools">
@@ -524,6 +529,21 @@
       <label style="display:flex;align-items:center;gap:8px;font-size:14px;">
         <input id="mirror" type="checkbox" checked /> Mirror self camera preview
       </label>
+      <div id="settingsModulesSection" class="settings-modules-card">
+        <strong style="font-size:13px;color:#38BDF8;letter-spacing:0.04em;text-transform:uppercase;">Studio Modules</strong>
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:14px;cursor:pointer;">
+          <input id="modToggleGerman" type="checkbox" checked />
+          <span><strong>Deutsch Lab &amp; Goethe AI</strong> — Show German trainer, voice drills, and exam tools</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;">
+          <input id="modToggleChess" type="checkbox" checked />
+          <span><strong>3D Hardware Chess</strong> — Solo sparring &amp; room matches</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;">
+          <input id="modToggleThermal" type="checkbox" checked />
+          <span><strong>Thermal Snap-Strip</strong> — B&amp;W camera booth &amp; room wall</span>
+        </label>
+      </div>
       <button id="retry" type="button" class="btn-glass">Reconnect peers</button>
       <button id="settingsPaletteBtn" type="button" class="btn-glass">Hardware finish</button>
     </div>

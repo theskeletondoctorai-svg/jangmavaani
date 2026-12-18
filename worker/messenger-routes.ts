@@ -2,13 +2,16 @@ import {
   authenticateRequest,
   buildSessionCookie,
   canonicalConversationPair,
+  detectAudioMagicBytes,
   detectImageMagicBytes,
   generateSessionToken,
   hashPassword,
   hashSessionToken,
   isAuthorizedMediaKeyFormat,
+  MAX_AVATAR_UPLOAD_BYTES,
   MAX_DM_BODY_LENGTH,
   MAX_MEDIA_UPLOAD_BYTES,
+  MAX_VOICE_UPLOAD_BYTES,
   parseCookie,
   parseStoredMemoryRow,
   sanitizeUserMemoryPatch,
@@ -17,10 +20,12 @@ import {
   USERNAME_RE,
   validateDisplayName,
   validatePassword,
+  validateStatusText,
   validateUsername,
   verifyPassword,
   type UserRow,
 } from './auth.ts';
+import { handleGroupRoutes } from './group-routes.ts';
 import type { RateCheckResult } from './rate-limit.ts';
 import { boundedBody, readBoundedJson } from './security.ts';
 import type { HubPresenceInfo } from './user-hub-do.ts';
@@ -96,8 +101,15 @@ async function cleanupExpiredMediaAndSessions(db: D1Database, now: number): Prom
     db
       .prepare(
         `DELETE FROM media_blobs
-         WHERE created_at < ?
-            OR (created_at < ? AND media_key NOT IN (SELECT media_key FROM messages WHERE media_key IS NOT NULL))`
+         WHERE (
+           created_at < ?
+           AND media_key NOT IN (SELECT avatar_key FROM users WHERE avatar_key IS NOT NULL)
+         ) OR (
+           created_at < ?
+           AND media_key NOT IN (SELECT media_key FROM messages WHERE media_key IS NOT NULL)
+           AND media_key NOT IN (SELECT media_key FROM group_messages WHERE media_key IS NOT NULL)
+           AND media_key NOT IN (SELECT avatar_key FROM users WHERE avatar_key IS NOT NULL)
+         )`
       )
       .bind(expiredMediaBefore, orphanBefore),
   ]);
@@ -253,6 +265,8 @@ export async function handleMessengerAndAuthRoutes(
             id: userId,
             username: uCheck.username,
             displayName: dCheck.displayName,
+            avatarKey: null,
+            statusText: null,
             online: true,
           },
           memory: { german: {}, chess: {}, preferences: {} },
@@ -294,7 +308,7 @@ export async function handleMessengerAndAuthRoutes(
     }
 
     const userRow = await env.DB.prepare(
-      `SELECT id, username, display_name, password_hash, password_salt, avatar_key, created_at
+      `SELECT id, username, display_name, password_hash, password_salt, avatar_key, status_text, created_at
        FROM users WHERE username = ?`
     )
       .bind(uCheck.username)
@@ -338,6 +352,8 @@ export async function handleMessengerAndAuthRoutes(
             id: userRow.id,
             username: userRow.username,
             displayName: userRow.display_name,
+            avatarKey: userRow.avatar_key ?? null,
+            statusText: userRow.status_text ?? null,
             online: true,
           },
           memory: parseStoredMemoryRow(memRow),
@@ -397,9 +413,86 @@ export async function handleMessengerAndAuthRoutes(
             id: user.id,
             username: user.username,
             displayName: user.displayName,
+            avatarKey: user.avatarKey,
+            statusText: user.statusText,
             online: presenceMap[user.id]?.online ?? true,
           },
           memory: parseStoredMemoryRow(memRow),
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      )
+    );
+  }
+
+  // PUT /api/me/profile (displayName, statusText, avatarKey)
+  if (url.pathname === '/api/me/profile' && request.method === 'PUT') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const parsed = await readBoundedJson<{
+      displayName?: unknown;
+      statusText?: unknown;
+      avatarKey?: unknown;
+    }>(request, 1024);
+    if (!parsed.ok) {
+      return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+    }
+
+    let nextDisplayName = user.displayName;
+    if ('displayName' in parsed.data) {
+      const d = validateDisplayName(parsed.data.displayName);
+      if (!d.ok) return respond(Response.json({ error: d.error }, { status: 400 }));
+      nextDisplayName = d.displayName;
+    }
+
+    let nextStatusText = user.statusText;
+    if ('statusText' in parsed.data) {
+      const s = validateStatusText(parsed.data.statusText);
+      if (!s.ok) return respond(Response.json({ error: s.error }, { status: 400 }));
+      nextStatusText = s.statusText;
+    }
+
+    let nextAvatarKey = user.avatarKey;
+    if ('avatarKey' in parsed.data) {
+      if (parsed.data.avatarKey === null || parsed.data.avatarKey === '') {
+        nextAvatarKey = null;
+      } else if (typeof parsed.data.avatarKey === 'string') {
+        const key = parsed.data.avatarKey.trim();
+        if (!isAuthorizedMediaKeyFormat(key) || !key.startsWith(`avatar/${user.id}/`)) {
+          return respond(Response.json({ error: 'Invalid avatar reference.' }, { status: 403 }));
+        }
+        const blob = await env.DB.prepare(
+          `SELECT media_key, mime_type FROM media_blobs WHERE media_key = ? AND uploader_id = ?`
+        )
+          .bind(key, user.id)
+          .first<{ media_key: string; mime_type: string }>();
+        if (!blob || !blob.mime_type.startsWith('image/')) {
+          return respond(Response.json({ error: 'Uploaded avatar not found.' }, { status: 404 }));
+        }
+        nextAvatarKey = key;
+      } else {
+        return respond(Response.json({ error: 'Invalid avatar reference.' }, { status: 400 }));
+      }
+    }
+
+    await env.DB.prepare(
+      `UPDATE users SET display_name = ?, status_text = ?, avatar_key = ? WHERE id = ?`
+    )
+      .bind(nextDisplayName, nextStatusText, nextAvatarKey, user.id)
+      .run();
+
+    return respond(
+      Response.json(
+        {
+          user: {
+            id: user.id,
+            username: user.username,
+            displayName: nextDisplayName,
+            avatarKey: nextAvatarKey,
+            statusText: nextStatusText,
+            online: true,
+          },
         },
         { headers: { 'Cache-Control': 'no-store' } }
       )
@@ -450,14 +543,14 @@ export async function handleMessengerAndAuthRoutes(
       return respond(Response.json({ users: [] }, { headers: { 'Cache-Control': 'no-store' } }));
     }
     const rows = await env.DB.prepare(
-      `SELECT id, username, display_name
+      `SELECT id, username, display_name, avatar_key, status_text
        FROM users
        WHERE username LIKE ? AND id != ?
        ORDER BY username ASC
        LIMIT 10`
     )
       .bind(`${q}%`, user.id)
-      .all<{ id: string; username: string; display_name: string }>();
+      .all<{ id: string; username: string; display_name: string; avatar_key: string | null; status_text: string | null }>();
 
     const results = rows.results ?? [];
     const ids = results.map((r) => r.id);
@@ -474,6 +567,8 @@ export async function handleMessengerAndAuthRoutes(
               id: r.id,
               username: r.username,
               displayName: r.display_name,
+              avatarKey: r.avatar_key ?? null,
+              statusText: r.status_text ?? null,
               online: presence[r.id]?.online ?? false,
               status: presence[r.id]?.status ?? 'offline',
               roomCode: fStatus === 'accepted' ? (presence[r.id]?.roomCode ?? null) : null,
@@ -501,7 +596,9 @@ export async function handleMessengerAndAuthRoutes(
          f.updated_at,
          u.id AS peer_id,
          u.username AS peer_username,
-         u.display_name AS peer_display_name
+         u.display_name AS peer_display_name,
+         u.avatar_key AS peer_avatar_key,
+         u.status_text AS peer_status_text
        FROM friends f
        JOIN users u ON u.id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
        WHERE f.user_a = ? OR f.user_b = ?
@@ -517,6 +614,8 @@ export async function handleMessengerAndAuthRoutes(
         peer_id: string;
         peer_username: string;
         peer_display_name: string;
+        peer_avatar_key: string | null;
+        peer_status_text: string | null;
       }>();
 
     const list = rows.results ?? [];
@@ -534,6 +633,8 @@ export async function handleMessengerAndAuthRoutes(
         id: r.peer_id,
         username: r.peer_username,
         displayName: r.peer_display_name,
+        avatarKey: r.peer_avatar_key ?? null,
+        statusText: r.peer_status_text ?? null,
         online: p?.online ?? false,
         status: p?.status ?? 'offline',
         roomCode: r.status === 'accepted' ? (p?.roomCode ?? null) : null,
@@ -730,27 +831,54 @@ export async function handleMessengerAndAuthRoutes(
 
     const fileEntry = formData.get('file');
     if (!(fileEntry instanceof File)) {
-      return respond(Response.json({ error: 'Missing image file.' }, { status: 400 }));
+      return respond(Response.json({ error: 'Missing media file.' }, { status: 400 }));
     }
-    if (fileEntry.size <= 0 || fileEntry.size > MAX_MEDIA_UPLOAD_BYTES) {
+    const rawKind = String(formData.get('kind') ?? 'image').trim().toLowerCase();
+    const uploadKind: 'image' | 'voice' | 'avatar' =
+      rawKind === 'voice' ? 'voice' : rawKind === 'avatar' ? 'avatar' : 'image';
+
+    const maxBytes =
+      uploadKind === 'avatar'
+        ? MAX_AVATAR_UPLOAD_BYTES
+        : uploadKind === 'voice'
+          ? MAX_VOICE_UPLOAD_BYTES
+          : MAX_MEDIA_UPLOAD_BYTES;
+
+    if (fileEntry.size <= 0 || fileEntry.size > maxBytes) {
       return respond(
-        Response.json({ error: 'Image must be between 1 byte and 300 KB.' }, { status: 413 })
+        Response.json(
+          { error: `File must be between 1 byte and ${Math.round(maxBytes / 1024)} KB.` },
+          { status: 413 }
+        )
       );
     }
 
     const bytes = new Uint8Array(await fileEntry.arrayBuffer());
-    if (bytes.byteLength > MAX_MEDIA_UPLOAD_BYTES) {
-      return respond(Response.json({ error: 'Image must be 300 KB or smaller.' }, { status: 413 }));
+    if (bytes.byteLength > maxBytes) {
+      return respond(
+        Response.json({ error: `File must be ${Math.round(maxBytes / 1024)} KB or smaller.` }, { status: 413 })
+      );
     }
-    const detected = detectImageMagicBytes(bytes);
+
+    const detected =
+      uploadKind === 'voice' ? detectAudioMagicBytes(bytes) : detectImageMagicBytes(bytes);
     if (!detected) {
       return respond(
-        Response.json({ error: 'Only PNG, JPEG, or WebP images are allowed.' }, { status: 400 })
+        Response.json(
+          {
+            error:
+              uploadKind === 'voice'
+                ? 'Only WebM, OGG, or MP4 voice notes are allowed.'
+                : 'Only PNG, JPEG, or WebP images are allowed.',
+          },
+          { status: 400 }
+        )
       );
     }
 
     const now = Date.now();
-    const mediaKey = `dm/${user.id}/${crypto.randomUUID()}.${detected.ext}`;
+    const prefix = uploadKind === 'avatar' ? 'avatar' : 'dm';
+    const mediaKey = `${prefix}/${user.id}/${crypto.randomUUID()}.${detected.ext}`;
     const dataB64 = bytesToBase64(bytes);
     await env.DB.prepare(
       `INSERT INTO media_blobs (media_key, uploader_id, mime_type, size_bytes, data_b64, created_at)
@@ -758,9 +886,17 @@ export async function handleMessengerAndAuthRoutes(
     )
       .bind(mediaKey, user.id, detected.mime, bytes.byteLength, dataB64, now)
       .run();
+    if (uploadKind === 'avatar') {
+      await env.DB.prepare(`UPDATE users SET avatar_key = ? WHERE id = ?`)
+        .bind(mediaKey, user.id)
+        .run();
+    }
     void cleanupExpiredMediaAndSessions(env.DB, now).catch(() => {});
     return respond(
-      Response.json({ mediaKey }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
+      Response.json(
+        { mediaKey, mime: detected.mime, sizeBytes: bytes.byteLength },
+        { status: 201, headers: { 'Cache-Control': 'no-store' } }
+      )
     );
   }
 
@@ -780,13 +916,27 @@ export async function handleMessengerAndAuthRoutes(
       return respond(Response.json({ error: 'Not found.' }, { status: 404 }));
     }
 
-    const blob = await env.DB.prepare(
-      `SELECT mime_type, data_b64 FROM media_blobs AS media
-       WHERE media.media_key = ? AND (media.uploader_id = ? OR EXISTS (
-         SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
-         WHERE m.media_key = media.media_key AND (c.user_a = ? OR c.user_b = ?)
-       ))`
-    ).bind(key, user.id, user.id, user.id).first<{ mime_type: string; data_b64: string }>();
+    const blob = key.startsWith('avatar/')
+      ? await env.DB.prepare(
+          `SELECT mime_type, data_b64 FROM media_blobs AS media
+           WHERE media.media_key = ? AND (media.uploader_id = ? OR EXISTS (
+             SELECT 1 FROM users u WHERE u.avatar_key = media.media_key
+           ))`
+        )
+          .bind(key, user.id)
+          .first<{ mime_type: string; data_b64: string }>()
+      : await env.DB.prepare(
+          `SELECT mime_type, data_b64 FROM media_blobs AS media
+           WHERE media.media_key = ? AND (media.uploader_id = ? OR EXISTS (
+             SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
+             WHERE m.media_key = media.media_key AND (c.user_a = ? OR c.user_b = ?)
+           ) OR EXISTS (
+             SELECT 1 FROM group_messages gm JOIN group_members gmem ON gmem.group_id = gm.group_id
+             WHERE gm.media_key = media.media_key AND gmem.user_id = ?
+           ))`
+        )
+          .bind(key, user.id, user.id, user.id, user.id)
+          .first<{ mime_type: string; data_b64: string }>();
     if (!blob) return respond(Response.json({ error: 'Forbidden.' }, { status: 403 }));
 
     const rawBytes = base64ToBytes(blob.data_b64);
@@ -812,6 +962,8 @@ export async function handleMessengerAndAuthRoutes(
          u.id AS peer_id,
          u.username AS peer_username,
          u.display_name AS peer_display_name,
+         u.avatar_key AS peer_avatar_key,
+         u.status_text AS peer_status_text,
          (
            SELECT body FROM messages m1
            WHERE m1.conversation_id = c.id
@@ -844,6 +996,8 @@ export async function handleMessengerAndAuthRoutes(
         peer_id: string;
         peer_username: string;
         peer_display_name: string;
+        peer_avatar_key: string | null;
+        peer_status_text: string | null;
         last_body: string | null;
         last_kind: string | null;
         last_room_code: string | null;
@@ -865,6 +1019,8 @@ export async function handleMessengerAndAuthRoutes(
               id: r.peer_id,
               username: r.peer_username,
               displayName: r.peer_display_name,
+              avatarKey: r.peer_avatar_key ?? null,
+              statusText: r.peer_status_text ?? null,
               online: presence[r.peer_id]?.online ?? false,
               status: presence[r.peer_id]?.status ?? 'offline',
             },
@@ -872,9 +1028,11 @@ export async function handleMessengerAndAuthRoutes(
             lastPreview:
               r.last_kind === 'image'
                 ? 'Sent a photo'
-                : r.last_kind === 'room_invite'
-                  ? `Invited to Room ${r.last_room_code ?? ''}`
-                  : (r.last_body ?? '').slice(0, 80),
+                : r.last_kind === 'voice'
+                  ? 'Voice note'
+                  : r.last_kind === 'room_invite'
+                    ? `Invited to Room ${r.last_room_code ?? ''}`
+                    : (r.last_body ?? '').slice(0, 80),
             unreadCount: Number(r.unread_count ?? 0),
           })),
         },
@@ -896,10 +1054,16 @@ export async function handleMessengerAndAuthRoutes(
     }
 
     const peer = await env.DB.prepare(
-      `SELECT id, username, display_name FROM users WHERE username = ?`
+      `SELECT id, username, display_name, avatar_key, status_text FROM users WHERE username = ?`
     )
       .bind(targetUsername)
-      .first<{ id: string; username: string; display_name: string }>();
+      .first<{
+        id: string;
+        username: string;
+        display_name: string;
+        avatar_key: string | null;
+        status_text: string | null;
+      }>();
     if (!peer) {
       return respond(Response.json({ error: 'User not found.' }, { status: 404 }));
     }
@@ -929,6 +1093,8 @@ export async function handleMessengerAndAuthRoutes(
                 id: peer.id,
                 username: peer.username,
                 displayName: peer.display_name,
+                avatarKey: peer.avatar_key ?? null,
+                statusText: peer.status_text ?? null,
                 online: presence[peer.id]?.online ?? false,
                 status: presence[peer.id]?.status ?? 'offline',
               },
@@ -1040,6 +1206,8 @@ export async function handleMessengerAndAuthRoutes(
               id: peer.id,
               username: peer.username,
               displayName: peer.display_name,
+              avatarKey: peer.avatar_key ?? null,
+              statusText: peer.status_text ?? null,
               online: presence[peer.id]?.online ?? false,
               status: presence[peer.id]?.status ?? 'offline',
             },
@@ -1086,18 +1254,24 @@ export async function handleMessengerAndAuthRoutes(
           );
         }
         bodyText = clean;
-      } else if (kind === 'image') {
+      } else if (kind === 'image' || kind === 'voice') {
         const rawKey = typeof parsed.data.mediaKey === 'string' ? parsed.data.mediaKey.trim() : '';
         if (!isAuthorizedMediaKeyFormat(rawKey) || !rawKey.startsWith(`dm/${user.id}/`)) {
-          return respond(Response.json({ error: 'Invalid or unauthorized image reference.' }, { status: 403 }));
+          return respond(Response.json({ error: 'Invalid or unauthorized media reference.' }, { status: 403 }));
         }
         const blobRow = await env.DB.prepare(
-          `SELECT media_key FROM media_blobs WHERE media_key = ? AND uploader_id = ?`
+          `SELECT media_key, mime_type FROM media_blobs WHERE media_key = ? AND uploader_id = ?`
         )
           .bind(rawKey, user.id)
-          .first<{ media_key: string }>();
+          .first<{ media_key: string; mime_type: string }>();
         if (!blobRow) {
-          return respond(Response.json({ error: 'Uploaded photo not found.' }, { status: 404 }));
+          return respond(Response.json({ error: 'Uploaded media not found.' }, { status: 404 }));
+        }
+        if (kind === 'voice' && !blobRow.mime_type.startsWith('audio/')) {
+          return respond(Response.json({ error: 'Voice message requires an audio upload.' }, { status: 400 }));
+        }
+        if (kind === 'image' && !blobRow.mime_type.startsWith('image/')) {
+          return respond(Response.json({ error: 'Image message requires an image upload.' }, { status: 400 }));
         }
         mediaKey = rawKey;
         const caption = typeof parsed.data.body === 'string' ? parsed.data.body.trim().slice(0, 160) : '';
@@ -1301,5 +1475,5 @@ export async function handleMessengerAndAuthRoutes(
     return respond(Response.json({ reactions: myReactions }));
   }
 
-  return null;
+  return handleGroupRoutes(request, env, url, respond);
 }

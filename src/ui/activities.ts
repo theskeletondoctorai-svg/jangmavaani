@@ -4,6 +4,7 @@ import type {
 } from '../../worker/room-protocol';
 import { synth } from '../audio/synth';
 import type { RoomRtcEngine } from '../net/rtc';
+import { getStudioModules, subscribeStudioModules } from './modules';
 
 export type ActivityHubTab = 'draw' | 'impostor' | 'trivia' | 'wheel' | 'polls';
 
@@ -86,7 +87,9 @@ export class ActivitiesHubController {
 
   drawGuess: DrawGuessClientView | null = null;
   impostor: ImpostorClientView | null = null;
-  private wheelSlices: string[] = ['Play 3D Chess', 'German Drill', 'Watch Party', 'Meme War', 'Wildcard'];
+  private wheelSlices: string[] = getStudioModules().german
+    ? ['Play 3D Chess', 'German Drill', 'Watch Party', 'Meme War', 'Wildcard']
+    : ['Play 3D Chess', 'Spin Challenge', 'Watch Party', 'Meme War', 'Wildcard'];
   private wheelSpinning = false;
   private wheelAngle = 0;
 
@@ -239,10 +242,13 @@ export class ActivitiesHubController {
     });
 
     // 5. Hot Takes & Anonymous Polls
-    const hotTakeWrap = document.getElementById('hotTakePresets');
-    if (hotTakeWrap) {
+    const renderHotTakes = () => {
+      const hotTakeWrap = document.getElementById('hotTakePresets');
+      if (!hotTakeWrap) return;
+      const germanOn = getStudioModules().german;
       hotTakeWrap.replaceChildren();
       for (const ht of HOT_TAKE_PRESETS) {
+        if (!germanOn && /german|der\/die\/das/i.test(ht.q)) continue;
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'btn-glass';
@@ -253,7 +259,9 @@ export class ActivitiesHubController {
         };
         hotTakeWrap.appendChild(b);
       }
-    }
+    };
+    renderHotTakes();
+    subscribeStudioModules(() => renderHotTakes());
 
     document.getElementById('createPoll')?.addEventListener('click', () => this.launchCustomPoll());
     this.renderWheelSlices();
@@ -530,8 +538,11 @@ export class ActivitiesHubController {
   }
 
   private startTriviaMatch(): void {
-    const cat = (document.getElementById('triviaCategory') as HTMLSelectElement | null)?.value ?? 'All';
-    const pool = cat === 'All' ? [...TRIVIA_BANK] : TRIVIA_BANK.filter((q) => q.cat === cat);
+    const germanOn = getStudioModules().german;
+    const rawCat = (document.getElementById('triviaCategory') as HTMLSelectElement | null)?.value ?? 'All';
+    const cat = !germanOn && rawCat === 'Goethe A1/A2' ? 'All' : rawCat;
+    const base = germanOn ? TRIVIA_BANK : TRIVIA_BANK.filter((q) => q.cat !== 'Goethe A1/A2');
+    const pool = cat === 'All' ? [...base] : base.filter((q) => q.cat === cat);
     const picked = pool.sort(() => Math.random() - 0.5).slice(0, 5);
     if (picked.length === 0) return;
 
