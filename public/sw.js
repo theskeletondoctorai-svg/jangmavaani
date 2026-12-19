@@ -2,6 +2,7 @@ const CACHE_NAME = 'jangamavaani-studio-2026-v8';
 const SHELL_URLS = [
   '/',
   '/manifest.json',
+  '/og-card.png',
   '/icons/icon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -37,10 +38,11 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/downloads/')) return;
 
   if (event.request.mode === 'navigate') {
+    const isBaseShell = url.pathname === '/' && !url.searchParams.has('code') && !url.searchParams.has('open');
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          if (res.ok && res.headers.get('Content-Type')?.includes('text/html')) {
+          if (isBaseShell && res.ok && res.headers.get('Content-Type')?.includes('text/html')) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
           }
@@ -59,13 +61,66 @@ self.addEventListener('fetch', (event) => {
         if (
           res.ok &&
           !ct.includes('text/html') &&
-          (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/hardware/') || url.pathname.startsWith('/audio/'))
+          (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/hardware/') || url.pathname.startsWith('/audio/') || url.pathname === '/og-card.png')
         ) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
         }
         return res;
       });
+    })
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'Jangamavaani',
+    body: 'New activity in Signal Studio.',
+    url: '/?open=comms',
+    tag: 'jv-general',
+  };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object') {
+        payload = {
+          title: typeof parsed.title === 'string' ? parsed.title.slice(0, 80) : payload.title,
+          body: typeof parsed.body === 'string' ? parsed.body.slice(0, 180) : payload.body,
+          url: typeof parsed.url === 'string' && parsed.url.startsWith('/') ? parsed.url : payload.url,
+          tag: typeof parsed.tag === 'string' ? parsed.tag.slice(0, 48) : payload.tag,
+        };
+      }
+    }
+  } catch {
+    // Use fallback payload
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag: payload.tag,
+      renotify: true,
+      data: { url: payload.url },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    typeof event.notification?.data?.url === 'string' && event.notification.data.url.startsWith('/')
+      ? event.notification.data.url
+      : '/?open=comms';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          return client.navigate(targetUrl).then(() => client.focus()).catch(() => client.focus());
+        }
+      }
+      return self.clients.openWindow(targetUrl);
     })
   );
 });

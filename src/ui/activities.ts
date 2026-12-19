@@ -686,8 +686,17 @@ export class ActivitiesHubController {
         };
         this.rtc.sendWs({ type: 'activity:room', payload });
         this.handleTriviaPayload(this.rtc.myPeerId, this.rtc.name, payload);
-        if (idx === q.correct) synth.lockIn();
-        else synth.tap();
+        if (idx === q.correct) {
+          synth.lockIn();
+          this.rtc.sendWs({
+            type: 'scoreboard:score-trivia',
+            matchId: m.matchId,
+            qIndex: m.qIndex,
+            correct: true,
+          });
+        } else {
+          synth.tap();
+        }
       };
       card!.appendChild(b);
     });

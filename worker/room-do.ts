@@ -1,6 +1,17 @@
 import { emptyStage, updateStage, type StageState } from './stage-protocol';
 import { DurableObject } from 'cloudflare:workers';
 import {
+  applyDjAction,
+  awardRoomPoints,
+  createInitialDjState,
+  createInitialScoreboard,
+  djSkipThreshold,
+  rankedScoreboardList,
+  scoreImpostorReveal,
+  type DjQueueState,
+  type RoomScoreboardState,
+} from './dj-scoreboard-protocol';
+import {
   applyChessPacket,
   applyImpostorAction,
   buildDrawGuessClientView,
@@ -152,6 +163,17 @@ export class RoomRegistryDO extends DurableObject {
       });
     }
 
+    if (url.pathname === '/status' && request.method === 'GET') {
+      const code = String(url.searchParams.get('code') ?? '').trim();
+      if (!/^\d{4}$/.test(code)) {
+        return Response.json({ active: false });
+      }
+      const rows = this.ctx.storage.sql
+        .exec<{ code: string }>(`SELECT code FROM rooms WHERE code = ?`, code)
+        .toArray();
+      return Response.json({ active: rows.length > 0 });
+    }
+
     if (url.pathname === '/verify' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { code?: string };
       const code = String(body.code ?? '').trim();
@@ -240,14 +262,49 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
       this.chessState = await ctx.storage.get<ChessRoomState>('chess') ?? createInitialChessRoomState();
       this.chatHistory = await ctx.storage.get<RoomChatRecord[]>('chat') ?? [];
       this.watchState = await ctx.storage.get<WatchSyncRecord>('watch') ?? null;
+      this.djState = await ctx.storage.get<DjQueueState>('dj') ?? createInitialDjState();
+      this.scoreboard = await ctx.storage.get<RoomScoreboardState>('scoreboard') ?? createInitialScoreboard();
     });
   }
   private thermalWall: ThermalStrip[] = [];
   private chatHistory: RoomChatRecord[] = [];
   private watchState: WatchSyncRecord | null = null;
+  private djState: DjQueueState = createInitialDjState();
+  private scoreboard: RoomScoreboardState = createInitialScoreboard();
+  private scoredImpostorRoundId = '';
+  private scoredChessRoundKey = '';
+  private triviaAnswerKey = new Map<string, { fastestClaimed: boolean; correctMap: Map<string, number> }>();
   private chessState: ChessRoomState = createInitialChessRoomState();
   private impostorState: ImpostorRoundState | null = null;
   private drawGuessState: DrawGuessState | null = null;
+
+  private broadcastScoreboard(): void {
+    const packet = JSON.stringify({
+      type: 'scoreboard:state',
+      scoreboard: this.scoreboard,
+      ranked: rankedScoreboardList(this.scoreboard),
+    });
+    for (const p of this.getPeers()) {
+      try {
+        p.ws.send(packet);
+      } catch {}
+    }
+  }
+
+  private broadcastDjState(advanced = false): void {
+    const peers = this.getPeers();
+    const packet = JSON.stringify({
+      type: 'dj:state',
+      dj: this.djState,
+      skipThreshold: djSkipThreshold(peers.length),
+      advanced,
+    });
+    for (const p of peers) {
+      try {
+        p.ws.send(packet);
+      } catch {}
+    }
+  }
 
   private sendImpostorViews(): void {
     if (!this.impostorState) return;
@@ -351,6 +408,10 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
         chessState: this.chessState,
         chatHistory: this.chatHistory,
         watchState: this.watchState,
+        djState: this.djState,
+        djSkipThreshold: djSkipThreshold(peers.length + 1),
+        scoreboard: this.scoreboard,
+        scoreboardRanked: rankedScoreboardList(this.scoreboard),
         impostorView: this.impostorState ? buildImpostorClientView(this.impostorState, peerId) : null,
         drawGuessView: this.drawGuessState ? buildDrawGuessClientView(this.drawGuessState, peerId) : null,
       })
@@ -472,10 +533,35 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
 
     if (data.type === 'chess') {
       if (message.length > 2048) return;
+      const prevStatus = this.chessState.status;
       const next = applyChessPacket(this.chessState, data, sender);
       if (!next) return;
       this.chessState = next;
       this.ctx.storage.put('chess', next);
+      // Score peer-vs-peer room chess match completions once
+      if (
+        prevStatus === 'active' &&
+        next.white &&
+        next.black &&
+        next.white.peerId !== next.black.peerId &&
+        next.status !== 'active' &&
+        next.status !== 'waiting'
+      ) {
+        const key = `${next.fen}:${next.moveCount}:${next.status}`;
+        if (key !== this.scoredChessRoundKey) {
+          this.scoredChessRoundKey = key;
+          if (next.winner === 'w') {
+            this.scoreboard = awardRoomPoints(this.scoreboard, next.white, 'chess', 25, true);
+          } else if (next.winner === 'b') {
+            this.scoreboard = awardRoomPoints(this.scoreboard, next.black, 'chess', 25, true);
+          } else if (next.winner === 'draw') {
+            this.scoreboard = awardRoomPoints(this.scoreboard, next.white, 'chess', 10, false);
+            this.scoreboard = awardRoomPoints(this.scoreboard, next.black, 'chess', 10, false);
+          }
+          this.ctx.storage.put('scoreboard', this.scoreboard);
+          this.broadcastScoreboard();
+        }
+      }
       const packet = JSON.stringify({
         type: 'chess',
         state: this.chessState,
@@ -509,15 +595,30 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
       if (this.drawGuessState && this.drawGuessState.status === 'active') {
         const res = checkDrawGuess(this.drawGuessState, sender, record.text, now);
         if (res.outcome === 'exact') {
+          const isFastest = this.drawGuessState.solvedBy.length === 0;
+          const boardPts = isFastest ? 15 : 10;
           this.drawGuessState.solvedBy.push({
             peerId: sender.peerId,
             name: sender.name,
-            points: res.points,
+            points: boardPts,
           });
           this.drawGuessState.scores[sender.peerId] =
-            (this.drawGuessState.scores[sender.peerId] ?? 0) + res.points;
-          this.drawGuessState.scores[this.drawGuessState.drawerPeerId] =
-            (this.drawGuessState.scores[this.drawGuessState.drawerPeerId] ?? 0) + 35;
+            (this.drawGuessState.scores[sender.peerId] ?? 0) + boardPts;
+          if (isFastest) {
+            this.drawGuessState.scores[this.drawGuessState.drawerPeerId] =
+              (this.drawGuessState.scores[this.drawGuessState.drawerPeerId] ?? 0) + 10;
+            this.scoreboard = awardRoomPoints(
+              this.scoreboard,
+              { peerId: this.drawGuessState.drawerPeerId, name: this.drawGuessState.drawerName },
+              'drawGuess',
+              10,
+              false,
+              now
+            );
+          }
+          this.scoreboard = awardRoomPoints(this.scoreboard, sender, 'drawGuess', boardPts, isFastest, now);
+          this.ctx.storage.put('scoreboard', this.scoreboard);
+          this.broadcastScoreboard();
           const totalGuessers = Math.max(1, peers.length - 1);
           if (this.drawGuessState.solvedBy.length >= totalGuessers) {
             this.drawGuessState.status = 'ended';
@@ -526,7 +627,7 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
             type: 'activity:drawguess-hit',
             peerId: sender.peerId,
             name: sender.name,
-            points: res.points,
+            points: boardPts,
           });
           for (const p of peers) {
             try {
@@ -535,7 +636,7 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
           }
           this.sendDrawGuessViews();
           // Mask winning word from chat transcript so remaining players aren't spoiled
-          record.text = `Guessed the word! (+${res.points} pts)`;
+          record.text = `Guessed the word! (+${boardPts} pts)`;
         } else if (res.outcome === 'close') {
           try {
             ws.send(
@@ -599,6 +700,12 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
       const next = applyImpostorAction(this.impostorState, data, sender);
       if (next) {
         this.impostorState = next;
+        if (next.status === 'revealed' && next.roundId !== this.scoredImpostorRoundId) {
+          this.scoredImpostorRoundId = next.roundId;
+          this.scoreboard = scoreImpostorReveal(this.scoreboard, next);
+          this.ctx.storage.put('scoreboard', this.scoreboard);
+          this.broadcastScoreboard();
+        }
         this.sendImpostorViews();
       }
       return;
@@ -637,6 +744,90 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
           } catch {}
         }
       }
+      return;
+    }
+
+    if (data.type === 'scoreboard:score-trivia' && message.length <= 512) {
+      const matchId = typeof data.matchId === 'string' ? data.matchId.slice(0, 24) : '';
+      const qIndex = Number.isInteger(data.qIndex) ? Number(data.qIndex) : -1;
+      const correct = data.correct === true;
+      if (matchId && qIndex >= 0 && qIndex < 20 && correct) {
+        const key = `${matchId}:${qIndex}`;
+        let tracker = this.triviaAnswerKey.get(key);
+        if (!tracker) {
+          tracker = { fastestClaimed: false, correctMap: new Map() };
+          this.triviaAnswerKey.set(key, tracker);
+          if (this.triviaAnswerKey.size > 100) {
+            const firstKey = this.triviaAnswerKey.keys().next().value;
+            if (firstKey) this.triviaAnswerKey.delete(firstKey);
+          }
+        }
+        if (!tracker.correctMap.has(sender.peerId)) {
+          const pts = tracker.fastestClaimed ? 10 : 15;
+          tracker.fastestClaimed = true;
+          tracker.correctMap.set(sender.peerId, pts);
+          this.scoreboard = awardRoomPoints(this.scoreboard, sender, 'trivia', pts, pts === 15);
+          this.ctx.storage.put('scoreboard', this.scoreboard);
+          this.broadcastScoreboard();
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'scoreboard:reset') {
+      this.scoreboard = createInitialScoreboard();
+      this.scoredImpostorRoundId = '';
+      this.scoredChessRoundKey = '';
+      this.triviaAnswerKey.clear();
+      this.ctx.storage.put('scoreboard', this.scoreboard);
+      this.broadcastScoreboard();
+      return;
+    }
+
+    if (
+      typeof data.type === 'string' &&
+      (data.type === 'dj:enqueue' ||
+        data.type === 'dj:remove' ||
+        data.type === 'dj:vote-skip' ||
+        data.type === 'dj:advance')
+    ) {
+      if (message.length > 1024) return;
+      const peers = this.getPeers();
+      const res = applyDjAction(this.djState, data, sender, peers.length);
+      if (!res) return;
+      this.djState = res.next;
+      this.ctx.storage.put('dj', this.djState);
+      if (res.advanced && this.djState.currentItem) {
+        if (this.djState.mode === 'watch') {
+          this.watchState = {
+            active: true,
+            kind: 'youtube',
+            videoId: this.djState.currentItem.videoId,
+            title: this.djState.currentItem.title,
+            playing: true,
+            positionSec: 0,
+            updatedAt: Date.now(),
+            by: this.djState.currentItem.addedByName,
+          };
+          this.ctx.storage.put('watch', this.watchState);
+          const wp = JSON.stringify({ type: 'watch', watch: this.watchState });
+          for (const p of peers) {
+            try { p.ws.send(wp); } catch {}
+          }
+        } else {
+          const rp = JSON.stringify({
+            type: 'radio:sync',
+            fromName: this.djState.currentItem.addedByName,
+            videoId: this.djState.currentItem.videoId,
+            title: this.djState.currentItem.title,
+            playing: true,
+          });
+          for (const p of peers) {
+            try { p.ws.send(rp); } catch {}
+          }
+        }
+      }
+      this.broadcastDjState(res.advanced);
       return;
     }
 
@@ -738,17 +929,37 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     if (remaining.length === 0) {
       // Preserve ephemeral room chat, watch state, chess & stage across quick reloads/network hops (90s TTL when empty)
       await this.ctx.storage.setAlarm(Date.now() + 90_000);
-    } else if (vacated) {
-      const chessUpdate = JSON.stringify({
-        type: 'chess',
-        state: this.chessState,
-        serverNow: Date.now(),
-      });
-      for (const p of remaining) {
-        try {
-          p.ws.send(chessUpdate);
-        } catch {
-          // Ignore
+    } else {
+      if (this.djState.skipVotes.includes(sender.peerId)) {
+        const nextVotes = this.djState.skipVotes.filter((id) => id !== sender.peerId);
+        if (nextVotes.length >= djSkipThreshold(remaining.length) && this.djState.currentItem) {
+          const [nextTrack, ...rest] = this.djState.queue;
+          this.djState = {
+            ...this.djState,
+            currentItem: nextTrack ?? null,
+            queue: rest,
+            skipVotes: [],
+            updatedAt: Date.now(),
+          };
+          this.ctx.storage.put('dj', this.djState);
+          this.broadcastDjState(true);
+        } else {
+          this.djState = { ...this.djState, skipVotes: nextVotes };
+          this.broadcastDjState(false);
+        }
+      }
+      if (vacated) {
+        const chessUpdate = JSON.stringify({
+          type: 'chess',
+          state: this.chessState,
+          serverNow: Date.now(),
+        });
+        for (const p of remaining) {
+          try {
+            p.ws.send(chessUpdate);
+          } catch {
+            // Ignore
+          }
         }
       }
     }
@@ -781,9 +992,14 @@ export class RoomSessionDO extends DurableObject<RoomEnv> {
     this.thermalWall = [];
     this.chatHistory = [];
     this.watchState = null;
+    this.djState = createInitialDjState();
+    this.scoreboard = createInitialScoreboard();
+    this.scoredImpostorRoundId = '';
+    this.scoredChessRoundKey = '';
+    this.triviaAnswerKey.clear();
     this.impostorState = null;
     this.drawGuessState = null;
     this.chessState = createInitialChessRoomState();
-    await this.ctx.storage.delete(['stage', 'chess', 'chat', 'watch']);
+    await this.ctx.storage.delete(['stage', 'chess', 'chat', 'watch', 'dj', 'scoreboard']);
   }
 }

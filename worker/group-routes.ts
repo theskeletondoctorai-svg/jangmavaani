@@ -12,8 +12,18 @@ import type { MessengerEnv } from './messenger-routes.ts';
 import type { RateCheckResult } from './rate-limit.ts';
 import { readBoundedJson } from './security.ts';
 import type { HubPresenceInfo } from './user-hub-do.ts';
+import { dispatchPushToUsers } from './web-push.ts';
 
 const ALLOWED_GROUP_REACTIONS = new Set(['👍', '❤️', '🔥', '😂', '⚡', '👏']);
+const groupPushCooldown = new Map<string, number>();
+
+function allowGroupPush(key: string, windowMs = 20_000): boolean {
+  const now = Date.now();
+  const prev = groupPushCooldown.get(key) ?? 0;
+  if (now - prev < windowMs) return false;
+  groupPushCooldown.set(key, now);
+  return true;
+}
 
 function getHubStub(env: MessengerEnv): DurableObjectStub {
   return env.USER_HUB_DO.get(env.USER_HUB_DO.idFromName('global-hub'));
@@ -42,16 +52,19 @@ export async function pushHubEventMany(
   env: MessengerEnv,
   targetUserIds: string[],
   event: Record<string, unknown>
-): Promise<void> {
-  if (targetUserIds.length === 0) return;
+): Promise<string[]> {
+  if (targetUserIds.length === 0) return [];
   try {
-    await getHubStub(env).fetch('https://hub/push-many', {
+    const res = await getHubStub(env).fetch('https://hub/push-many', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ targetUserIds, event }),
     });
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => ({}))) as { deliveredUserIds?: string[] };
+    return Array.isArray(data.deliveredUserIds) ? data.deliveredUserIds : [];
   } catch {
-    // Best-effort fanout
+    return [];
   }
 }
 
@@ -96,7 +109,8 @@ export async function handleGroupRoutes(
   request: Request,
   env: MessengerEnv,
   url: URL,
-  respond: (res: Response) => Response
+  respond: (res: Response) => Response,
+  ctx?: ExecutionContext
 ): Promise<Response | null> {
   if (url.pathname !== '/api/groups' && !url.pathname.startsWith('/api/groups/')) {
     return null;
@@ -617,11 +631,36 @@ export async function handleGroupRoutes(
 
       const memberIds = await loadGroupMemberIds(env.DB, groupId);
       const others = memberIds.filter((id) => id !== user.id);
-      await pushHubEventMany(env, others, {
+      const deliveredUserIds = await pushHubEventMany(env, others, {
         type: kind === 'room_invite' ? 'group:invite' : 'group:message',
         groupId,
         message: outbound,
       });
+
+      if (kind === 'room_invite' && roomCode) {
+        const task = dispatchPushToUsers(env.DB, env, others, {
+          title: `Squad Call · Room #${roomCode}`,
+          body: `${user.displayName} invited ${groupMeta?.name ?? 'the squad'} — tap to join`,
+          url: `/?code=${roomCode}`,
+          tag: `jv-invite-${roomCode}`,
+        }).catch(() => {});
+        if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task);
+      } else {
+        const deliveredSet = new Set(deliveredUserIds);
+        const offline = others.filter(
+          (id) => !deliveredSet.has(id) && allowGroupPush(`grp:${groupId}:${id}`)
+        );
+        if (offline.length > 0) {
+          const preview = previewForKind(kind, bodyText, roomCode);
+          const task = dispatchPushToUsers(env.DB, env, offline, {
+            title: `${groupMeta?.emoji ?? '⚡'} ${groupMeta?.name ?? 'Squad'}`,
+            body: `@${user.username}: ${preview}`,
+            url: '/?open=comms',
+            tag: `jv-grp-${groupId}`,
+          }).catch(() => {});
+          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task);
+        }
+      }
 
       return respond(
         Response.json({ message: { ...outbound, mine: true } }, { status: 201, headers: { 'Cache-Control': 'no-store' } })

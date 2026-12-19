@@ -916,6 +916,175 @@ html[data-mod-thermal="off"] #roomThermal {
   flex: 0 0 auto;
 }
 
+/* v8 Shared DJ Queue & Game Night Scoreboard (Obsidian / Cyan / Mint) */
+.dj-queue-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(6, 8, 11, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dj-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: #38bdf8;
+}
+.dj-queue-count {
+  font-size: 11px;
+  color: #00f0a0;
+}
+.dj-queue-form {
+  display: flex;
+  gap: 8px;
+}
+.dj-queue-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+.dj-now-row,
+.dj-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(13, 18, 27, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  flex-wrap: wrap;
+}
+.dj-item-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.dj-item-copy small {
+  font-size: 10px;
+  color: #00f0a0;
+  letter-spacing: 0.05em;
+}
+.dj-item-copy b,
+.dj-item-copy span {
+  font-size: 13px;
+  color: #eef2f6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dj-item-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dj-item-actions .is-voted {
+  border-color: #00f0a0;
+  color: #00f0a0;
+}
+.dj-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.dj-empty-note {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.scoreboard-pill {
+  min-height: 44px;
+  padding: 0 12px;
+  border-color: rgba(0, 240, 160, 0.45);
+  color: #00f0a0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sb-dialog {
+  width: min(520px, 95vw);
+}
+.sb-podium-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.sb-podium-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #0d121b;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.sb-podium-row.is-rank-1 {
+  border-color: rgba(0, 240, 160, 0.65);
+  background: rgba(0, 240, 160, 0.09);
+}
+.sb-podium-row.is-rank-2 {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.08);
+}
+.sb-podium-row.is-rank-3 {
+  border-color: rgba(238, 242, 246, 0.35);
+}
+.sb-rank {
+  font-size: 16px;
+  color: #38bdf8;
+  min-width: 28px;
+}
+.sb-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sb-meta small {
+  font-size: 11px;
+  color: #94a3b8;
+}
+.sb-pts {
+  color: #00f0a0;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.sb-dither-toggle {
+  display: flex !important;
+  grid-template-columns: none !important;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.sb-recap-preview {
+  width: min(300px, 100%) !important;
+  height: auto;
+  margin: 10px auto !important;
+  border-radius: 10px;
+}
+.sb-send-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.sb-send-row select {
+  flex: 1;
+  min-width: 180px;
+  font-size: 16px;
+}
+
 .meme-stage-pill {
   position: absolute;
   left: 50%;
@@ -1837,14 +2006,20 @@ dialog::backdrop {
 
 /* Watch Together Synced Theater */
 .watch-theater {
+  position: relative;
+  z-index: 12;
   margin-bottom: 14px;
-  padding: 12px;
+  padding: 12px 12px 18px;
   border-radius: 14px;
   border: 1px solid var(--hairline);
   background: var(--surface-solid);
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+#stage:has(#watchTheater:not(.hidden)) #pingButton,
+#stage:has(#watchTheater:not(.hidden)) #roomEmpty {
+  display: none !important;
 }
 
 .watch-bar {

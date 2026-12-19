@@ -872,6 +872,21 @@ export class RoomRtcEngine {
         if (msg.watchState && typeof msg.watchState === 'object') {
           this.cb.onWsPacket?.({ type: 'watch', watch: msg.watchState, replay: true });
         }
+        if (msg.djState && typeof msg.djState === 'object') {
+          this.cb.onWsPacket?.({
+            type: 'dj:state',
+            dj: msg.djState,
+            skipThreshold: msg.djSkipThreshold,
+            advanced: false,
+          });
+        }
+        if (msg.scoreboard && typeof msg.scoreboard === 'object') {
+          this.cb.onWsPacket?.({
+            type: 'scoreboard:state',
+            scoreboard: msg.scoreboard,
+            ranked: msg.scoreboardRanked,
+          });
+        }
         this.applyMeshScaling();
         this.cb.onMembersChange();
         onFirstWelcome?.();
@@ -879,7 +894,7 @@ export class RoomRtcEngine {
       }
 
       if (
-        /^(blueprint|sprint|activity):/.test(String(msg.type)) ||
+        /^(blueprint|sprint|activity|dj|scoreboard):/.test(String(msg.type)) ||
         msg.type === 'deutsch' ||
         msg.type === 'thermal' ||
         msg.type === 'chess' ||

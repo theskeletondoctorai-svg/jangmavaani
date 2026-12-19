@@ -44,6 +44,7 @@ import {
   type ActiveVoiceRecording,
 } from './comms-media';
 import { getStudioModules, sanitizeModules, setStudioModules, subscribeStudioModules } from './modules';
+import { disableWebPush, enableWebPush, getPushStatus } from './push-client';
 import { loadChessStats } from '../net/chess-memory';
 
 export interface CommsBridge {
@@ -1400,7 +1401,61 @@ export class CommsDrawerController {
       });
     });
 
-    this.bodyEl.replaceChildren(profileCard, modsCard, grid, syncBtn, logoutBtn);
+    const pushCard = this.el('div', 'comms-card');
+    const pushHead = this.el('div', 'comms-section-head');
+    pushHead.appendChild(this.el('strong', '', 'Lock-Screen Push Pings'));
+    const pushNote = this.el('p', 'comms-muted', 'Checking Web Push status…');
+    const pushBtn = this.el('button', 'comms-btn comms-btn-mint', 'Enable Push');
+    pushBtn.type = 'button';
+    pushBtn.disabled = true;
+    pushHead.appendChild(pushBtn);
+    pushCard.append(pushHead, pushNote);
+
+    let pushSubscribed = false;
+    void getPushStatus().then((st) => {
+      pushSubscribed = st.subscribed;
+      if (st.iosNeedsPwa) {
+        pushNote.textContent = 'iOS tip: tap Share → Add to Home Screen first to receive Lock-Screen Push Pings.';
+        pushBtn.disabled = true;
+        pushBtn.textContent = 'Add to Home Screen';
+        return;
+      }
+      if (!st.supported) {
+        pushNote.textContent = 'Browser does not support Web Push notifications.';
+        pushBtn.disabled = true;
+        pushBtn.textContent = 'Unavailable';
+        return;
+      }
+      if (!st.serverEnabled) {
+        pushNote.textContent = 'Push ready on device — configure VAPID Worker secrets to activate delivery.';
+        pushBtn.disabled = true;
+        pushBtn.textContent = 'Needs VAPID';
+        return;
+      }
+      pushBtn.disabled = false;
+      pushBtn.textContent = st.subscribed ? 'Turn Off' : 'Enable Push';
+      pushNote.textContent = st.subscribed
+        ? 'Active — receive instant Squad Call & offline DM alerts.'
+        : 'Get notified for Squad Calls and offline messages (100% free Web Push, zero Firebase).';
+    });
+
+    pushBtn.addEventListener('click', () => {
+      pushBtn.disabled = true;
+      void (pushSubscribed ? disableWebPush() : enableWebPush())
+        .then((res) => {
+          if (res.ok) {
+            pushSubscribed = !pushSubscribed;
+            synth.lockIn();
+          }
+          this.bridge.toast(res.message);
+          this.render();
+        })
+        .finally(() => {
+          pushBtn.disabled = false;
+        });
+    });
+
+    this.bodyEl.replaceChildren(profileCard, pushCard, modsCard, grid, syncBtn, logoutBtn);
   }
 
   private renderSearchInput(onResults: () => void): HTMLInputElement {

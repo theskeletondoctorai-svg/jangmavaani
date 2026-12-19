@@ -29,12 +29,45 @@ import { handleGroupRoutes } from './group-routes.ts';
 import type { RateCheckResult } from './rate-limit.ts';
 import { boundedBody, readBoundedJson } from './security.ts';
 import type { HubPresenceInfo } from './user-hub-do.ts';
+import {
+  base64UrlDecode,
+  dispatchPushToUsers,
+  isValidPushEndpoint,
+  resolveVapidConfig,
+} from './web-push.ts';
 
 export interface MessengerEnv {
   DB: D1Database;
   USER_HUB_DO: DurableObjectNamespace;
   RATE_LIMITER: DurableObjectNamespace;
   ROOM_REGISTRY: DurableObjectNamespace;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_JWK?: string;
+  VAPID_SUBJECT?: string;
+}
+
+const pushCooldown = new Map<string, number>();
+function shouldSendMessagePush(key: string, windowMs = 20_000): boolean {
+  const now = Date.now();
+  const last = pushCooldown.get(key) ?? 0;
+  if (now - last < windowMs) return false;
+  pushCooldown.set(key, now);
+  if (pushCooldown.size > 500) {
+    for (const [k, t] of pushCooldown) {
+      if (now - t > windowMs * 2) pushCooldown.delete(k);
+    }
+  }
+  return true;
+}
+
+function schedulePush(
+  ctx: ExecutionContext | undefined,
+  promise: Promise<unknown>
+): void {
+  const safe = promise.catch(() => {});
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(safe);
+  }
 }
 
 const MEDIA_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
@@ -142,15 +175,18 @@ async function pushHubEvent(
   env: MessengerEnv,
   targetUserId: string,
   event: Record<string, unknown>
-): Promise<void> {
+): Promise<number> {
   try {
-    await getHubStub(env).fetch('https://hub/push', {
+    const res = await getHubStub(env).fetch('https://hub/push', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ targetUserId, event }),
     });
+    if (!res.ok) return 0;
+    const data = (await res.json().catch(() => ({}))) as { delivered?: number };
+    return Number(data.delivered ?? 0);
   } catch {
-    // Best-effort real-time push
+    return 0;
   }
 }
 
@@ -191,8 +227,106 @@ export async function handleMessengerAndAuthRoutes(
   env: MessengerEnv,
   url: URL,
   clientIp: string,
-  respond: (res: Response) => Response
+  respond: (res: Response) => Response,
+  ctx?: ExecutionContext
 ): Promise<Response | null> {
+  // GET /api/push/public-key (public VAPID key so client & health checks get 200)
+  if (url.pathname === '/api/push/public-key' && request.method === 'GET') {
+    const cfg = resolveVapidConfig(env);
+    return respond(
+      Response.json(
+        { enabled: Boolean(cfg), publicKey: cfg?.publicKey ?? null },
+        { headers: { 'Cache-Control': 'no-store' } }
+      )
+    );
+  }
+
+  // POST /api/push/subscribe
+  if (url.pathname === '/api/push/subscribe' && request.method === 'POST') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const parsed = await readBoundedJson<{
+      endpoint?: unknown;
+      keys?: { p256dh?: unknown; auth?: unknown };
+    }>(request, 2048);
+    if (!parsed.ok) {
+      return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const endpoint = parsed.data.endpoint;
+    const p256dh = typeof parsed.data.keys?.p256dh === 'string' ? parsed.data.keys.p256dh.trim() : '';
+    const auth = typeof parsed.data.keys?.auth === 'string' ? parsed.data.keys.auth.trim() : '';
+    if (!isValidPushEndpoint(endpoint)) {
+      return respond(Response.json({ error: 'Valid HTTPS push endpoint required.' }, { status: 400 }));
+    }
+    try {
+      const pubBytes = base64UrlDecode(p256dh);
+      const authBytes = base64UrlDecode(auth);
+      if (pubBytes.byteLength !== 65 || authBytes.byteLength !== 16) {
+        return respond(Response.json({ error: 'Invalid push encryption keys.' }, { status: 400 }));
+      }
+    } catch {
+      return respond(Response.json({ error: 'Invalid push encryption keys.' }, { status: 400 }));
+    }
+
+    const ua = (request.headers.get('User-Agent') ?? '').slice(0, 180);
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, user_agent, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(endpoint) DO UPDATE SET
+         user_id = excluded.user_id,
+         p256dh = excluded.p256dh,
+         auth = excluded.auth,
+         user_agent = excluded.user_agent,
+         updated_at = excluded.updated_at`
+    )
+      .bind(endpoint, user.id, p256dh, auth, ua || null, now, now)
+      .run();
+
+    // Cap max 5 active devices per user (drop oldest beyond 5)
+    await env.DB.prepare(
+      `DELETE FROM push_subscriptions
+       WHERE user_id = ? AND endpoint NOT IN (
+         SELECT endpoint FROM push_subscriptions
+         WHERE user_id = ?
+         ORDER BY updated_at DESC
+         LIMIT 5
+       )`
+    )
+      .bind(user.id, user.id)
+      .run();
+
+    return respond(
+      Response.json(
+        { ok: true, enabled: Boolean(resolveVapidConfig(env)) },
+        { status: 201, headers: { 'Cache-Control': 'no-store' } }
+      )
+    );
+  }
+
+  // POST /api/push/unsubscribe
+  if (url.pathname === '/api/push/unsubscribe' && request.method === 'POST') {
+    const user = await authenticateRequest(request, env.DB);
+    if (!user) {
+      return respond(Response.json({ error: 'Sign in required.' }, { status: 401 }));
+    }
+    const parsed = await readBoundedJson<{ endpoint?: unknown }>(request, 1280);
+    if (!parsed.ok) {
+      return respond(Response.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const endpoint = typeof parsed.data.endpoint === 'string' ? parsed.data.endpoint.trim() : '';
+    if (endpoint) {
+      await env.DB.prepare(`DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?`)
+        .bind(endpoint, user.id)
+        .run();
+    } else {
+      await env.DB.prepare(`DELETE FROM push_subscriptions WHERE user_id = ?`).bind(user.id).run();
+    }
+    return respond(Response.json({ ok: true }));
+  }
+
   // POST /api/auth/register
   if (url.pathname === '/api/auth/register' && request.method === 'POST') {
     const rate = await consumeRateLimit(env, `auth-reg:${clientIp}`, 12);
@@ -1360,10 +1494,34 @@ export async function handleMessengerAndAuthRoutes(
         readAt: null,
       };
 
-      await pushHubEvent(env, peer.id, {
+      const deliveredCount = await pushHubEvent(env, peer.id, {
         type: kind === 'room_invite' ? 'dm:invite' : 'dm:message',
         message: outbound,
       });
+
+      if (kind === 'room_invite' && roomCode) {
+        schedulePush(
+          ctx,
+          dispatchPushToUsers(env.DB, env, [peer.id], {
+            title: `Squad Call · Room #${roomCode}`,
+            body: `${user.displayName} invited you — tap to join`,
+            url: `/?code=${roomCode}`,
+            tag: `jv-invite-${roomCode}`,
+          })
+        );
+      } else if (deliveredCount === 0 && shouldSendMessagePush(`dm:${convId}:${peer.id}`)) {
+        const preview =
+          kind === 'image' ? 'Sent a photo' : kind === 'voice' ? 'Sent a voice note' : (bodyText ?? '').slice(0, 90);
+        schedulePush(
+          ctx,
+          dispatchPushToUsers(env.DB, env, [peer.id], {
+            title: `@${user.username}`,
+            body: preview || 'New message on Jangamavaani',
+            url: '/?open=comms',
+            tag: `jv-dm-${convId}`,
+          })
+        );
+      }
 
       return respond(
         Response.json(
@@ -1475,5 +1633,5 @@ export async function handleMessengerAndAuthRoutes(
     return respond(Response.json({ reactions: myReactions }));
   }
 
-  return handleGroupRoutes(request, env, url, respond);
+  return handleGroupRoutes(request, env, url, respond, ctx);
 }

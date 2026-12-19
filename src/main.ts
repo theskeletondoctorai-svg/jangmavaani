@@ -79,6 +79,16 @@ const rtc: RoomRtcEngine = new RoomRtcEngine({
     }
     if (p.type === 'radio:sync') {
       void import('./ui/focus-panel').then((m) => m.handleFocusSyncPacket(p));
+      return;
+    }
+    if (p.type === 'dj:state') {
+      void import('./ui/dj-queue-ui').then((m) => m.receiveDjStatePacket(p));
+      return;
+    }
+    if (p.type === 'scoreboard:state') {
+      void getScoreboard().then(() =>
+        import('./ui/scoreboard').then((m) => m.receiveScoreboardPacket(p))
+      );
     }
   },
   onDataPacket: (m, p) => {
@@ -143,6 +153,23 @@ document
       }
     };
   });
+let scoreboardPromise: Promise<import('./ui/scoreboard').ScoreboardController> | undefined;
+const getScoreboard = async () => {
+  if (!scoreboardPromise) {
+    scoreboardPromise = import('./ui/scoreboard')
+      .then(({ ScoreboardController }) => new ScoreboardController(rtc, toast))
+      .catch((err) => {
+        scoreboardPromise = undefined;
+        throw err;
+      });
+  }
+  return scoreboardPromise;
+};
+document.getElementById('roomScoreboardBtn')?.addEventListener('click', () => {
+  synth.tap();
+  void getScoreboard().then((sb) => sb.open()).catch(() => toast('Could not open Scoreboard.'));
+});
+
 let pendingGermanMemory: Record<string,unknown> | undefined;
 let germanPromise: Promise<import('./ui/german').DeutschLabController> | undefined;
 const getGerman = async () => {
@@ -434,6 +461,8 @@ const room = new RoomUI(
     flowWaveCtrl?.setPaused(false);
     pings.clear();
     lobby.renderRecentRooms();
+    void import('./ui/dj-queue-ui').then((m) => m.resetDjClientState()).catch(() => {});
+    void import('./ui/scoreboard').then((m) => m.resetScoreboardClient()).catch(() => {});
     void thermalPromise?.then((t) => t.syncRoomState()).catch(() => {});
     void germanPromise?.then((g) => g.renderAll()).catch(() => {});
     void commsPromise?.then((c) => c.syncRoomPresence()).catch(() => {});
@@ -575,6 +604,7 @@ function availableCommands(): QuickCommand[] {
     {label:'Focus Radio & Sprint',hint:'Curated Lo-Fi YouTube radio, local MP3s & timer',run:()=>roomAction(()=>document.getElementById('openFocus')?.click())},
     {label:'Studio Mixer & Voice FX',hint:'0-150% peer levels & live mic Voice FX',run:()=>roomAction(()=>document.getElementById('openMixer')?.click())},
     {label:'Viral Meme Soundboard',hint:'Meme clips + custom uploader inside room',run:()=>roomAction(()=>document.getElementById('openSoundboard')?.click())},
+    {label:'Game Night Scoreboard',hint:'Live podium scores & Winner Recap Card',run:()=>roomAction(async()=>(await getScoreboard()).open())},
     {label:'Switch Chassis Finish',hint:'Titanium, Carbon, Blueprint or Gold',run:()=>document.querySelector<HTMLDialogElement>('#paletteDialog')?.showModal()},
     {label:'Customize Studio Modules',hint:'Toggle Deutsch Lab, 3D Chess & Thermal Booth',run:()=>document.querySelector<HTMLDialogElement>('#settingsDialog')?.showModal()},
     {
@@ -750,7 +780,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
     })
     .catch(() => {});
 }
-document.documentElement.dataset.appVersion = '7.0';
+document.documentElement.dataset.appVersion = '8.0';
 initStudioReveals();
 void initWeightedScroll();
 

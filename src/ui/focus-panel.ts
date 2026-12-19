@@ -2,6 +2,7 @@ import { FOCUS_STATIONS, FocusRadio } from '../audio/focus-radio';
 import type { RoomRtcEngine } from '../net/rtc';
 import { synth } from '../audio/synth';
 import { extractYouTubeId } from './watch';
+import { createDjQueuePanel } from './dj-queue-ui';
 import { button, element, field, panel } from './instrument-panel';
 
 const radio = new FocusRadio();
@@ -186,6 +187,9 @@ export function showFocus(rtc: RoomRtcEngine): void {
   };
 
   const unsubRadio = radio.onChange(refreshRadioUi);
+  const djPanel = createDjQueuePanel(rtc, 'radio', (msg) => {
+    statusPill.textContent = msg;
+  });
   const close = () => dialog.close();
   rtc.stage.addEventListener('change', tick);
   rtc.stage.addEventListener('leave', close);
@@ -193,6 +197,7 @@ export function showFocus(rtc: RoomRtcEngine): void {
   dialog.addEventListener('close', () => {
     clearTimeout(timer);
     unsubRadio();
+    djPanel.destroy();
     radio.attachDialogSlot(null);
     rtc.stage.removeEventListener('change', tick);
     rtc.stage.removeEventListener('leave', close);
@@ -204,6 +209,7 @@ export function showFocus(rtc: RoomRtcEngine): void {
     stationGrid,
     ytRow,
     playerSlot,
+    djPanel.el,
     fileInput,
     field('Radio Volume', volume),
     transport,

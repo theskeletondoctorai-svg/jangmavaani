@@ -29,6 +29,9 @@ export interface Env {
   TURN_USERNAME?: string;
   TURN_CREDENTIAL?: string;
   STUN_URL?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_JWK?: string;
+  VAPID_SUBJECT?: string;
 }
 
 async function callNvidiaAsh(
@@ -118,7 +121,7 @@ function buildLocalAshFallback(prompt: string, callsign: string, inRoom: boolean
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
 
@@ -224,7 +227,8 @@ export default {
       env,
       url,
       getClientIp(request),
-      respond
+      respond,
+      ctx
     );
     if (messengerRes) {
       return messengerRes;
@@ -659,6 +663,77 @@ export default {
           })
         );
       }
+
+      // Dynamic WhatsApp / Instagram Link Previews on GET /?code=XXXX via native HTMLRewriter
+      const rawCode = url.searchParams.get('code')?.trim() ?? '';
+      if (
+        request.method === 'GET' &&
+        (url.pathname === '/' || url.pathname === '/index.html') &&
+        /^\d{4}$/.test(rawCode) &&
+        assetRes.headers.get('content-type')?.includes('text/html')
+      ) {
+        let isActive = false;
+        try {
+          const stRes = await getRegistryStub(env).fetch(
+            `https://registry/status?code=${encodeURIComponent(rawCode)}`
+          );
+          if (stRes.ok) {
+            const st = (await stRes.json()) as { active?: boolean };
+            isActive = st.active === true;
+          }
+        } catch {
+          isActive = false;
+        }
+        const ogTitle = isActive
+          ? `Room #${rawCode} is live · Jangamavaani`
+          : `Join Room #${rawCode} · Jangamavaani`;
+        const ogDesc = isActive
+          ? 'Tap to join live voice, Watch Party DJ queue, meme soundboard & games — zero sign-up.'
+          : 'Open or join a private 4-digit voice, video, watch party & game studio in one tap.';
+        const ogUrl = `${url.origin}/?code=${rawCode}`;
+
+        const headers = new Headers(assetRes.headers);
+        headers.set('Cache-Control', 'no-store');
+        const baseRes = new Response(assetRes.body, { status: assetRes.status, headers });
+
+        if (typeof HTMLRewriter !== 'undefined') {
+          const rewritten = new HTMLRewriter()
+            .on('title', {
+              element(el) {
+                el.setInnerContent(ogTitle);
+              },
+            })
+            .on('meta[property="og:title"]', {
+              element(el) {
+                el.setAttribute('content', ogTitle);
+              },
+            })
+            .on('meta[property="og:description"]', {
+              element(el) {
+                el.setAttribute('content', ogDesc);
+              },
+            })
+            .on('meta[property="og:url"]', {
+              element(el) {
+                el.setAttribute('content', ogUrl);
+              },
+            })
+            .on('meta[name="twitter:title"]', {
+              element(el) {
+                el.setAttribute('content', ogTitle);
+              },
+            })
+            .on('meta[name="twitter:description"]', {
+              element(el) {
+                el.setAttribute('content', ogDesc);
+              },
+            })
+            .transform(baseRes);
+          return respond(rewritten);
+        }
+        return respond(baseRes);
+      }
+
       return respond(assetRes);
     } catch (err) {
       console.error('Worker request failure:', err instanceof Error ? err.name : 'Error');

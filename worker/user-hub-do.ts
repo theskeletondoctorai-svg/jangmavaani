@@ -117,21 +117,25 @@ export class UserHubDO extends DurableObject {
       const serialized = JSON.stringify(body.event);
       const map = this.socketsByUser();
       let delivered = 0;
+      const deliveredUserIds: string[] = [];
       const seen = new Set<string>();
       for (const rawId of body.targetUserIds.slice(0, 64)) {
         if (typeof rawId !== 'string' || seen.has(rawId)) continue;
         seen.add(rawId);
         const list = map.get(rawId) ?? [];
+        let sentToUser = false;
         for (const item of list) {
           try {
             item.ws.send(serialized);
             delivered++;
+            sentToUser = true;
           } catch {
             // Ignore closing sockets
           }
         }
+        if (sentToUser) deliveredUserIds.push(rawId);
       }
-      return Response.json({ delivered });
+      return Response.json({ delivered, deliveredUserIds });
     }
 
     if (url.pathname === '/push' && request.method === 'POST') {

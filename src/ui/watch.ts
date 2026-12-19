@@ -2,6 +2,7 @@ import { visibleInterval } from './visible-interval';
 import { synth } from '../audio/synth';
 import type { RoomRtcEngine } from '../net/rtc';
 import type { RoomMember } from '../types';
+import { createDjQueuePanel } from './dj-queue-ui';
 
 export interface WatchState {
   active: boolean;
@@ -78,10 +79,14 @@ export class WatchTogetherController {
     by: '',
   };
 
+  private djPanel: { el: HTMLElement; destroy: () => void } | null = null;
+
   constructor(rtc: RoomRtcEngine, onToast: (msg: string) => void) {
     this.rtc = rtc;
     this.onToast = onToast;
     this.wireControls();
+    this.djPanel = createDjQueuePanel(rtc, 'watch', onToast);
+    this.theaterEl.appendChild(this.djPanel.el);
   }
 
   private wireControls(): void {
@@ -168,7 +173,7 @@ export class WatchTogetherController {
     );
   }
 
-  private loadYouTube(videoId: string, broadcast: boolean, initialPos = 0, playing = true): void {
+  private loadYouTube(videoId: string, broadcast: boolean, initialPos = 0, playing = true, title?: string): void {
     this.cleanupMedia();
     this.theaterEl.classList.remove('hidden');
 
@@ -182,11 +187,12 @@ export class WatchTogetherController {
     this.stageWrap.replaceChildren(iframe);
     this.iframe = iframe;
 
+    const cleanTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 72) : `YouTube · ${videoId}`;
     this.state = {
       active: true,
       kind: 'youtube',
       videoId,
-      title: `YouTube · ${videoId}`,
+      title: cleanTitle,
       playing,
       positionSec: initialPos,
       updatedAt: Date.now(),
@@ -364,11 +370,17 @@ export class WatchTogetherController {
     if (kind === 'youtube') {
       const vid = extractYouTubeId(String(d.videoId ?? ''));
       if (!vid) return;
+      const remoteTitle =
+        typeof d.title === 'string' && d.title.trim() ? d.title.trim().slice(0, 72) : undefined;
       this.state.by = byName;
       if (!this.state.active || this.state.kind !== 'youtube' || this.state.videoId !== vid) {
-        this.loadYouTube(vid, false, targetPos, playing);
+        this.loadYouTube(vid, false, targetPos, playing, remoteTitle);
         this.onToast(isReplay ? `Resumed Watch Together · ${this.state.title}` : `${byName} started Watch Together.`);
         return;
+      }
+      if (remoteTitle && remoteTitle !== this.state.title && this.state.title === `YouTube · ${vid}`) {
+        this.state.title = remoteTitle;
+        this.updateUi();
       }
       const diff = Math.abs(this.currentPosition() - targetPos);
       if (diff > 1.8) {

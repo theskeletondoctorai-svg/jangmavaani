@@ -79,7 +79,7 @@ function buildSecurityHeaders(
       "font-src 'self'",
       "img-src 'self' data: blob:",
       "media-src 'self' blob: data:",
-      `connect-src 'self' ${PROD_ORIGIN} wss://jangamavaani.theskeletondoctorai.workers.dev${connectExtra}${publicSocket}`,
+      `connect-src 'self' ${PROD_ORIGIN} wss://jangamavaani.theskeletondoctorai.workers.dev https://www.youtube.com${connectExtra}${publicSocket}`,
       'frame-src https://www.youtube-nocookie.com',
       "worker-src 'self' blob:",
       "manifest-src 'self'",
