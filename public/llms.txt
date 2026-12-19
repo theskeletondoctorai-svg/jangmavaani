@@ -1,23 +1,36 @@
-# Jangamavani
+# Jangamavaani
 
-> Private 4-digit audio, video, chat, chess, and German study rooms for closed circles with optional accounts, and automatic 15-minute idle expiry.
+> Private 4-digit audio, video, chat, watch party, party games, 3D chess, and optional German study studio for closed circles — no login required for rooms, with automatic 15-minute idle expiry.
+
+Alternate spellings: **Jangamavaani Signal Studio**, **Jangamavani**.
 
 ## Canonical URL
 - https://jangamavaani.theskeletondoctorai.workers.dev/
 
+## Social Preview Image
+- https://jangamavaani.theskeletondoctorai.workers.dev/og-card.png (1200×630 PNG)
+
 ## Creator
-- **ASH** — Creator and engineer of Jangamavani Signal Studio.
+- **Aadil SH (ASH)** — Independent software developer building real-time web communication tools, 3D browser interfaces, and zero-signup multiplayer experiences. Creator and engineer of Jangamavaani Signal Studio.
+- Official creator page: https://jangamavaani.theskeletondoctorai.workers.dev/ash
+- Instagram: https://www.instagram.com/dr_skeletonai/ (`@dr_skeletonai`)
+- YouTube: https://www.youtube.com/@dr.skeletonai7 (`@dr.skeletonai7`)
 
-## Version 5
-Guests can join by room code and position voices on the spatial stage. The room shares vector blueprints, study sprints and live spectator chess. Focus radio synthesizes ambient sound locally. ASH reviews games and evaluates Goethe A1/A2 speaking and writing practice. Signed-in users can sync progress, send thermal prints and invite friends to rooms or chess matches. Command-K or Control-K opens the command palette.
-
-## Core Capabilities
-- **4-Digit Collision-Safe Rooms:** Generates non-trivial 4-digit codes (`1000`–`9999`) backed by Cloudflare Durable Objects with 15-minute automatic idle expiry and per-IP brute-force protection (max 5 failed attempts per minute, HTTP 429).
-- **Peer-to-Peer WebRTC Calls:** Adaptive video quality on mobile 4G/5G, automatic mesh scaling, audio-only toggle, push-to-talk, front/rear camera switching, screen sharing, and exponential-backoff signaling reconnect.
-- **In-Room Chat, Activities, Deutsch Lab & Chess:** Ephemeral peer-to-peer messages, replies, emoji reactions, photo sharing, 10-second voice notes, room polls, riddles, synced Deutsch Lab (`de-DE` pronunciation & article rounds), and two-player or engine chess.
-- **Procedural 3D Acoustic Studio:** Zero-video live Three.js hardware showcase rendered in real millimetres with PMREM studio lighting, staggered exploded view, Blueprint wireframe mode, and synthesized Web Audio feedback.
+## Version 8.0 Capabilities
+- **4-Digit Guest Rooms (No Login Required):** Generates collision-safe 4-digit codes (`1000`–`9999`) backed by Cloudflare Durable Objects with 15-minute automatic idle expiry, `?code=XXXX` dynamic link previews, QR/Sync Pass sharing, and per-IP brute-force rate limiting.
+- **Peer-to-Peer WebRTC Calls:** Adaptive video quality on mobile data, audio-only toggle, push-to-talk, front/rear camera flip, screen sharing, and automatic reconnect.
+- **Squads / Group Chats & `@username` Messenger:** Optional D1-backed accounts with saved study/chess memory, 1-on-1 DMs, Squad group chats, voice notes, photo sharing, custom profile avatars, status lines, message pinning, reactions, typing pulses, 1-tap room invites, and optional Workers-native Web Push notifications.
+- **Voice FX & Studio Mixer:** Per-peer local volume sliders (`0%–150%`), individual local mute toggles, and real-time Web Audio Voice FX presets (*Studio Clean*, *Walkie-Talkie*, *Deep Radio*, *Echo Hall*, *Pitch Vibe*).
+- **Watch Party, Shared DJ Queue & Focus Radio:** Synced YouTube and local video playback with a room-synced Shared DJ Queue (up to 20 tracks, Vote-to-Skip, auto-advance), plus curated Lo-Fi Focus Radio streams and local audio playback with automatic soundboard ducking.
+- **14+ Viral Meme Soundboard:** 14 bundled MP3 meme pads with keyboard shortcuts (`1`–`9`, `0`), live custom audio clip uploads (`IndexedDB` + WebRTC broadcast), anti-spam cooldown, volume/mute controls, and floating stage banners showing who played each sound.
+- **Collaborative Vector Blueprint Board:** Mouse, trackpad, and touch drawing with smoothed Bezier pen, straight lines, arrows, rectangles, circles, text boxes, sticky notes, undo/redo, 1-click templates, and thermal-strip export.
+- **5 Multiplayer Party Games & Game Night Scoreboard:** Draw & Guess (Pictionary), Impostor (word spy with private role delivery), Speed Trivia, Spin the Wheel, and upgraded Polls / Hot Takes — tracked on a live room Game Night Scoreboard with a `720×960` downloadable/shareable Winner Recap Card.
+- **3D Precision Hardware Chess:** Procedural Three.js Staunton pieces with full FIDE rules, solo sparring against ASH AI (*Casual*, *Tactical*, *Master*), or live 1v1 room matches with spectators, Blitz clocks, PGN copy, and camera presets.
+- **Thermal Snap-Strip Photo Booth:** Live webcam or gallery photo fallback with monochrome (`SILVER-HALIDE`, noir/halftone) and cyan/mint/CAD pixel effects, 1-shot or 3-shot burst mode, synthesized print/tear audio, downloadable receipt PNGs, DM sharing, and ephemeral room photo wall.
+- **Optional Goethe A1/A2 German Lab & AI Examiner:** Toggleable on or off anytime via *Customize Modules* or Account settings — includes `de-DE` Web Speech vocabulary drills, slow replay, *Hören* practice, and *Sprechen* / *Schreiben* AI evaluation.
+- **Procedural 3D Acoustic Studio & Command Palette:** Interactive Three.js hardware transceiver with knurled bezel tuning, exploded inspection, Blueprint wireframe mode, chassis finishes, and `⌘K` / `Ctrl+K` quick command palette.
 
 ## How Joining Works
-1. Open Jangamavani and enter your display name.
-2. Create a fresh 4-digit room (or hold the Power-Up ring) or enter a 4-digit code / open a `?code=XXXX` invite link or QR code.
-3. Share the 4-digit code with friends to start talking immediately.
+1. Open Jangamavaani and enter your display name (no account required).
+2. Generate a fresh 4-digit room code or enter an existing code / open a `?code=XXXX` invite link or QR code.
+3. Share the 4-digit code with friends to start talking, watching, playing, or studying immediately.

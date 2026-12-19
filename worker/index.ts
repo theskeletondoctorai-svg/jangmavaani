@@ -168,6 +168,36 @@ export default {
       );
     }
 
+    // Serve /ash and /ash/ directly as the standalone creator entity page (never fall back to SPA index.html)
+    if (
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      (url.pathname === '/ash' || url.pathname === '/ash/')
+    ) {
+      let ashRes = await env.ASSETS.fetch(new Request(`${url.origin}/ash/`, { method: 'GET' }));
+      if (ashRes.status >= 300 && ashRes.status < 400) {
+        const loc = ashRes.headers.get('location');
+        if (loc) {
+          ashRes = await env.ASSETS.fetch(
+            new Request(new URL(loc, url.origin).toString(), { method: 'GET' })
+          );
+        }
+      }
+      if (!ashRes.ok) {
+        ashRes = await env.ASSETS.fetch(new Request(`${url.origin}/ash/index.html`, { method: 'GET' }));
+      }
+      if (ashRes.ok && ashRes.headers.get('content-type')?.includes('text/html')) {
+        const headers = new Headers(ashRes.headers);
+        headers.set('Content-Type', 'text/html; charset=utf-8');
+        headers.set('Cache-Control', 'public, max-age=600');
+        return respond(
+          new Response(request.method === 'HEAD' ? null : ashRes.body, {
+            status: 200,
+            headers,
+          })
+        );
+      }
+    }
+
     // Serve /sitemap.xml and /robots.txt explicitly so SPA catch-all never overrides them
     if (request.method === 'GET' && url.pathname === '/sitemap.xml') {
       const xml = [
@@ -175,9 +205,15 @@ export default {
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
         '  <url>',
         '    <loc>https://jangamavaani.theskeletondoctorai.workers.dev/</loc>',
-        '    <lastmod>2026-12-02</lastmod>',
+        '    <lastmod>2026-12-20</lastmod>',
         '    <changefreq>weekly</changefreq>',
         '    <priority>1.0</priority>',
+        '  </url>',
+        '  <url>',
+        '    <loc>https://jangamavaani.theskeletondoctorai.workers.dev/ash</loc>',
+        '    <lastmod>2026-12-20</lastmod>',
+        '    <changefreq>monthly</changefreq>',
+        '    <priority>0.9</priority>',
         '  </url>',
         '</urlset>',
       ].join('\n');
