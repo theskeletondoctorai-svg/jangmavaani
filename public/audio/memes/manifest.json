@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "pads": [
+    { "id": "faaah", "label": "Faaah", "emoji": "😤", "key": "1", "file": "/audio/memes/faaah.mp3" },
+    { "id": "vine-boom", "label": "Vine Boom", "emoji": "💣", "key": "2", "file": "/audio/memes/vine-boom.mp3" },
+    { "id": "what", "label": "What?!", "emoji": "🤨", "key": "3", "file": "/audio/memes/what.mp3" },
+    { "id": "anime-wow", "label": "Anime Wow", "emoji": "✨", "key": "4", "file": "/audio/memes/anime-wow.mp3" },
+    { "id": "dun-dun-dun", "label": "Dun Dun Dun", "emoji": "⚡", "key": "5", "file": "/audio/memes/dun-dun-dun.mp3" },
+    { "id": "sad-violin", "label": "Sad Violin", "emoji": "🎻", "key": "6", "file": "/audio/memes/sad-violin.mp3" },
+    { "id": "nuagghhhh-scream", "label": "Nuagghhhh!", "emoji": "😱", "key": "7", "file": "/audio/memes/nuagghhhh-scream.mp3" },
+    { "id": "are-baap-re-yaad-aya", "label": "Are Baap Re", "emoji": "🫣", "key": "8", "file": "/audio/memes/are-baap-re-yaad-aya.mp3" },
+    { "id": "bulla", "label": "Bulla", "emoji": "🔥", "key": "9", "file": "/audio/memes/bulla.mp3" },
+    { "id": "eh-eh-eh", "label": "Eh Eh Eh", "emoji": "🚨", "key": "0", "file": "/audio/memes/eh-eh-eh.mp3" },
+    { "id": "depression-indian", "label": "Sad Desi", "emoji": "🫠", "key": "-", "file": "/audio/memes/depression-indian.mp3" },
+    { "id": "for-i-am-doom", "label": "For I Am Doom", "emoji": "💀", "key": "=", "file": "/audio/memes/for-i-am-doom.mp3" },
+    { "id": "hamma-hamma", "label": "Hamma Hamma", "emoji": "🥁", "key": "[", "file": "/audio/memes/hamma-hamma.mp3" },
+    { "id": "67", "label": "67", "emoji": "🎱", "key": "]", "file": "/audio/memes/67.mp3" }
+  ]
+}

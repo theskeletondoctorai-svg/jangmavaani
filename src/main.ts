@@ -1,0 +1,798 @@
+import './styles/instruments.css';
+import type { QuickCommand } from './ui/command-palette';
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/jetbrains-mono';
+import './styles/main.css';
+import './styles/studio.css';
+import { synth } from './audio/synth';
+import { speakWithAshSettings } from './audio/ash-voice';
+import { setProgressUser } from './net/progress-sync';
+import { fetchMe, saveUserMemory, type AuthUserProfile } from './net/comms-api';
+import {
+  applyModulesToDom,
+  dismissModulesHint,
+  getStudioModules,
+  isModulesHintDismissed,
+  setStudioModules,
+  subscribeStudioModules,
+  type StudioModules,
+} from './ui/modules';
+import { RoomRtcEngine } from './net/rtc';
+import { LobbyUI } from './ui/lobby';
+import { RoomUI } from './ui/room';
+import { sonar } from './ui/sonar';
+import { setupStudio } from './ui/studio';
+import { initStudioReveals, initWeightedScroll } from './ui/motion';
+
+function toast(message: string) {
+  const el = document.getElementById('toast')!;
+  el.textContent = message;
+  el.classList.remove('hidden');
+  setTimeout(() => {
+    if (el.textContent === message) el.classList.add('hidden');
+  }, 2800);
+}
+let studio: ReturnType<typeof setupStudio>;
+let lobby: LobbyUI;
+const pings = new Map<string, number>();
+const rtc: RoomRtcEngine = new RoomRtcEngine({
+  onStatusChange: (s, l) => room.setStatus(s, l),
+  onMembersChange: () => {
+    room.renderPeople();
+    rtc.stage.dispatchEvent(new Event('members'));
+    void thermalPromise?.then((t) => t.syncRoomState()).catch(() => {});
+    void ashPromise?.then((a) => a.syncTelemetry()).catch(() => {});
+  },
+  onRemoteStream: (m, s) => room.attachRemoteStream(m, s),
+  onSpeakingChange: (i, s) => room.setSpeaking(i, s),
+  onWsPacket: (p) => {
+    rtc.stage.receive(p);
+    if (p.type === 'deutsch') {
+      const fromId = typeof p.from === 'string' ? p.from : 'peer';
+      const fromName = typeof p.fromName === 'string' ? p.fromName : 'Peer';
+      void getGerman().then((g) => g.handleRoomPacket(fromId, fromName, p));
+      return;
+    }
+    if (p.type === 'thermal' || p.type === 'thermal-wall') {
+      if (p.type === 'thermal-wall' && Array.isArray(p.strips)) {
+        pendingThermalWall = p.strips;
+        if (!thermalPromise) return;
+      }
+      void getThermal().then((t) => t.handleRoomPacket(p));
+      return;
+    }
+    if (p.type === 'chess') {
+      room.handleChessWsPacket(p);
+      return;
+    }
+    if (p.type === 'room-chat' || p.type === 'room-chat-ack' || p.type === 'room-chat-history') {
+      room.handleChatWsPacket(p);
+      return;
+    }
+    if (p.type === 'watch') {
+      room.handleWatchWsPacket(p);
+      return;
+    }
+    if (typeof p.type === 'string' && p.type.startsWith('activity:')) {
+      room.handleActivityWsPacket(p);
+      return;
+    }
+    if (p.type === 'radio:sync') {
+      void import('./ui/focus-panel').then((m) => m.handleFocusSyncPacket(p));
+      return;
+    }
+    if (p.type === 'dj:state') {
+      void import('./ui/dj-queue-ui').then((m) => m.receiveDjStatePacket(p));
+      return;
+    }
+    if (p.type === 'scoreboard:state') {
+      void getScoreboard().then(() =>
+        import('./ui/scoreboard').then((m) => m.receiveScoreboardPacket(p))
+      );
+    }
+  },
+  onDataPacket: (m, p) => {
+    if (p.t !== 'tap-ping') {
+      room.handleDataPacket(m, p);
+      return;
+    }
+    const now = performance.now();
+    if (
+      !rtc.joined ||
+      typeof p.x !== 'number' ||
+      typeof p.y !== 'number' ||
+      !Number.isFinite(p.x) ||
+      !Number.isFinite(p.y) ||
+      p.x < 0 ||
+      p.x > 1 ||
+      p.y < 0 ||
+      p.y > 1 ||
+      now - (pings.get(m.peerId) ?? -Infinity) < 350
+    )
+      return;
+    pings.set(m.peerId, now);
+    studio.ping(m.name, p.x, p.y);
+  },
+  onSystemMessage: (t) => room.addSystemMessage(t),
+  onNotice: (t) => (rtc.joined ? room.setNotice(t) : toast(t)),
+  onPreviewUpdate: () => lobby.syncPreview(),
+  onControlsSync: () => {
+    lobby.syncPreview();
+    room.syncControls();
+  },
+});
+let pendingThermalWall: unknown[] | null = null;
+let thermalPromise: Promise<import('./ui/thermal-booth').ThermalBoothController> | undefined;
+const getThermal = async () => {
+  if (!thermalPromise) {
+    thermalPromise = import('./ui/thermal-booth')
+      .then(({ ThermalBoothController }) => {
+        const ctrl = new ThermalBoothController(rtc, toast);
+        if (pendingThermalWall) {
+          ctrl.handleRoomPacket({ type: 'thermal-wall', strips: pendingThermalWall });
+          pendingThermalWall = null;
+        }
+        return ctrl;
+      })
+      .catch((err) => {
+        thermalPromise = undefined;
+        throw err;
+      });
+  }
+  return thermalPromise;
+};
+document
+  .querySelectorAll<HTMLButtonElement>('[data-open-thermal]')
+  .forEach((button) => {
+    button.onclick = async () => {
+      synth.tap();
+      try {
+        (await getThermal()).open();
+      } catch {
+        toast('Could not open Thermal Snap-Strip. Please try again.');
+      }
+    };
+  });
+let scoreboardPromise: Promise<import('./ui/scoreboard').ScoreboardController> | undefined;
+const getScoreboard = async () => {
+  if (!scoreboardPromise) {
+    scoreboardPromise = import('./ui/scoreboard')
+      .then(({ ScoreboardController }) => new ScoreboardController(rtc, toast))
+      .catch((err) => {
+        scoreboardPromise = undefined;
+        throw err;
+      });
+  }
+  return scoreboardPromise;
+};
+document.getElementById('roomScoreboardBtn')?.addEventListener('click', () => {
+  synth.tap();
+  void getScoreboard().then((sb) => sb.open()).catch(() => toast('Could not open Scoreboard.'));
+});
+
+let pendingGermanMemory: Record<string,unknown> | undefined;
+let germanPromise: Promise<import('./ui/german').DeutschLabController> | undefined;
+const getGerman = async () => {
+  if (!germanPromise) {
+    germanPromise = import('./ui/german')
+       .then(({ DeutschLabController }) => {
+        const lab = new DeutschLabController(rtc,toast);
+        if (pendingGermanMemory) lab.hydrateFromMemory(pendingGermanMemory);
+        pendingGermanMemory=undefined;
+        return lab;
+      })
+      .catch((err) => {
+        germanPromise = undefined;
+        throw err;
+      });
+  }
+  return germanPromise;
+};
+
+let commsPromise: Promise<import('./ui/comms-drawer').CommsDrawerController> | undefined;
+const commsTriggerBtn = document.getElementById('commsTrigger') as HTMLButtonElement | null;
+const commsTriggerLabel = document.getElementById('commsTriggerLabel');
+const commsUnreadBadge = document.getElementById('commsUnreadBadge');
+
+let currentUserId: string | null = null;
+function updateCommsHud(user: AuthUserProfile | null, unreadTotal: number): void {
+  currentUserId = user?.id ?? null;
+  setProgressUser(currentUserId);
+  if (commsTriggerLabel) {
+    commsTriggerLabel.textContent = user ? `@${user.username}` : 'Sign In';
+  }
+  commsTriggerBtn?.classList.toggle('is-signed-in', Boolean(user));
+  if (commsUnreadBadge) {
+    commsUnreadBadge.textContent = unreadTotal > 99 ? '99+' : String(unreadTotal);
+    commsUnreadBadge.classList.toggle('hidden', !user || unreadTotal <= 0);
+  }
+}
+
+// Initialize Studio Modules toggles immediately (zero flicker, no reload needed)
+applyModulesToDom(getStudioModules());
+const modulesHintBar = document.getElementById('modulesHintBar');
+if (modulesHintBar && isModulesHintDismissed()) {
+  modulesHintBar.classList.add('hidden');
+}
+document.getElementById('modulesHintOpen')?.addEventListener('click', () => {
+  synth.tap();
+  const dlg = document.getElementById('settingsDialog') as HTMLDialogElement | null;
+  if (dlg && !dlg.open) dlg.showModal();
+  window.setTimeout(() => {
+    document.getElementById('settingsModulesSection')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 60);
+});
+document.getElementById('modulesHintDismiss')?.addEventListener('click', () => {
+  dismissModulesHint();
+  modulesHintBar?.classList.add('hidden');
+});
+
+const bindModuleToggle = (id: string, key: keyof StudioModules) => {
+  const box = document.getElementById(id) as HTMLInputElement | null;
+  if (!box) return;
+  box.addEventListener('change', () => {
+    const next = setStudioModules({ [key]: box.checked });
+    if (currentUserId) {
+      void saveUserMemory({ preferences: { modules: next } }, currentUserId).catch(() => {});
+    }
+    toast(
+      key === 'german'
+        ? (next.german ? 'Deutsch Lab enabled.' : 'Deutsch Lab hidden.')
+        : key === 'chess'
+          ? (next.chess ? '3D Chess enabled.' : '3D Chess hidden.')
+          : (next.thermal ? 'Thermal Booth enabled.' : 'Thermal Booth hidden.')
+    );
+  });
+};
+bindModuleToggle('modToggleGerman', 'german');
+bindModuleToggle('modToggleChess', 'chess');
+bindModuleToggle('modToggleThermal', 'thermal');
+subscribeStudioModules((mods) => applyModulesToDom(mods));
+
+const getComms = async () => {
+  if (!commsPromise) {
+    commsPromise = import('./ui/comms-drawer')
+      .then(({ CommsDrawerController }) =>
+        new CommsDrawerController({
+          ensureRoom: async () => {
+            if (!rtc.joined) {
+              const name = document.querySelector<HTMLInputElement>('#name');
+              if (name && !name.value.trim()) name.value = commsTriggerLabel?.textContent?.replace(/^@/, '') || 'Friend';
+              await lobby.createAndEnterRoom();
+            }
+            if (!rtc.joined || !rtc.code) throw Error('Could not open a room. Try again.');
+            return rtc.code;
+          },
+          getRoomCode: () => (rtc.joined && rtc.code ? rtc.code : null),
+          joinRoomCode: async (code) => {
+            if (rtc.joined) room.leave();
+            await lobby.joinRoom(code);
+          },
+          onAuthChange: (user, _memory, unreadTotal) => updateCommsHud(user, unreadTotal),
+          onSyncDeutschMemory: (german) => {
+            pendingGermanMemory = german;
+            void germanPromise?.then(g => g.hydrateFromMemory(german)).catch(()=>{});
+          },
+          toast,
+        })
+      )
+      .catch((err) => {
+        commsPromise = undefined;
+        throw err;
+      });
+  }
+  return commsPromise;
+};
+
+commsTriggerBtn?.addEventListener('click', () => {
+  synth.tap();
+  void getComms()
+    .then((c) => c.open())
+    .catch(() => toast('Could not open Messenger right now.'));
+});
+
+void fetchMe()
+  .then(async (me) => {
+    setProgressUser(me.user?.id ?? null);
+    if (me.user) {
+      updateCommsHud(me.user, 0);
+      const c = await getComms();
+      await c.bootstrap(me);
+    }
+  })
+  .catch(() => {});
+document
+  .querySelectorAll<HTMLButtonElement>('[data-open-deutsch]')
+  .forEach((button) => {
+    button.onclick = async () => {
+      synth.tap();
+      try {
+        (await getGerman()).open();
+      } catch {
+        toast('Could not open Deutsch Lab. Please try again.');
+      }
+    };
+  });
+document
+  .querySelectorAll<HTMLButtonElement>('[data-open-chess]')
+  .forEach((button) => {
+    button.onclick = () => {
+      synth.tap();
+      document.getElementById('openChess')?.click();
+    };
+  });
+document
+  .querySelectorAll<HTMLButtonElement>('[data-open-examiner]')
+  .forEach((button) => {
+    button.onclick = async () => {
+      synth.tap();
+      try {
+        (await getGerman()).open('examiner');
+      } catch {
+        toast('Could not open Goethe AI Examiner. Please try again.');
+      }
+    };
+  });
+
+let ashWakeGreetingText = '';
+let ashPromise: Promise<import('./ui/ash').AshController> | undefined;
+const ashFabTimer = document.getElementById('ashFabTimer');
+const getAsh = async () => {
+  if (!ashPromise) {
+    ashPromise = import('./ui/ash')
+      .then(({ AshController }) =>
+        new AshController(
+          {
+            rtc,
+            toast,
+            getCallsign: () =>
+              (document.getElementById('name') as HTMLInputElement | null)?.value.trim() ||
+              rtc.name ||
+              'Operator',
+            createRoom: () => lobby.createAndEnterRoom(),
+            joinCode: (code) => lobby.joinRoom(code),
+            toggleBlueprint: () => {
+              studio.toggleBlueprint();
+            },
+            toggleSound: () => sound.click(),
+            openThermalBooth: () => {
+              document.querySelector<HTMLButtonElement>('[data-open-thermal]')?.click();
+            },
+            openComms: () => {
+              void getComms().then((c) => c.open('friends'));
+            },
+            openDeutsch: async (tab) => {
+              (await getGerman()).open(tab);
+            },
+            openChess: () => document.getElementById('openChess')?.click(),
+            openWatch: () => document.getElementById('openWatch')?.click(),
+            openSoundboard: () => document.getElementById('openSoundboard')?.click(),
+            openInvite: () => room.openInviteDialog(),
+            openActivities: () => document.getElementById('activitiesBtn')?.click(),
+            testMic: () => document.getElementById('micTestQuick')?.click(),
+            setFinish: (fin) => {
+              document
+                .querySelector<HTMLButtonElement>(`[data-finish="${fin}"]`)
+                ?.click();
+            },
+            onTimerTick: (txt) => {
+              if (!ashFabTimer) return;
+              ashFabTimer.textContent = txt ?? '';
+              ashFabTimer.classList.toggle('hidden', !txt);
+            },
+          },
+          ashWakeGreetingText || undefined
+        )
+      )
+      .catch((err) => {
+        ashPromise = undefined;
+        throw err;
+      });
+  }
+  return ashPromise;
+};
+
+const ashWakeEl = document.getElementById('ashWake');
+const ashWakeOpen = document.getElementById('ashWakeOpen');
+document.getElementById('ashWakeClose')?.addEventListener('click', () => {
+  ashWakeEl?.classList.add('hidden');
+});
+ashWakeOpen?.addEventListener('click', () => {
+  synth.tap();
+  ashWakeEl?.classList.add('hidden');
+  void getAsh().then((a) => a.open());
+});
+document.getElementById('ashFab')?.addEventListener('click', () => {
+  synth.tap();
+  ashWakeEl?.classList.add('hidden');
+  void getAsh()
+    .then((a) => a.open())
+    .catch(() => toast('Could not open ASH assistant.'));
+});
+
+// Jarvis-inspired ASH arrival greeting on first interaction in session
+let ashGreeted = false;
+const wakeAshOnFirstGesture = () => {
+  if (ashGreeted) return;
+  ashGreeted = true;
+  window.removeEventListener('pointerdown', wakeAshOnFirstGesture);
+  window.removeEventListener('keydown', wakeAshOnFirstGesture);
+  void synth.unlock().then(() => {
+    const hr = new Date().getHours();
+    const part = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    const rawName =
+      (document.getElementById('name') as HTMLInputElement | null)?.value.trim() ||
+      (() => {
+        try {
+          return localStorage.getItem('jv.name')?.trim() || '';
+        } catch {
+          return '';
+        }
+      })();
+    const name = rawName || 'Operator';
+    const germanOn = getStudioModules().german;
+    ashWakeGreetingText = rtc.joined
+      ? `${part}, ${name}. ASH online inside room telemetry.`
+      : germanOn
+        ? `${part}, ${name}. ASH online. Studio calibrated — tap to ask or start Day 1 German.`
+        : `${part}, ${name}. ASH online. Signal Studio ready — launch a room, squad chat, or hangout game.`;
+
+    if (ashWakeEl && ashWakeOpen) {
+      ashWakeOpen.textContent = ashWakeGreetingText;
+      ashWakeEl.classList.remove('hidden');
+      window.setTimeout(() => ashWakeEl.classList.add('hidden'), 6800);
+    }
+
+    synth.ashBoot();
+    if (synth.isEnabled()) {
+      speakWithAshSettings(ashWakeGreetingText);
+    }
+  });
+};
+window.addEventListener('pointerdown', wakeAshOnFirstGesture, { passive: true });
+window.addEventListener('keydown', wakeAshOnFirstGesture, { passive: true });
+const room = new RoomUI(
+  rtc,
+  toast,
+  () => {
+    pendingThermalWall = null;
+    room.resetChessOnLeave();
+    studio.setLive(false);
+    flowWaveCtrl?.setPaused(false);
+    pings.clear();
+    lobby.renderRecentRooms();
+    void import('./ui/dj-queue-ui').then((m) => m.resetDjClientState()).catch(() => {});
+    void import('./ui/scoreboard').then((m) => m.resetScoreboardClient()).catch(() => {});
+    void thermalPromise?.then((t) => t.syncRoomState()).catch(() => {});
+    void germanPromise?.then((g) => g.renderAll()).catch(() => {});
+    void commsPromise?.then((c) => c.syncRoomPresence()).catch(() => {});
+  },
+  (member, packet) => {
+    void getGerman().then((g) => g.handleRoomPacket(member.peerId, member.name, packet));
+  },
+  (chessActive) => {
+    studio.setPaused(chessActive);
+    flowWaveCtrl?.setPaused(chessActive || rtc.joined);
+  },
+  () => {
+    void getComms().then((c) => c.open('friends'));
+  }
+);
+lobby = new LobbyUI(rtc, room, toast, () => {
+  studio.setLive(true);
+  flowWaveCtrl?.setPaused(true);
+  void commsPromise?.then((c) => c.syncRoomPresence()).catch(() => {});
+});
+studio = setupStudio(lobby, rtc, toast);
+let flowWaveCtrl: import('./three/flow-wave').FlowWaveController | null = null;
+let flowWavePromise: Promise<import('./three/flow-wave').FlowWaveController | null> | undefined;
+const initFlowWave = () => {
+  if (!flowWavePromise) {
+    const fc = document.getElementById('flow-canvas');
+    if (!(fc instanceof HTMLCanvasElement)) return Promise.resolve(null);
+    flowWavePromise = import('./three/flow-wave')
+      .then(({ createFlowWave }) => {
+        flowWaveCtrl = createFlowWave(fc);
+        if (flowWaveCtrl) {
+          flowWaveCtrl.setPaused(rtc.joined);
+          studio.onSpectrum((bass, high) => flowWaveCtrl?.setAudioPulse(bass, high));
+        }
+        return flowWaveCtrl;
+      })
+      .catch(() => null);
+  }
+  return flowWavePromise;
+};
+document.addEventListener('studio:overclock', () => {
+  flowWaveCtrl?.setOverclock(document.documentElement.dataset.overclock === 'on');
+});
+window.requestAnimationFrame(() => {
+  window.setTimeout(() => void initFlowWave(), 90);
+});
+let lastPing = -Infinity;
+const ping = (e: MouseEvent) => {
+  if (!rtc.joined || performance.now() - lastPing < 400) return;
+  const x = e.detail ? e.clientX / innerWidth : 0.5,
+    y = e.detail ? e.clientY / innerHeight : 0.5;
+  const delivered = rtc.broadcast({ t: 'tap-ping', x, y });
+  if (!delivered) {
+    toast('A peer needs to connect before you can ping.');
+    return;
+  }
+  lastPing = performance.now();
+  sonar(x * innerWidth, y * innerHeight);
+  toast('Ping sent');
+};
+document.getElementById('pingButton')!.addEventListener('click', ping);
+document.getElementById('stage')!.addEventListener('click', (e) => {
+  if (
+    !(e.target as HTMLElement).closest(
+      'button,input,a,video[controls],audio[controls],#watchTheater,[role="button"]'
+    )
+  )
+    ping(e);
+});
+const sound = document.getElementById('soundToggle')!;
+const soundUI = () => {
+  sound.setAttribute('aria-pressed', String(synth.isEnabled()));
+  document
+    .getElementById('soundIconUse')!
+    .setAttribute('href', synth.isEnabled() ? '#i-speaker' : '#i-speaker-off');
+};
+soundUI();
+sound.onclick = () => {
+  const box = document.querySelector<HTMLInputElement>('#sounds')!;
+  box.checked = !synth.isEnabled();
+  box.dispatchEvent(new Event('change'));
+  soundUI();
+};
+document.addEventListener('pointerdown', () => void synth.unlock(), {
+  once: true,
+  passive: true,
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    toggleCommandPalette();
+    return;
+  }
+  if (
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    /INPUT|TEXTAREA|SELECT/.test((e.target as Element).tagName) ||
+    document.querySelector('dialog[open]')
+  )
+    return;
+  if (e.key.toLowerCase() === 'j') {
+    e.preventDefault();
+    ashWakeEl?.classList.add('hidden');
+    void getAsh().then((a) => a.open());
+    return;
+  }
+  if (e.key.toLowerCase() === 'b' && !rtc.joined) studio.toggleBlueprint();
+  if (e.key.toLowerCase() === 's' && !rtc.joined) sound.click();
+  if (e.key === '?')
+    document.querySelector<HTMLDialogElement>('#helpDialog')!.showModal();
+  if (rtc.joined && e.key === 'm') void rtc.setMicrophone(!rtc.micOn);
+  if (rtc.joined && e.key === 'v') void rtc.setCamera(!rtc.camOn);
+});
+
+// ⌘K Quick Command Palette
+let palette: Promise<() => void> | undefined;
+function toggleCommandPalette() {
+  palette ??= import('./ui/command-palette').then(m => m.makePalette(availableCommands,toast));
+  void palette.then(toggle=>toggle()).catch(()=>{palette=undefined;toast('Command palette unavailable.');});
+}
+document.getElementById('openCmdBtn')?.addEventListener('click',toggleCommandPalette);
+async function roomAction(action:()=>void | Promise<void>) {
+  if (!rtc.joined) await lobby.createAndEnterRoom();
+  if (rtc.joined) await action();
+}
+function availableCommands(): QuickCommand[] {
+  const mods = getStudioModules();
+  const list: QuickCommand[] = [];
+  if (mods.german) {
+    list.push({label:'Goethe A1/A2 AI Examiner',hint:'Sprechen and Schreiben',run:async()=>(await getGerman()).open('examiner')});
+  }
+  if (mods.chess) {
+    list.push({label:'3D Hardware Chess',hint:'Play or spectate',run:()=>document.getElementById('openChess')?.click()});
+  }
+  list.push(
+    {label:'Watch Party',hint:'Watch together in a room',run:()=>roomAction(()=>document.getElementById('openWatch')?.click())},
+    {label:'Blueprint Whiteboard',hint:'Smart shapes, text, sticky notes & Thermal Print',run:()=>roomAction(()=>document.getElementById('openBoard')?.click())},
+    {label:'Focus Radio & Sprint',hint:'Curated Lo-Fi YouTube radio, local MP3s & timer',run:()=>roomAction(()=>document.getElementById('openFocus')?.click())},
+    {label:'Studio Mixer & Voice FX',hint:'0-150% peer levels & live mic Voice FX',run:()=>roomAction(()=>document.getElementById('openMixer')?.click())},
+    {label:'Viral Meme Soundboard',hint:'Meme clips + custom uploader inside room',run:()=>roomAction(()=>document.getElementById('openSoundboard')?.click())},
+    {label:'Game Night Scoreboard',hint:'Live podium scores & Winner Recap Card',run:()=>roomAction(async()=>(await getScoreboard()).open())},
+    {label:'Switch Chassis Finish',hint:'Titanium, Carbon, Blueprint or Gold',run:()=>document.querySelector<HTMLDialogElement>('#paletteDialog')?.showModal()},
+    {label:'Customize Studio Modules',hint:'Toggle Deutsch Lab, 3D Chess & Thermal Booth',run:()=>document.querySelector<HTMLDialogElement>('#settingsDialog')?.showModal()},
+    {
+      label: 'Account, Squads & @username Messenger',
+      hint: 'Sign in, group chats, voice notes, avatars & invites',
+      run: async () => (await getComms()).open(),
+    },
+    {
+      label: 'ASH · Studio AI Assistant',
+      hint: mods.german ? 'Voice/text companion for tasks, timers & German' : 'Voice/text companion for rooms, timers & studio commands',
+      shortcut: 'J',
+      run: async () => (await getAsh()).open(),
+    }
+  );
+  if (mods.german) {
+    list.push(
+      {
+        label: 'Deutsch Lab · Day 1 German & Voice',
+        hint: rtc.joined ? 'Start from zero with room peers' : 'Day 1 survival phrases + phonetics',
+        run: async () => (await getGerman()).open('pronounce'),
+      },
+      {
+        label: 'Deutsch Lab · Der/Die/Das Blitz',
+        hint: 'Article matching with gender rule clues',
+        run: async () => (await getGerman()).open('blitz'),
+      },
+      {
+        label: 'Deutsch Lab · 2-Person Roleplay Prompts',
+        hint: 'Partner A & B scripts + vocab chips',
+        run: async () => (await getGerman()).open('prompts'),
+      },
+      {
+        label: 'Deutsch Lab · Progress Vault',
+        hint: 'Missed words & spaced-repetition queue',
+        run: async () => (await getGerman()).open('vault'),
+      }
+    );
+  }
+  if (mods.thermal) {
+    list.push({
+      label: 'Thermal Snap-Strip · B&W Camera Booth',
+      hint: '6 monochrome effects, burst strip & ephemeral room wall',
+      run: async () => (await getThermal()).open(),
+    });
+  }
+  list.push(
+    {
+      label: synth.isEnabled() ? 'Mute interface audio' : 'Enable interface audio',
+      hint: 'Web Audio detents & chimes',
+      shortcut: 'S',
+      run: () => sound.click(),
+    },
+    {
+      label: 'Open Field Guide & Shortcuts',
+      hint: 'Help & studio manual',
+      shortcut: '?',
+      run: () => document.querySelector<HTMLDialogElement>('#helpDialog')?.showModal(),
+    }
+  );
+  if (!rtc.joined) {
+    list.push(
+      {
+        label: 'Create 4-Digit Room',
+        hint: 'Allocate a fresh frequency',
+        run: () => lobby.createAndEnterRoom(),
+      },
+      {
+        label: 'Blueprint Camera Mode',
+        hint: 'X-ray CAD mesh mode',
+        shortcut: 'B',
+        run: () => studio.toggleBlueprint(),
+      },
+      {
+        label: flowWaveCtrl?.isEnabled() === false ? 'Enable Flow Wave Backdrop' : 'Pause Flow Wave Backdrop',
+        hint: 'Obsidian / Cyan / Mint particle waves',
+        run: async () => {
+          const fw = await initFlowWave();
+          if (!fw) {
+            toast('Flow Wave paused on low-power / reduced-motion device.');
+            return;
+          }
+          const next = !fw.isEnabled();
+          fw.setEnabled(next);
+          toast(next ? 'Flow Wave cyan/mint aura enabled' : 'Flow Wave paused');
+        },
+      }
+    );
+  } else {
+    list.push(
+      {
+        label: rtc.micOn ? 'Mute microphone' : 'Unmute microphone',
+        hint: 'Live call audio toggle',
+        shortcut: 'M',
+        run: () => void rtc.setMicrophone(!rtc.micOn),
+      },
+      {
+        label: rtc.camOn ? 'Turn camera off' : 'Turn camera on',
+        hint: 'Live call video toggle',
+        shortcut: 'V',
+        run: () => void rtc.setCamera(!rtc.camOn),
+      },
+      {
+        label: 'Invite friends to room',
+        hint: 'Open 4-digit code & QR Sync Pass',
+        run: () => room.openInviteDialog(),
+      }
+    );
+  }
+  return list;
+}
+
+window.addEventListener('online', () => rtc.onOnline());
+window.addEventListener('offline', () => rtc.onOffline());
+window.addEventListener('pagehide', () => rtc.leave());
+let install: (Event & { prompt(): Promise<void>; userChoice?: Promise<{ outcome: string }> }) | null = null;
+const installBtn = document.querySelector<HTMLButtonElement>('#installApp')!;
+const installMobileBtn = document.getElementById('installMobileBtn') as HTMLButtonElement | null;
+const installHelpBtn = document.getElementById('installHelpBtn') as HTMLButtonElement | null;
+const isStandalone = () =>
+  window.matchMedia('(display-mode: standalone)').matches ||
+  (navigator as unknown as { standalone?: boolean }).standalone === true;
+
+const triggerAppInstall = async () => {
+  synth.tap();
+  if (isStandalone()) {
+    toast('Jangamavaani App is already installed & auto-updating.');
+    return;
+  }
+  if (install) {
+    await install.prompt();
+    await install.userChoice?.catch(() => {});
+    install = null;
+    installBtn.hidden = true;
+    return;
+  }
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    toast('In Safari: tap Share (↑) → Add to Home Screen.');
+  } else {
+    toast('In Chrome: tap ⋮ Menu → Install app (no APK warning).');
+  }
+};
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  install = e as typeof install & Event & { prompt(): Promise<void> };
+  installBtn.hidden = false;
+  if (installMobileBtn) installMobileBtn.textContent = 'Install App (1-Tap)';
+});
+window.addEventListener('appinstalled', () => {
+  install = null;
+  installBtn.hidden = true;
+  if (installMobileBtn) installMobileBtn.textContent = 'App Installed';
+  toast('Jangamavaani installed! Updates arrive automatically.');
+});
+installBtn.onclick = () => void triggerAppInstall();
+installMobileBtn?.addEventListener('click', () => void triggerAppInstall());
+installHelpBtn?.addEventListener('click', () => void triggerAppInstall());
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing || rtc.joined) return;
+    refreshing = true;
+    window.location.reload();
+  });
+  navigator.serviceWorker
+    .register('/sw.js')
+    .then((reg) => {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) void reg.update().catch(() => {});
+      });
+    })
+    .catch(() => {});
+}
+document.documentElement.dataset.appVersion = '8.0';
+initStudioReveals();
+void initWeightedScroll();
+
+const openParam = new URLSearchParams(window.location.search).get('open')?.toLowerCase();
+if (openParam) {
+  window.setTimeout(() => {
+    if (rtc.joined) return;
+    if (openParam === 'chess') document.getElementById('openChess')?.click();
+    else if (openParam === 'deutsch' || openParam === 'german') void getGerman().then((g) => g.open()).catch(() => {});
+    else if (openParam === 'examiner' || openParam === 'goethe') void getGerman().then((g) => g.open('examiner')).catch(() => {});
+    else if (openParam === 'thermal' || openParam === 'booth') void getThermal().then((t) => t.open()).catch(() => {});
+    else if (openParam === 'ash') void getAsh().then((a) => a.open()).catch(() => {});
+    else if (openParam === 'comms' || openParam === 'friends' || openParam === 'messages') void getComms().then((c) => c.open()).catch(() => {});
+  }, 180);
+}

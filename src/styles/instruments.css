@@ -1,0 +1,352 @@
+dialog.instrument-panel {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid #324555;
+  border-radius: 1rem;
+  background: #0b1016;
+  color: #e9f1f5;
+  box-shadow:
+    inset 0 1px #40505c,
+    0 1.5rem 5rem #0009;
+  overflow-y: auto;
+}
+.instrument-panel header,
+.panel-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.instrument-panel header {
+  border-bottom: 1px solid #263742;
+  padding-bottom: 0.75rem;
+  margin-bottom: 1rem;
+}
+.instrument-panel h2 {
+  font-size: clamp(1.25rem, 4vw, 1.7rem);
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.instrument-panel button,
+.examiner-panel button {
+  margin: 0.2rem;
+}
+.instrument-panel [aria-pressed="true"] {
+  color: #38bdf8;
+  border-color: #38bdf8;
+}
+.instrument-panel > canvas {
+  display: block;
+  width: 100%;
+  margin: 0.75rem 0;
+  touch-action: none;
+  border: 1px solid #354956;
+  border-radius: 0.4rem;
+}
+.instrument-panel section canvas {
+  display: block;
+  width: min(16rem, 100%);
+  margin: 1rem auto;
+}
+.instrument-panel label,
+.examiner-panel label {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.7rem 0;
+  color: #c3d1da;
+  font-weight: 600;
+}
+.instrument-panel input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+.instrument-panel select,
+.examiner-panel select,
+.examiner-panel textarea {
+  background: #06080b;
+  color: #edf2f6;
+  border: 1px solid #3a4e60;
+  padding: 0.65rem;
+  border-radius: 0.5rem;
+  width: 100%;
+}
+.examiner-panel {
+  padding: 1rem;
+}
+.examiner-panel [hidden],
+[hidden].instrument-panel {
+  display: none !important;
+}
+.examiner-panel section,
+#chessReviewText {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* Studio Mixer & Voice FX */
+.mixer-panel {
+  width: min(38rem, calc(100vw - 1.5rem));
+}
+.mixer-section {
+  margin-bottom: 1.25rem;
+}
+.mixer-section h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  color: #38bdf8;
+  letter-spacing: 0.03em;
+}
+.mixer-hint,
+.mixer-empty {
+  display: block;
+  font-size: 0.8rem;
+  color: #9bb1be;
+  margin-bottom: 0.65rem;
+}
+.mixer-fx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.5rem;
+}
+.mixer-fx-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  gap: 0.15rem;
+}
+.mixer-fx-btn small {
+  font-size: 0.72rem;
+  color: #8fa6b3;
+}
+.mixer-peer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+.mixer-peer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.mixer-peer-row {
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1px solid #263742;
+  background: #06080b;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.mixer-peer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.mixer-readout {
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: #00f0a0;
+}
+
+/* Focus Radio */
+.focus-status-line {
+  font-size: 0.82rem;
+  color: #a9bac4;
+  margin: 0 0 0.75rem;
+}
+.focus-station-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+.focus-station-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 0.5rem 0.7rem;
+  gap: 2px;
+}
+.focus-station-btn small {
+  font-size: 0.72rem;
+  color: #8fa6b3;
+}
+.focus-yt-row {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  margin-bottom: 0.7rem;
+}
+.focus-yt-row input {
+  flex: 1;
+  min-width: 0;
+}
+.focus-player-slot.hidden {
+  display: none;
+}
+.focus-frame-host.in-dialog {
+  margin: 0.5rem 0;
+}
+.focus-yt-frame {
+  width: 100%;
+  height: 156px;
+  border: 1px solid #2e4454;
+  border-radius: 0.55rem;
+  background: #06080b;
+}
+.focus-local-audio {
+  width: 100%;
+}
+.focus-sync-toggle {
+  display: flex !important;
+  grid-template-columns: none;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+.focus-mini-bar {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: rgba(6, 8, 11, 0.94);
+  color: #eef2f6;
+  max-width: min(360px, calc(100vw - 28px));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.focus-mini-bar.hidden,
+.focus-mini-bar.is-compact {
+  display: none;
+}
+.focus-mini-bar .focus-frame-host:not(.in-dialog) {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 240px;
+  height: 135px;
+  pointer-events: none;
+}
+.focus-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #00f0a0;
+  flex-shrink: 0;
+}
+.focus-mini-title {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.focus-mini-btn {
+  min-height: 36px !important;
+  min-width: 44px !important;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+/* Blueprint Board Smart Tools */
+.blueprint-dialog {
+  width: min(56rem, calc(100vw - 1rem));
+}
+.bp-secret-banner {
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.6rem;
+  border: 1px solid #00f0a0;
+  background: rgba(0, 240, 160, 0.12);
+  color: #eef2f6;
+  font-weight: 600;
+  margin-bottom: 0.65rem;
+}
+.bp-secret-banner.hidden,
+.bp-text-popover.hidden {
+  display: none;
+}
+.bp-canvas-wrap {
+  position: relative;
+  margin: 0.65rem 0;
+}
+.bp-canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  border: 1px solid #354956;
+  border-radius: 0.45rem;
+}
+.bp-text-popover {
+  position: absolute;
+  z-index: 6;
+  width: min(260px, 82%);
+  padding: 0.55rem;
+  border-radius: 0.55rem;
+  border: 1px solid #38bdf8;
+  background: #080d14;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.bp-toolbar button {
+  padding: 0.45rem 0.65rem;
+  font-size: 0.82rem;
+}
+.bp-subbar select {
+  width: auto !important;
+  flex: 1 1 180px;
+}
+.sprint-clock {
+  display: block;
+  padding: 1rem 0;
+  font:
+    600 2.3rem "JetBrains Mono Variable",
+    monospace;
+  color: #00f0a0;
+  font-variant-numeric: tabular-nums;
+}
+html body input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html body textarea {
+  font-size: max(16px, 1em) !important;
+}
+html body button,
+html body input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+html body textarea,
+html body select {
+  min-height: 48px;
+  min-width: 48px;
+}
+html body input[type="checkbox"],
+html body input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  flex: 0 0 18px;
+  margin: 0;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  dialog.instrument-panel,
+  dialog#commsDialog,
+  dialog#deutschDialog,
+  dialog#thermalDialog {
+    max-height: 100dvh;
+    padding-top: max(1rem, env(safe-area-inset-top));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  .focus-mini-bar {
+    bottom: calc(78px + env(safe-area-inset-bottom));
+  }
+}

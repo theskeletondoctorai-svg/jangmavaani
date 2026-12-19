@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://jangamavaani.theskeletondoctorai.workers.dev/sitemap.xml
