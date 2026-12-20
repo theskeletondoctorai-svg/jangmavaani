@@ -16,6 +16,11 @@ Alternate spellings: **Jangamavaani Signal Studio**, **Jangamavani**.
 - Avatar: https://jangamavaani.theskeletondoctorai.workers.dev/ash/avatar.png (512×512 PNG)
 - GitHub: https://github.com/theskeletondoctorai-svg (`@theskeletondoctorai-svg`)
 - Repository: https://github.com/theskeletondoctorai-svg/jangmavaani
+- LinkedIn: https://www.linkedin.com/in/dr-skeleton-u-79a7a6457/
+- Dev.to: https://dev.to/theskeletondoctoraisvg (`@theskeletondoctoraisvg`)
+- Dev.to Article: https://dev.to/theskeletondoctoraisvg/how-i-built-a-3d-webrtc-hangout-studio-soundboard-chess-app-on-cloudflares-0-free-tier-5f91
+- Product Hunt: https://www.producthunt.com/@dr_skeleton (`@dr_skeleton`)
+- Product Hunt Launch: https://www.producthunt.com/products/jangamavaani-signal-studio?launch=jangamavaani-signal-studio
 - Instagram: https://www.instagram.com/dr_skeletonai/ (`@dr_skeletonai`)
 - YouTube: https://www.youtube.com/@dr.skeletonai7 (`@dr.skeletonai7`)
 - Launch Short: https://www.youtube.com/watch?v=bVhKBcwuqLs

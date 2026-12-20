@@ -10,6 +10,9 @@ Created and engineered by **[Aadil SH (ASH)](https://jangamavaani.theskeletondoc
 - **YouTube:** https://www.youtube.com/@dr.skeletonai7 (`@dr.skeletonai7`)
 - **Instagram:** https://www.instagram.com/dr_skeletonai/ (`@dr_skeletonai`)
 - **GitHub:** https://github.com/theskeletondoctorai-svg/jangmavaani
+- **LinkedIn:** https://www.linkedin.com/in/dr-skeleton-u-79a7a6457/
+- **Dev.to:** https://dev.to/theskeletondoctoraisvg ([Technical Write-Up](https://dev.to/theskeletondoctoraisvg/how-i-built-a-3d-webrtc-hangout-studio-soundboard-chess-app-on-cloudflares-0-free-tier-5f91))
+- **Product Hunt:** https://www.producthunt.com/@dr_skeleton ([Launch Page](https://www.producthunt.com/products/jangamavaani-signal-studio?launch=jangamavaani-signal-studio))
 
 ## Key Capabilities
 
