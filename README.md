@@ -1,10 +1,39 @@
 # Jangamavaani Signal Studio
 
-Signal Studio is a private four-digit voice, video, chat, and German study workspace, created by **ASH**. The frontend uses Vite, TypeScript, Three.js, and Web Audio. Cloudflare Workers and Durable Objects allocate room codes and coordinate WebRTC connections.
+**Jangamavaani** is a private, zero-signup 4-digit audio, video, watch-party, meme soundboard, and 3D game studio built on Cloudflare's ₹0 free tier (**Workers**, **Durable Objects**, **D1**, and **Workers AI**), **Three.js**, **Web Audio**, and **WebRTC**.
 
-## Run the complete app
+Created and engineered by **[Aadil SH (ASH)](https://jangamavaani.theskeletondoctorai.workers.dev/ash)** — *Software developer & creator of Jangamavaani — a ₹0 real-time 4-digit voice, meme, and 3D game studio built on Cloudflare Workers, Three.js, and WebRTC.*
 
-Use Node.js 24 and run these commands from the extracted project directory.
+- **Live App:** https://jangamavaani.theskeletondoctorai.workers.dev/
+- **Creator Entity Home:** https://jangamavaani.theskeletondoctorai.workers.dev/ash
+- **Launch Short (YouTube):** https://www.youtube.com/watch?v=bVhKBcwuqLs
+- **YouTube:** https://www.youtube.com/@dr.skeletonai7 (`@dr.skeletonai7`)
+- **Instagram:** https://www.instagram.com/dr_skeletonai/ (`@dr_skeletonai`)
+- **GitHub:** https://github.com/theskeletondoctorai-svg/jangmavaani
+
+## Key Capabilities
+
+- **4-Digit Ephemeral Guest Rooms (No Login):** Collision-safe numeric codes (`1000`–`9999`) coordinated by Cloudflare Durable Objects, adaptive peer-to-peer WebRTC voice/video, QR/Sync Pass sharing, dynamic link previews, per-IP brute-force rate limiting, and 15-minute automatic idle expiry.
+- **Studio Mixer & Real-Time Voice FX:** Per-peer local volume sliders, individual mute toggles, and Web Audio Voice FX presets (*Studio Clean*, *Walkie-Talkie*, *Deep Radio*, *Echo Hall*, *Pitch Vibe*).
+- **14+ Viral Meme Soundboard:** Bundled MP3 meme pads with keyboard shortcuts, custom clip uploads broadcast peer-to-peer, cooldown guardrails, and live stage banners showing who dropped each clip.
+- **Watch Party, Shared DJ Queue & Lo-Fi Focus Radio:** Synced YouTube and local video playback with Vote-to-Skip queueing and auto-ducking ambient/lo-fi streams.
+- **Collaborative Vector Blueprint Board & 5 Party Games:** Smoothed Bezier pen, shapes, text boxes, sticky notes, undo/redo, Draw & Guess, Impostor, Speed Trivia, Spin the Wheel, Polls/Hot Takes, and a Game Night Scoreboard with shareable recap cards.
+- **3D Precision Hardware Chess:** Procedural Three.js Staunton pieces with full FIDE rules, solo sparring vs ASH AI, and live 1v1 room matches with spectators, Blitz clocks, and PGN copy.
+- **Thermal Snap-Strip Booth:** Camera or gallery photo booth with monochrome, halftone, cyan-thermal, and edge-wireframe receipt rendering, tear/export PNG, and ephemeral room photo wall.
+- **Squads & `@username` Messenger (Optional):** D1-backed accounts with DMs, Squad group chats, voice notes, photo sharing, avatars, reactions, pinning, 1-tap room invites, and Web Push pings.
+- **Optional Goethe A1/A2 German Lab & AI Examiner:** Toggleable module for `de-DE` drills and *Sprechen* / *Schreiben* practice powered by Workers AI.
+
+## Stack (100% Free Tier)
+
+- **Edge & Signaling:** Cloudflare Workers + Durable Objects (`RoomRegistryDO`, `RoomSessionDO`, `RateLimiterDO`, `UserHubDO`)
+- **Database:** Cloudflare D1 (SQLite)
+- **AI:** Cloudflare Workers AI (optional German examiner)
+- **Frontend:** Vite, TypeScript, Tailwind CSS, Three.js (`r174` WebGL2), WebRTC, Web Audio API, GSAP
+- **Zero R2 · Zero paid SaaS required**
+
+## Run Locally
+
+Use Node.js 22+ and run from the repository root:
 
 ```sh
 npm ci
@@ -12,41 +41,32 @@ npm run build
 npm run dev:worker
 ```
 
-Open the URL Wrangler prints. The Worker serves the compiled frontend in `dist/`, room allocation, invite lookup, and WebSocket signaling. Run `npm run build` after editing the frontend. Type-check the frontend and Worker together with `npm run typecheck`.
+Type-check both frontend and Worker together:
 
-For a physical phone, use the HTTPS preview or a secure deployment to exercise microphone access and native file sharing. For a local network layout check, run `npx wrangler dev --ip 0.0.0.0`.
+```sh
+npm run typecheck
+```
 
-When running Wrangler behind an HTTPS preview or reverse proxy, set `PUBLIC_ORIGIN` to the browser-facing origin in `.dev.vars`. For a hosted Worker, set the same variable in its environment. The Worker uses that exact origin for room requests and WebSocket signaling.
+Run tests:
 
-## Studio controls
+```sh
+node --test tests/*.test.mjs
+```
+
+When running behind an HTTPS preview or reverse proxy, set `PUBLIC_ORIGIN` in `.dev.vars` (or Worker environment settings) to the exact browser-facing origin.
+
+## Studio Hardware Controls
 
 | Control | Behavior |
 | --- | --- |
-| Rotary bezel | Focus a code slot, then drag the outer ring. Each 36° detent advances one digit. Arrow keys turn a focused dial. A fast flick allocates one code through the Worker. |
-| Generate new code | Click for a shareable code. Hold with a callsign entered to create and enter a room. |
-| Optical core | Tap for a CAD sonar wave. Successful room entry sends a green wave. |
-| Loupe | Hold Shift and move over the instrument, or enable Loupe and drag. The lens shows model edges and a radial coordinate in millimetres with the nominal design tolerance. |
-| Finishes | Titanium, Carbon, and Gold use physical materials. The selection is saved on the device. |
-| Audio | The upper-right strip samples 24 frequency bands from interface sounds, the optional eight-second mic test, and active session audio. Expand the transceiver monitor in a room to see its response. |
-| Assembly inspector | Open Hardware or the inspection link in the field guide. Scroll or move the slider through the five camera cues. |
-| Sync Pass | Open QR after generating a code, or Invite inside a room. Download / Share Pass creates a 1080 × 1350 PNG with the room invite QR and UTC timestamp. A supported native file share sheet opens on demand. |
-| Overclock | Enter 2026 or tap the wordmark five times quickly. Escape or the diagnostics badge exits. |
-| Tap-to-Ping | With a peer connected, tap a call-stage surface or the ping button. A WebRTC data packet carries normalized coordinates to the other screen. |
-| Rhythm relay | Open Signal Lab from the lobby or room. Tap eight pads to select notes or rests, set the tempo and stereo width, and play the score. The device remembers your pattern. Send to room delivers the score to connected peers. Each recipient can select Load & play. |
-| Echo scope | Select Echo scope in Signal Lab. Sweep peers measures a round trip from this browser to each connected peer over WebRTC. The readout shows unanswered pulses after three seconds. Preview pulse lets you audition the instrument alone. |
+| Rotary bezel | Focus a code slot and drag the outer ring (`36°` detents advance digits). Arrow keys turn a focused dial; flick to allocate a room code. |
+| Generate new code | Click for a shareable code, or hold with a callsign entered to create and enter a room immediately. |
+| Optical core | Tap for a CAD sonar wave. Successful room entry emits a Signal Mint confirmation wave. |
+| Loupe & Blueprint | Hold `Shift` or toggle Loupe to inspect CAD edges; toggle Blueprint (`B`) for full wireframe mode. |
+| Chassis finishes | Physical `Titanium`, `Carbon`, and `Gold` materials persisted locally. |
+| Sync Pass | Export a `1080×1350` PNG invite card with room QR code and UTC timestamp. |
+| Tap-to-Ping | Send normalized coordinate pings peer-to-peer over WebRTC data channels. |
 
-## Renderer and network configuration
+## Author
 
-The production renderer is WebGL2 on Three.js r174. Its programmable materials mask the solid and edge passes in the same projected lens. A standalone WebGPU renderer entry measured 169 KB gzipped before the instrument code. Keeping WebGL2 also preserves the existing GLSL clipping path. Reduced-motion, low-memory, and graphics-unavailable clients use transparent renders of the same model. Pings and room-code generation continue to work in that mode.
-
-The production Worker accepts `STUN_URL` and optional existing relay credentials (`TURN_URL`, `TURN_USERNAME`, and `TURN_CREDENTIAL`). Configure your own relay through Worker secrets for peers on restrictive networks. Local integration testing used an isolated TCP TURN relay.
-
-## Verification
-
-The production build and both TypeScript configurations passed. Browser checks covered a 1440 × 900 desktop, 390 × 844 touch input, retained finishes, both Overclock triggers, QR export, sonar, the X-ray lens, reduced motion, and low-memory rendering. The PNG was decoded back to its invite URL. Two isolated browser clients joined the same Worker-issued room and exchanged pings in both directions. Test microphone audio received by a peer drove its spectrum.
-
-Desktop and touch-emulated clients also exchanged an edited eight-step score with matching notes, tempo, and stereo width. Echo scope measured a reply in both directions, including while the receiving instrument was closed. Opening and playing the lab in the lobby produced zero room API requests. A reverse-proxy check using the HTTPS preview origin confirmed room creation and two joins returned HTTP 200 and both signaling sockets upgraded successfully.
-
-The visible WebGL2 studio loads approximately 170.7 KB of gzipped JavaScript and CSS, including Three.js. The uploaded site's equivalent bundles measured approximately 220.1 KB. The initial static path uses approximately 44.0 KB of gzipped JavaScript and CSS. The Signal Lab interface adds about 5.9 KB of gzipped JavaScript and CSS on first open. These figures exclude HTML, fonts, and images.
-
-Physical Android vibration, native mobile share-sheet delivery, and handset frame rate require an on-device check.
+Built by **Aadil SH (ASH)** — [jangamavaani.theskeletondoctorai.workers.dev/ash](https://jangamavaani.theskeletondoctorai.workers.dev/ash)

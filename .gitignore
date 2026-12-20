@@ -9,3 +9,6 @@ compiled/
 .env.*
 .DS_Store
 *.log
+promo-video/out/
+promo-video/node_modules/
+promo-video/.cache/

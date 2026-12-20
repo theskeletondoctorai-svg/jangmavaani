@@ -11,10 +11,14 @@ Alternate spellings: **Jangamavaani Signal Studio**, **Jangamavani**.
 - https://jangamavaani.theskeletondoctorai.workers.dev/og-card.png (1200×630 PNG)
 
 ## Creator
-- **Aadil SH (ASH)** — Independent software developer building real-time web communication tools, 3D browser interfaces, and zero-signup multiplayer experiences. Creator and engineer of Jangamavaani Signal Studio.
+- **Aadil SH (ASH)** — Software developer & creator of Jangamavaani — a ₹0 real-time 4-digit voice, meme, and 3D game studio built on Cloudflare Workers, Three.js, and WebRTC.
 - Official creator page: https://jangamavaani.theskeletondoctorai.workers.dev/ash
+- Avatar: https://jangamavaani.theskeletondoctorai.workers.dev/ash/avatar.png (512×512 PNG)
+- GitHub: https://github.com/theskeletondoctorai-svg (`@theskeletondoctorai-svg`)
+- Repository: https://github.com/theskeletondoctorai-svg/jangmavaani
 - Instagram: https://www.instagram.com/dr_skeletonai/ (`@dr_skeletonai`)
 - YouTube: https://www.youtube.com/@dr.skeletonai7 (`@dr.skeletonai7`)
+- Launch Short: https://www.youtube.com/watch?v=bVhKBcwuqLs
 
 ## Version 8.0 Capabilities
 - **4-Digit Guest Rooms (No Login Required):** Generates collision-safe 4-digit codes (`1000`–`9999`) backed by Cloudflare Durable Objects with 15-minute automatic idle expiry, `?code=XXXX` dynamic link previews, QR/Sync Pass sharing, and per-IP brute-force rate limiting.

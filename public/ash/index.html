@@ -33,8 +33,9 @@
     Verified Profile URLs:
     - Instagram:      https://www.instagram.com/dr_skeletonai/
     - YouTube:        https://www.youtube.com/@dr.skeletonai7
+    - GitHub profile: https://github.com/theskeletondoctorai-svg
     - GitHub repo:    https://github.com/theskeletondoctorai-svg/jangmavaani
-    - Add LinkedIn / X / Product Hunt / GitHub user profile only once verified.
+    - Add LinkedIn / Dev.to / Product Hunt only once signed in and verified live HTTP 200.
   -->
   <script type="application/ld+json">
   {
@@ -60,8 +61,8 @@
         "alternateName": ["ASH", "Aadil SH (ASH)", "Aadil S H"],
         "jobTitle": "Software Developer",
         "url": "https://jangamavaani.theskeletondoctorai.workers.dev/ash",
-        "image": "https://jangamavaani.theskeletondoctorai.workers.dev/og-card.png",
-        "description": "Independent software developer building real-time web communication tools, 3D browser interfaces, and zero-signup multiplayer experiences. Creator of Jangamavaani Signal Studio.",
+        "image": "https://jangamavaani.theskeletondoctorai.workers.dev/ash/avatar.png",
+        "description": "Software developer & creator of Jangamavaani — a ₹0 real-time 4-digit voice, meme, and 3D game studio built on Cloudflare Workers, Three.js, and WebRTC.",
         "knowsAbout": [
           "WebRTC",
           "Cloudflare Workers",
@@ -72,6 +73,7 @@
         ],
         "mainEntityOfPage": "https://jangamavaani.theskeletondoctorai.workers.dev/ash",
         "sameAs": [
+          "https://github.com/theskeletondoctorai-svg",
           "https://www.instagram.com/dr_skeletonai/",
           "https://www.youtube.com/@dr.skeletonai7"
         ]
@@ -238,6 +240,24 @@
       box-shadow: 0 0 10px rgba(0, 240, 160, 0.7);
     }
 
+    .hero-identity {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .avatar {
+      width: 96px;
+      height: 96px;
+      border-radius: 22px;
+      border: 1.5px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 0 28px rgba(56, 189, 248, 0.22), 0 12px 30px rgba(0, 0, 0, 0.45);
+      flex-shrink: 0;
+      display: block;
+    }
+
     h1 {
       font-size: clamp(2.1rem, 5vw, 3.4rem);
       font-weight: 800;
@@ -396,14 +416,20 @@
     <main>
       <section class="panel" aria-labelledby="creator-name">
         <div class="overline mono">Creator Entity · Verified Home</div>
-        <h1 id="creator-name">Aadil SH <span style="color:var(--cyan);">(ASH)</span></h1>
-        <p class="subtitle">Creator of Jangamavaani Signal Studio</p>
+        <div class="hero-identity">
+          <img class="avatar" src="/ash/avatar.png" width="96" height="96" alt="Aadil SH (ASH) — Creator of Jangamavaani" />
+          <div>
+            <h1 id="creator-name">Aadil SH <span style="color:var(--cyan);">(ASH)</span></h1>
+            <p class="subtitle" style="margin-bottom:0;">Creator of Jangamavaani Signal Studio</p>
+          </div>
+        </div>
         <p class="bio">
-          <strong>Aadil SH (ASH)</strong> is an independent software developer building real-time web communication tools, 3D browser interfaces, and zero-signup multiplayer experiences. He created <strong>Jangamavaani</strong>, a private 4-digit voice, video, watch-party, and game studio built on Cloudflare Workers, Durable Objects, D1, Workers AI, Three.js, and WebRTC.
+          <strong>Aadil SH (ASH)</strong> — Software developer &amp; creator of <strong>Jangamavaani</strong> — a ₹0 real-time 4-digit voice, meme, and 3D game studio built on Cloudflare Workers, Durable Objects, D1, Workers AI, Three.js, and WebRTC.
         </p>
         <div class="cta-row">
           <a class="btn-primary" href="/">Launch Jangamavaani ↗</a>
           <a class="btn-ghost" href="https://github.com/theskeletondoctorai-svg/jangmavaani" rel="noopener noreferrer">Jangamavaani on GitHub</a>
+          <a class="btn-ghost" href="https://www.youtube.com/watch?v=bVhKBcwuqLs" target="_blank" rel="noopener noreferrer">Watch Launch Short ↗</a>
         </div>
       </section>
 
@@ -466,11 +492,12 @@
         <h2 id="profiles-heading">Verified Links</h2>
         <div class="profile-links">
           <a class="btn-primary" href="/">Jangamavaani Signal Studio</a>
+          <a class="btn-ghost mono" href="https://github.com/theskeletondoctorai-svg" target="_blank" rel="noopener noreferrer">GITHUB (@theskeletondoctorai-svg)</a>
           <a class="btn-ghost mono" href="https://www.instagram.com/dr_skeletonai/" target="_blank" rel="noopener noreferrer">INSTAGRAM (@dr_skeletonai)</a>
           <a class="btn-ghost mono" href="https://www.youtube.com/@dr.skeletonai7" target="_blank" rel="noopener noreferrer">YOUTUBE (@dr.skeletonai7)</a>
           <a class="btn-ghost" href="https://github.com/theskeletondoctorai-svg/jangmavaani" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
         </div>
-        <p class="note">Additional official profiles (GitHub user profile, X, LinkedIn, Product Hunt) will be added here and in the page’s structured data once verified.</p>
+        <p class="note">Additional official profiles (LinkedIn, Dev.to, Product Hunt) will be added here and in the page’s structured data once verified live.</p>
       </section>
     </main>
 
