@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#06080B" />
+  <title>Free Browser 3D Chess — Play vs AI or Friends | Jangamavaani</title>
+  <meta name="description" content="Play free 3D precision hardware chess in your browser with zero login. Full FIDE rules, procedural Three.js Staunton pieces, solo sparring against ASH AI, and live 1v1 rooms with spectators and Blitz clocks." />
+  <meta name="author" content="Aadil SH (ASH)" />
+  <link rel="canonical" href="https://jangamavaani.theskeletondoctorai.workers.dev/chess" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Jangamavaani" />
+  <meta property="og:url" content="https://jangamavaani.theskeletondoctorai.workers.dev/chess" />
+  <meta property="og:title" content="Free Browser 3D Chess — Play vs AI or Friends | Jangamavaani" />
+  <meta property="og:description" content="Procedural Three.js Staunton pieces, full FIDE rules, ASH sparring AI (Casual/Tactical/Master), and live 1v1 room play with clocks and PGN copy." />
+  <meta property="og:image" content="https://jangamavaani.theskeletondoctorai.workers.dev/og-card.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Jangamavaani 3D Precision Hardware Chess" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Free Browser 3D Chess — Play vs AI or Friends | Jangamavaani" />
+  <meta name="twitter:description" content="Play 3D chess directly in your browser against ASH AI or challenge friends in a 4-digit room." />
+  <meta name="twitter:image" content="https://jangamavaani.theskeletondoctorai.workers.dev/og-card.png" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://jangamavaani.theskeletondoctorai.workers.dev/chess#webpage",
+        "url": "https://jangamavaani.theskeletondoctorai.workers.dev/chess",
+        "name": "Free Browser 3D Chess — Play vs AI or Friends | Jangamavaani",
+        "description": "Play free 3D precision hardware chess in your browser with full FIDE rules, solo sparring AI, and live 1v1 rooms.",
+        "datePublished": "2026-12-20",
+        "dateModified": "2026-12-20",
+        "inLanguage": "en-IN",
+        "isPartOf": { "@id": "https://jangamavaani.theskeletondoctorai.workers.dev/#website" },
+        "author": { "@id": "https://jangamavaani.theskeletondoctorai.workers.dev/ash#person" }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Jangamavaani", "item": "https://jangamavaani.theskeletondoctorai.workers.dev/" },
+          { "@type": "ListItem", "position": 2, "name": "3D Chess", "item": "https://jangamavaani.theskeletondoctorai.workers.dev/chess" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "inLanguage": "en-IN",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Can I play 3D chess solo without waiting for a friend?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Launch 3D Hardware Chess directly to spar against ASH AI across three difficulty levels: Casual, Tactical, and Master."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Jangamavaani 3D Chess support full FIDE rules?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. It validates pins, checks, castling, en passant, 4-piece pawn promotion, checkmate, stalemate, threefold repetition, 50-move rule, insufficient material, SAN move history, and one-tap PGN copy."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can friends watch our live 1v1 chess match?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Inside a 4-digit room, two players take White and Black seats with optional Blitz clocks (Untimed, 3+2, 5+0, 10+0) while other room peers watch live as spectators."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root { --bg:#06080B; --surface:rgba(13,18,27,.78); --solid:#0D121B; --hairline:rgba(255,255,255,.09); --ink:#F2F1ED; --muted:#93A0B4; --cyan:#38BDF8; --mint:#00F0A0; --shadow:inset 0 1px 0 rgba(255,255,255,.12),0 24px 60px rgba(0,0,0,.52); }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    html { background:var(--bg); color:var(--ink); color-scheme:dark; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; -webkit-font-smoothing:antialiased; }
+    body { min-height:100dvh; background:radial-gradient(640px 420px at 14% 8%,rgba(56,189,248,.14),transparent 65%),radial-gradient(560px 380px at 88% 16%,rgba(0,240,160,.09),transparent 65%),linear-gradient(180deg,#06080B 0%,#090D14 55%,#06080B 100%); padding:max(20px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(40px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left)); line-height:1.6; }
+    .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace; }
+    .shell { max-width:900px; margin:0 auto; }
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 18px; border-radius:999px; border:1px solid var(--hairline); background:var(--surface); box-shadow:var(--shadow); margin-bottom:32px; }
+    .brand { display:inline-flex; align-items:center; gap:10px; color:var(--ink); text-decoration:none; font-weight:700; font-size:13px; letter-spacing:.12em; text-transform:uppercase; min-height:44px; }
+    .brand svg { width:24px; height:20px; color:var(--cyan); }
+    .btn-primary,.btn-ghost { display:inline-flex; align-items:center; justify-content:center; min-height:48px; padding:0 20px; border-radius:999px; font-size:14px; font-weight:600; text-decoration:none; transition:transform .16s ease,border-color .16s ease,background-color .16s ease; }
+    .btn-primary { background:var(--cyan); color:#06080B; border:1px solid rgba(56,189,248,.9); }
+    .btn-primary:hover { background:#67D0FA; }
+    .btn-ghost { background:rgba(255,255,255,.04); color:var(--ink); border:1px solid var(--hairline); }
+    .btn-ghost:hover { border-color:rgba(56,189,248,.55); background:rgba(56,189,248,.08); }
+    .panel { background:var(--surface); border:1px solid var(--hairline); border-radius:22px; box-shadow:var(--shadow); padding:clamp(22px,4vw,38px); margin-bottom:20px; }
+    .overline { display:inline-flex; align-items:center; gap:8px; font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--mint); margin-bottom:12px; }
+    .overline::before { content:""; width:7px; height:7px; border-radius:999px; background:var(--mint); box-shadow:0 0 10px rgba(0,240,160,.7); }
+    h1 { font-size:clamp(1.9rem,4.6vw,3rem); font-weight:800; letter-spacing:-.03em; line-height:1.1; margin-bottom:14px; }
+    h2 { font-size:1.18rem; font-weight:700; margin-bottom:12px; }
+    .lead { font-size:16px; color:#D7DCE4; max-width:68ch; margin-bottom:22px; }
+    .cta-row { display:flex; flex-wrap:wrap; gap:12px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; }
+    .card { background:var(--solid); border:1px solid var(--hairline); border-radius:16px; padding:16px 18px; }
+    .card h3 { font-size:14px; margin-bottom:6px; }
+    .card p { font-size:13.5px; color:var(--muted); }
+    details { border-top:1px solid var(--hairline); padding:14px 0; }
+    details:first-of-type { border-top:none; padding-top:4px; }
+    summary { cursor:pointer; font-weight:600; font-size:15px; }
+    details p { margin-top:8px; font-size:14px; color:var(--muted); }
+    footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px 16px; padding-top:16px; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+    .flinks { display:flex; flex-wrap:wrap; gap:6px 14px; }
+    footer a { color:var(--muted); text-decoration:none; }
+    footer a:hover { color:var(--cyan); text-decoration:underline; text-underline-offset:4px; }
+    @media (max-width:600px) { .topbar { border-radius:20px; padding:10px 14px; } .cta-row a { flex:1 1 100%; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/"><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M2 15h5l5-9v24l7-28v32l7-27v21l5-13h9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg><span>Jangamavaani</span></a>
+      <a class="btn-primary" href="/?open=chess">Play 3D Chess</a>
+    </header>
+    <main>
+      <section class="panel">
+        <div class="overline mono">Three.js Staunton · Full FIDE Rules</div>
+        <h1>Free Browser 3D Chess — Play vs AI or Friends</h1>
+        <p class="lead"><strong>3D Precision Hardware Chess</strong> inside Jangamavaani renders tactile titanium and stealth-carbon Staunton pieces on a chamfered 64-square board right in your browser. Spar solo against <strong>ASH AI</strong> or challenge friends live inside a 4-digit room — no login required.</p>
+        <div class="cta-row">
+          <a class="btn-primary" href="/?open=chess">Launch 3D Chess Now ↗</a>
+          <a class="btn-ghost" href="/rooms">Host a 1v1 Room</a>
+          <a class="btn-ghost" href="/">Back to Studio</a>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="overline mono">Engineering</div>
+        <h2>High-Contrast Hardware Aesthetics &amp; Competitive Controls</h2>
+        <div class="grid">
+          <article class="card"><h3>Titanium vs Stealth Carbon</h3><p>High-contrast satin titanium (Ice Cyan ring) and matte obsidian-carbon (Signal Mint ring) keep every piece razor-sharp on mobile screens.</p></article>
+          <article class="card"><h3>ASH Sparring AI</h3><p>Fast in-browser Alpha-Beta engine with piece-square evaluation across Casual, Tactical, and Master levels for instant solo matches.</p></article>
+          <article class="card"><h3>Live Seats, Clocks &amp; Spectators</h3><p>Play 1v1 inside any 4-digit room with Untimed, 3+2, 5+0, or 10+0 Blitz clocks, Swap Sides, Resign, Offer Draw, Rematch, and live spectator viewing.</p></article>
+          <article class="card"><h3>Mobile-First Camera Presets</h3><p>Switch cleanly between 3D Duel, Top-Down 2D, and Flip Board with pointer-drag isolation so orbiting never triggers accidental moves.</p></article>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="overline mono">Answers</div>
+        <h2>Frequently Asked Questions</h2>
+        <details open><summary>Can I play 3D chess solo without waiting for a friend?</summary><p>Yes. Launch 3D Hardware Chess directly to spar against ASH AI across three difficulty levels: Casual, Tactical, and Master.</p></details>
+        <details><summary>Does Jangamavaani 3D Chess support full FIDE rules?</summary><p>Yes. It validates pins, checks, castling, en passant, 4-piece pawn promotion, checkmate, stalemate, threefold repetition, 50-move rule, insufficient material, SAN move history, and one-tap PGN copy.</p></details>
+        <details><summary>Can friends watch our live 1v1 chess match?</summary><p>Yes. Inside a 4-digit room, two players take White and Black seats with optional Blitz clocks (Untimed, 3+2, 5+0, 10+0) while other room peers watch live as spectators.</p></details>
+      </section>
+    </main>
+    <footer class="mono">
+      <div class="flinks">
+        <a href="/">Studio</a>
+        <a href="/rooms">4-Digit Rooms</a>
+        <a href="/german">German Lab</a>
+        <a href="/ash">Aadil SH (ASH)</a>
+        <a href="https://www.instagram.com/dr_skeletonai/" target="_blank" rel="noopener noreferrer">@dr_skeletonai</a>
+        <a href="https://www.youtube.com/@dr.skeletonai7" target="_blank" rel="noopener noreferrer">@dr.skeletonai7</a>
+      </div>
+      <span>TX–04 / Signal Studio</span>
+    </footer>
+  </div>
+</body>
+</html>

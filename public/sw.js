@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jangamavaani-studio-2026-v8a';
+const CACHE_NAME = 'jangamavaani-studio-2026-v8b';
 const SHELL_URLS = [
   '/',
   '/manifest.json',
@@ -38,8 +38,8 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/downloads/')) return;
 
   if (event.request.mode === 'navigate') {
-    const isAshPage = url.pathname === '/ash' || url.pathname === '/ash/';
-    if (isAshPage) {
+    const isStandalonePage = /^\/(ash|rooms|chess|german)\/?$/.test(url.pathname);
+    if (isStandalonePage) {
       event.respondWith(
         fetch(event.request).catch(() =>
           caches.match(event.request).then((cached) => cached || Response.error())

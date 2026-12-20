@@ -168,29 +168,35 @@ export default {
       );
     }
 
-    // Serve /ash and /ash/ directly as the standalone creator entity page (never fall back to SPA index.html)
+    // Serve standalone crawlable pages (/ash, /rooms, /chess, /german) directly without SPA index.html fallback
+    const standalonePages = new Set(['/ash', '/rooms', '/chess', '/german']);
+    const normalizedPage = url.pathname.endsWith('/') && url.pathname.length > 1
+      ? url.pathname.slice(0, -1)
+      : url.pathname;
     if (
       (request.method === 'GET' || request.method === 'HEAD') &&
-      (url.pathname === '/ash' || url.pathname === '/ash/')
+      standalonePages.has(normalizedPage)
     ) {
-      let ashRes = await env.ASSETS.fetch(new Request(`${url.origin}/ash/`, { method: 'GET' }));
-      if (ashRes.status >= 300 && ashRes.status < 400) {
-        const loc = ashRes.headers.get('location');
+      let pageRes = await env.ASSETS.fetch(new Request(`${url.origin}${normalizedPage}/`, { method: 'GET' }));
+      if (pageRes.status >= 300 && pageRes.status < 400) {
+        const loc = pageRes.headers.get('location');
         if (loc) {
-          ashRes = await env.ASSETS.fetch(
+          pageRes = await env.ASSETS.fetch(
             new Request(new URL(loc, url.origin).toString(), { method: 'GET' })
           );
         }
       }
-      if (!ashRes.ok) {
-        ashRes = await env.ASSETS.fetch(new Request(`${url.origin}/ash/index.html`, { method: 'GET' }));
+      if (!pageRes.ok) {
+        pageRes = await env.ASSETS.fetch(
+          new Request(`${url.origin}${normalizedPage}/index.html`, { method: 'GET' })
+        );
       }
-      if (ashRes.ok && ashRes.headers.get('content-type')?.includes('text/html')) {
-        const headers = new Headers(ashRes.headers);
+      if (pageRes.ok && pageRes.headers.get('content-type')?.includes('text/html')) {
+        const headers = new Headers(pageRes.headers);
         headers.set('Content-Type', 'text/html; charset=utf-8');
         headers.set('Cache-Control', 'public, max-age=600');
         return respond(
-          new Response(request.method === 'HEAD' ? null : ashRes.body, {
+          new Response(request.method === 'HEAD' ? null : pageRes.body, {
             status: 200,
             headers,
           })
@@ -215,6 +221,24 @@ export default {
         '    <changefreq>monthly</changefreq>',
         '    <priority>0.9</priority>',
         '  </url>',
+        '  <url>',
+        '    <loc>https://jangamavaani.theskeletondoctorai.workers.dev/rooms</loc>',
+        '    <lastmod>2026-12-20</lastmod>',
+        '    <changefreq>monthly</changefreq>',
+        '    <priority>0.85</priority>',
+        '  </url>',
+        '  <url>',
+        '    <loc>https://jangamavaani.theskeletondoctorai.workers.dev/chess</loc>',
+        '    <lastmod>2026-12-20</lastmod>',
+        '    <changefreq>monthly</changefreq>',
+        '    <priority>0.85</priority>',
+        '  </url>',
+        '  <url>',
+        '    <loc>https://jangamavaani.theskeletondoctorai.workers.dev/german</loc>',
+        '    <lastmod>2026-12-20</lastmod>',
+        '    <changefreq>monthly</changefreq>',
+        '    <priority>0.85</priority>',
+        '  </url>',
         '</urlset>',
       ].join('\n');
       return respond(
@@ -231,6 +255,31 @@ export default {
     if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/robots.txt') {
       const robots = [
         'User-agent: *',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        '# Explicit AI search & retrieval crawler access',
+        'User-agent: GPTBot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: OAI-SearchBot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: ChatGPT-User',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: PerplexityBot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: ClaudeBot',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        'User-agent: Google-Extended',
         'Allow: /',
         'Disallow: /api/',
         '',
@@ -687,7 +736,19 @@ export default {
       const isStaticAssetPath =
         url.pathname.startsWith('/assets/') ||
         /\.(?:js|mjs|css|json|png|jpg|jpeg|webp|svg|woff2|ico|xml|txt)$/i.test(url.pathname);
+      const isDocProbe = /\.(?:txt|xml)$/i.test(url.pathname);
       if (isStaticAssetPath && assetRes.headers.get('content-type')?.includes('text/html')) {
+        if (isDocProbe) {
+          return respond(
+            new Response('Not found', {
+              status: 404,
+              headers: {
+                'content-type': 'text/plain; charset=utf-8',
+                'cache-control': 'public, max-age=60',
+              },
+            })
+          );
+        }
         return respond(
           new Response('Static asset temporarily unavailable', {
             status: 503,

@@ -1,0 +1,101 @@
+# Jangamavaani Signal Studio — Full Technical & Answer Reference
+
+Last updated: 2026-12-20
+Version: 8.0
+Canonical URL: https://jangamavaani.theskeletondoctorai.workers.dev/
+Alternate names: Jangamavani, Jangamavaani Signal Studio
+
+## Executive Summary
+Jangamavaani is a free, browser-based private communication and multiplayer hangout studio created by **Aadil SH (ASH)**. Friends join private voice, video, watch party, drawing, and game rooms using a collision-safe 4-digit numeric code (`1000`–`9999`) with no account or app install required. Idle rooms expire automatically after 15 minutes.
+
+## Creator Entity
+- **Name:** Aadil SH
+- **Alternate names:** ASH, Aadil SH (ASH), Aadil S H
+- **Role:** Independent software developer; creator and engineer of Jangamavaani Signal Studio
+- **Official Creator Page:** https://jangamavaani.theskeletondoctorai.workers.dev/ash
+- **Instagram:** https://www.instagram.com/dr_skeletonai/ (`@dr_skeletonai`)
+- **YouTube:** https://www.youtube.com/@dr.skeletonai7 (`@dr.skeletonai7`)
+- **GitHub Profile:** https://github.com/theskeletondoctorai-svg
+- **LinkedIn:** https://www.linkedin.com/in/aadil-s-79a7a6457/
+- **Dev.to:** https://dev.to/theskeletondoctoraisvg
+- **Dev.to Write-Up:** https://dev.to/theskeletondoctoraisvg/how-i-built-a-3d-webrtc-hangout-studio-soundboard-chess-app-on-cloudflares-0-free-tier-5f91
+- **Product Hunt:** https://www.producthunt.com/@dr_skeleton
+- **Product Hunt Launch:** https://www.producthunt.com/products/jangamavaani-signal-studio?launch=jangamavaani-signal-studio
+- **Launch Video:** https://www.youtube.com/watch?v=bVhKBcwuqLs
+- **Source Repository:** https://github.com/theskeletondoctorai-svg/jangmavaani
+
+## Indexable Pages
+- `/` — Main Signal Studio workspace (4-digit room console, 3D transceiver, feature dock, Operator Notes FAQ)
+- `/rooms` — Dedicated guide to private 4-digit rooms, Watch Party sync, Shared DJ Queue, Voice FX, Meme Soundboard, and party games
+- `/chess` — Dedicated guide & launcher (`/?open=chess`) for 3D Precision Hardware Chess (solo vs ASH AI or live 1v1)
+- `/german` — Dedicated guide & launcher (`/?open=deutsch`) for the optional Goethe A1/A2 German Lab and AI Examiner
+- `/ash` — Official creator entity page for Aadil SH (ASH) with `ProfilePage` and `Person` schema
+- `/llms.txt` — Concise AI summary
+- `/llms-full.txt` — This complete plain-text reference
+
+## How to Start or Join a Room (3 Steps)
+1. **Enter a display name:** Open https://jangamavaani.theskeletondoctorai.workers.dev/ and enter any callsign (no account required).
+2. **Generate or enter a 4-digit code:** Tap *Generate new code* (or flick the 3D transceiver bezel) to create a fresh room, or enter a host's 4-digit code / open a `?code=XXXX` link or QR code.
+3. **Talk, watch, draw, or play:** Share the code or Sync Pass. Microphones and cameras always start off until toggled on.
+
+## Complete Feature Reference (Version 8.0)
+
+### 1. Private 4-Digit Rooms & WebRTC Calls
+- Collision-safe 4-digit codes (`1000`–`9999`), excluding trivial codes like `0000` or `1234`, coordinated by Cloudflare Durable Objects.
+- Automatic 15-minute idle expiration and per-IP brute-force protection on room joins.
+- Peer-to-peer WebRTC audio, video, screen sharing, push-to-talk, front/rear camera switching, audio-only mode, adaptive video bitrate for mobile data, and exponential-backoff signaling reconnect.
+- Dynamic Open Graph link previews on `/?code=XXXX` powered by Cloudflare `HTMLRewriter` and `og-card.png` (`1200×630` PNG) with `Cache-Control: no-store`.
+
+### 2. Studio Audio Mixer & Voice FX
+- Individual per-peer local volume sliders (`0%–150%`) and local mute toggles inside active rooms.
+- Real-time bypassable Web Audio Voice FX presets on the user's outgoing mic: *Studio Clean (Off)*, *Walkie-Talkie*, *Deep Radio*, *Echo Hall*, and *Pitch Vibe*.
+
+### 3. Watch Party, Shared DJ Queue & Lo-Fi Focus Radio
+- Synced YouTube and local video playback across the room.
+- Room-synced Shared DJ Queue (up to 20 tracks) with automatic YouTube title resolution, ownership removal, Vote-to-Skip, and auto-advance.
+- Curated Lo-Fi & Ambient Focus Radio presets plus local audio file playback (`.mp3`/`.wav`) with automatic ducking when meme soundboard clips play.
+
+### 4. Squads / Group Chats & `@username` Messenger (Optional)
+- Guest rooms never require accounts. Optional sign-in accounts (`@username`) are backed by Cloudflare D1 (`jangamavaani-db`, zero R2 storage).
+- Persistent memory for Goethe A1/A2 German progress, 3D Chess stats, and studio module preferences.
+- 1-on-1 DMs, Squad group chats, voice notes, photo sharing, custom profile avatars, status lines, message pinning, emoji reactions, typing pulses, 1-tap room invite cards, and optional Workers-native Web Push (VAPID `ES256` + RFC 8291 `aes128gcm`, zero Firebase).
+
+### 5. Viral Meme Soundboard (14+ Sounds)
+- 14 bundled meme MP3 pads triggered with clicks/taps or keyboard shortcuts (`1`–`9`, `0`, `-`, `=`, `[`, `]`).
+- Live custom short audio clip uploader stored locally in `IndexedDB` and broadcast peer-to-peer over WebRTC DataChannel.
+- Floating stage pill showing who fired each sound, anti-spam cooldown, volume slider, and instant mute toggle.
+
+### 6. Collaborative Vector Blueprint Board
+- Effortless mouse, trackpad, and touch drawing: quadratic-Bezier smoothed pen (hold `Shift` for straight lines), Line, Arrow, Rectangle, Circle, Text Box, Sticky Note, Eraser, `Ctrl+Z`/`Ctrl+Y` undo/redo, and 1-click templates.
+- Exports directly to the Thermal Snap-Strip printer.
+
+### 7. 5 Multiplayer Party Games & Game Night Scoreboard
+- **Draw & Guess (Pictionary)** on the vector Blueprint Board (Fun/Party or German A1/A2 vocab).
+- **Impostor (Word Spy)** with private per-socket secret role delivery.
+- **Speed Trivia** with synced countdown rounds and leaderboard.
+- **Spin the Wheel** synced across the room.
+- **Upgraded Live Polls & Hot Takes** with anonymous voting toggle.
+- **Game Night Scoreboard** aggregating points across Draw & Guess, Impostor, Speed Trivia, and peer-vs-peer 3D Chess, with a downloadable/shareable `720×960` Winner Recap Card (with optional B&W thermal dither).
+
+### 8. 3D Precision Hardware Chess
+- Built with procedural Three.js Staunton pieces (`LatheGeometry`), chamfered CAD board, captured piece trays, and full FIDE rules (castling, en passant, promotion, checkmate, stalemate, threefold repetition, 50-move rule, insufficient material, SAN log, Copy PGN).
+- Solo sparring against **ASH AI** (*Casual*, *Tactical*, *Master*) or live 1v1 room play with spectators, Blitz clocks, Swap Sides, Resign, Offer Draw, and Rematch.
+
+### 9. Thermal Snap-Strip Photo Booth
+- Privacy-first live camera (`getUserMedia`, stopped immediately when closed or tab-hidden) plus gallery upload fallback.
+- Real-time Canvas monochrome and cyan/mint/CAD pixel effects (Atkinson dithering, Bayer halftone, monochrome duotone, Sobel wireframe).
+- 1-Shot Snap or 3-Shot Burst Booth with receipt PNG compositing, drag-to-tear gesture, synthesized shutter/printer/tear audio, Download/Share, DM sending, and ephemeral room photo wall.
+
+### 10. Optional Goethe A1/A2 German Lab & AI Examiner
+- Toggleable on or off anytime via *Customize Modules* on the home dock or in Account settings without reloading.
+- Uses free browser `de-DE` Web Speech (`speechSynthesis`) for vocabulary cards, example sentences, slow `0.85×` replay, and *Hören* drills, plus Workers AI *Sprechen* and *Schreiben* practice grading.
+
+### 11. Command Palette & Procedural 3D Hardware Showcase
+- Zero-video Three.js acoustic transceiver rendered in real millimetres with PMREM studio lighting, chassis finishes (Titanium, Carbon, Gold), X-ray loupe, Blueprint wireframe mode, and `⌘K` / `Ctrl+K` quick command palette.
+
+## Frequently Asked Questions
+- **Is Jangamavaani free?** Yes. It runs on a 100% free-tier web stack (Cloudflare Workers, D1, Durable Objects, Workers AI, WebRTC, Web Audio, Web Speech, Three.js) with zero sign-up required for rooms.
+- **Do I need an account or login for 4-digit rooms?** No. Only optional features like saved progress, `@username` DMs, Squad group chats, and Web Push pings use an account.
+- **What happens when a room is idle?** Rooms expire automatically after 15 minutes of inactivity. Ephemeral room chats, thermal walls, DJ queues, and game night scoreboards live only in RAM and are wiped on expiry.
+- **Can I turn off the German learning features?** Yes. Open *Customize Modules* on the home screen or Account settings to hide or restore Deutsch Lab and Goethe AI Examiner immediately.
+- **Can I play 3D chess solo without friends?** Yes. Open https://jangamavaani.theskeletondoctorai.workers.dev/chess or launch 3D Hardware Chess on the home dock to play immediately against ASH AI.
