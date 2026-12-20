@@ -38,15 +38,21 @@ export class ThermalBoothController {
   private captionInput!: HTMLInputElement;
   private stockButtons = new Map<PaperStock, HTMLButtonElement>();
 
+  private extrudeViewport!: HTMLElement;
   private extrudeWrap!: HTMLElement;
   private extrudeImg!: HTMLImageElement;
   private tearBar!: HTMLButtonElement;
+  private stripActionsRow!: HTMLElement;
+  private liveDownloadBtn!: HTMLButtonElement;
+  private liveShareBtn!: HTMLButtonElement;
+  private livePostBtn!: HTMLButtonElement;
   private printerStatusEl!: HTMLElement;
   private traySection!: HTMLElement;
   private trayGrid!: HTMLElement;
   private wallSection!: HTMLElement;
   private wallGrid!: HTMLElement;
   private wallCountBadge!: HTMLElement;
+  private tearing = false;
 
   private stream: MediaStream | null = null;
   private video: HTMLVideoElement;
@@ -261,18 +267,54 @@ export class ThermalBoothController {
     const slotLip = this.el('div', 'th-slot-lip');
     slotLip.setAttribute('aria-hidden', 'true');
 
-    const viewport = this.el('div', 'th-extrude-viewport');
+    this.extrudeViewport = this.el('div', 'th-extrude-viewport');
     this.extrudeWrap = this.el('div', 'th-strip-wrap hidden');
     this.extrudeImg = this.el('img', 'th-strip-img');
     this.extrudeImg.alt = 'Extruded thermal receipt strip';
+    this.extrudeImg.draggable = false;
     this.extrudeWrap.appendChild(this.extrudeImg);
+    this.wireSwipeTear(this.extrudeWrap);
 
-    this.tearBar = this.el('button', 'th-tear-bar hidden', '✂ DRAG OR TAP TO TEAR STRIP');
+    this.tearBar = this.el(
+      'button',
+      'th-tear-bar hidden',
+      '✂ SWIPE LEFT/RIGHT OR TAP TO TEAR & SAVE'
+    );
     this.tearBar.type = 'button';
-    this.wireTearGesture(this.tearBar);
+    this.wireSwipeTear(this.tearBar);
 
-    viewport.append(this.extrudeWrap, this.tearBar);
-    rightCol.append(slotHead, slotLip, viewport);
+    this.stripActionsRow = this.el('div', 'th-row th-strip-actions hidden');
+    this.liveDownloadBtn = this.el('button', 'btn-accent th-dl-btn', 'Download PNG');
+    this.liveDownloadBtn.type = 'button';
+    this.liveDownloadBtn.addEventListener('click', () => {
+      if (!this.pendingStrip) return;
+      this.downloadStrip(this.pendingStrip);
+    });
+
+    this.liveShareBtn = this.el('button', 'btn-glass', 'Share');
+    this.liveShareBtn.type = 'button';
+    this.liveShareBtn.hidden = !(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+    this.liveShareBtn.addEventListener('click', () => {
+      if (!this.pendingStrip) return;
+      this.shareStrip(this.pendingStrip);
+    });
+
+    this.livePostBtn = this.el('button', 'btn-glass hidden', 'Post to Wall');
+    this.livePostBtn.type = 'button';
+    this.livePostBtn.addEventListener('click', () => {
+      if (!this.pendingStrip) return;
+      this.postStripToWall(this.pendingStrip);
+    });
+
+    this.stripActionsRow.append(this.liveDownloadBtn, this.liveShareBtn, this.livePostBtn);
+
+    const idleHint = this.el(
+      'p',
+      'th-slot-hint',
+      'Snap a photo to print. Swipe the strip left or right to tear & auto-download, or tap Download PNG.'
+    );
+    this.extrudeViewport.append(this.extrudeWrap, idleHint);
+    rightCol.append(slotHead, slotLip, this.extrudeViewport, this.tearBar, this.stripActionsRow);
 
     grid.append(leftCol, rightCol);
 
@@ -304,47 +346,116 @@ export class ThermalBoothController {
     return dialog;
   }
 
-  private wireTearGesture(bar: HTMLElement): void {
+  private downloadStrip(item: LocalStrip): void {
+    const filename = `jangamavaani-strip-${item.id}.png`;
+    try {
+      const objectUrl = URL.createObjectURL(item.blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      window.setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(objectUrl);
+      }, 2500);
+      synth.tap();
+      this.toast(`Saved ${filename}`);
+    } catch {
+      const a = document.createElement('a');
+      a.href = item.dataUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      this.toast(`Saved ${filename}`);
+    }
+  }
+
+  private shareStrip(item: LocalStrip): void {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+      this.downloadStrip(item);
+      return;
+    }
+    const file = new File([item.blob], `jangamavaani-strip-${item.id}.png`, { type: 'image/png' });
+    void navigator
+      .share({ title: 'Jangamavaani Thermal Strip', files: [file] })
+      .catch(() => {});
+  }
+
+  private wireSwipeTear(target: HTMLElement): void {
     let startX = 0;
     let startY = 0;
-    let dragging = false;
+    let active = false;
+    let decided: 'none' | 'horiz' | 'vert' = 'none';
 
-    bar.addEventListener('pointerdown', (e) => {
-      dragging = true;
+    target.addEventListener('pointerdown', (e) => {
+      if (!this.pendingStrip || this.tearing || this.busy) return;
+      active = true;
+      decided = 'none';
       startX = e.clientX;
       startY = e.clientY;
-      bar.setPointerCapture?.(e.pointerId);
     });
 
-    bar.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
+    target.addEventListener('pointermove', (e) => {
+      if (!active || !this.pendingStrip || this.tearing) return;
       const dx = e.clientX - startX;
-      const dy = Math.max(0, e.clientY - startY);
-      this.extrudeWrap.style.transform = `translate(${Math.round(dx * 0.25)}px, ${Math.round(dy * 0.35)}px) rotate(${Math.round(dx * 0.04)}deg)`;
-      if (Math.abs(dx) > 42 || dy > 36) {
-        dragging = false;
-        this.tearStrip();
+      const dy = e.clientY - startY;
+
+      if (decided === 'none' && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+        decided = Math.abs(dx) >= Math.abs(dy) ? 'horiz' : 'vert';
+        if (decided === 'horiz') {
+          try {
+            target.setPointerCapture?.(e.pointerId);
+          } catch {
+            // Ignore capture errors on synthetic pointers
+          }
+        }
+      }
+      if (decided !== 'horiz') return;
+
+      this.extrudeWrap.classList.add('is-dragging');
+      const clampedDx = Math.max(-140, Math.min(140, dx));
+      const tilt = clampedDx * 0.09;
+      this.extrudeWrap.style.transform = `translate3d(${Math.round(clampedDx)}px, ${Math.round(Math.abs(clampedDx) * 0.14)}px, 0) rotate(${tilt.toFixed(1)}deg)`;
+      this.extrudeWrap.style.opacity = String(Math.max(0.45, 1 - Math.abs(clampedDx) / 240));
+
+      if (Math.abs(dx) >= 56) {
+        active = false;
+        this.extrudeWrap.classList.remove('is-dragging');
+        this.tearStrip(dx >= 0 ? 'right' : 'left', true);
       }
     });
 
-    bar.addEventListener('pointerup', (e) => {
-      if (!dragging) return;
-      dragging = false;
-      this.extrudeWrap.style.transform = '';
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) < 10) {
-        this.tearStrip();
+    const resetDrag = () => {
+      if (!active) return;
+      active = false;
+      this.extrudeWrap.classList.remove('is-dragging');
+      if (!this.tearing) {
+        this.extrudeWrap.style.transform = '';
+        this.extrudeWrap.style.opacity = '';
+      }
+    };
+
+    target.addEventListener('pointerup', (e) => {
+      if (!active) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const isTap = Math.hypot(dx, dy) < 12;
+      resetDrag();
+      if (isTap && target === this.tearBar) {
+        this.tearStrip('right', true);
       }
     });
 
-    bar.addEventListener('pointercancel', () => {
-      dragging = false;
-      this.extrudeWrap.style.transform = '';
-    });
+    target.addEventListener('pointercancel', resetDrag);
 
-    bar.addEventListener('keydown', (e) => {
+    target.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        this.tearStrip();
+        this.tearStrip('right', true);
       }
     });
   }
@@ -520,17 +631,32 @@ export class ThermalBoothController {
       // Physical extrusion animation + stepper audio
       this.printerStatusEl.textContent = 'EXTRUDING STRIP…';
       this.extrudeImg.src = dataUrl;
-      this.extrudeWrap.classList.remove('hidden', 'is-printing');
+      this.extrudeViewport.classList.add('has-strip');
+      this.extrudeWrap.classList.remove('hidden', 'is-printing', 'is-tearing-left', 'is-tearing-right', 'is-dragging');
+      this.extrudeWrap.style.transform = '';
+      this.extrudeWrap.style.opacity = '';
       void this.extrudeWrap.offsetWidth;
       this.extrudeWrap.classList.add('is-printing');
       this.tearBar.classList.add('hidden');
+      this.stripActionsRow.classList.add('hidden');
 
       this.stopPrintAudio?.();
       this.stopPrintAudio = synth.thermalPrint(1350);
 
+      if (typeof window !== 'undefined' && window.innerWidth <= 780) {
+        const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        this.extrudeViewport.scrollIntoView({
+          behavior: reduced ? 'auto' : 'smooth',
+          block: 'center',
+        });
+      }
+
       await new Promise((r) => window.setTimeout(r, 1380));
-      this.printerStatusEl.textContent = 'READY TO TEAR';
+      this.extrudeWrap.classList.remove('is-printing');
+      this.printerStatusEl.textContent = 'SWIPE TO TEAR & SAVE';
       this.tearBar.classList.remove('hidden');
+      this.stripActionsRow.classList.remove('hidden');
+      this.livePostBtn.classList.toggle('hidden', !this.rtc.joined);
 
       if (autoPost && this.rtc.joined) {
         this.postStripToWall(this.pendingStrip);
@@ -541,18 +667,56 @@ export class ThermalBoothController {
     }
   }
 
-  private tearStrip(): void {
-    if (!this.pendingStrip) return;
+  private tearStrip(direction: 'left' | 'right' = 'right', autoDownload = true): void {
+    if (!this.pendingStrip || this.tearing) return;
+    this.tearing = true;
     synth.paperTear();
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(14);
+      } catch {
+        // Ignore haptic failure
+      }
+    }
+
     const finished = this.pendingStrip;
     this.pendingStrip = null;
-    this.localTray = [finished, ...this.localTray].slice(0, 8);
-    this.extrudeWrap.classList.add('hidden');
-    this.extrudeWrap.style.transform = '';
+    this.printerStatusEl.textContent = 'TEARING & SAVING…';
     this.tearBar.classList.add('hidden');
-    this.printerStatusEl.textContent = 'PRINTER IDLE';
-    this.renderTray();
-    this.toast('Strip detached into tray.');
+    this.stripActionsRow.classList.add('hidden');
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const animClass = direction === 'left' ? 'is-tearing-left' : 'is-tearing-right';
+    this.extrudeWrap.classList.remove('is-printing', 'is-dragging', 'is-tearing-left', 'is-tearing-right');
+    this.extrudeWrap.style.transform = '';
+    this.extrudeWrap.style.opacity = '';
+    this.extrudeViewport.classList.add('is-tearing');
+
+    const finalize = () => {
+      this.localTray = [finished, ...this.localTray].slice(0, 8);
+      this.extrudeWrap.classList.add('hidden');
+      this.extrudeWrap.classList.remove('is-tearing-left', 'is-tearing-right');
+      this.extrudeViewport.classList.remove('has-strip', 'is-tearing');
+      this.printerStatusEl.textContent = 'SAVED & READY';
+      this.renderTray();
+      this.tearing = false;
+      if (autoDownload) {
+        this.downloadStrip(finished);
+      } else {
+        this.toast('Strip detached into tray.');
+      }
+    };
+
+    if (prefersReduced) {
+      finalize();
+      return;
+    }
+
+    void this.extrudeWrap.offsetWidth;
+    this.extrudeWrap.classList.add(animClass);
+    window.setTimeout(finalize, 420);
   }
 
   private renderTray(): void {
@@ -569,16 +733,11 @@ export class ThermalBoothController {
         if (item.caption) meta.appendChild(this.el('span', '', item.caption));
 
         const actions = this.el('div', 'th-row');
-        const dlBtn = this.el('button', 'btn-glass', 'Download PNG');
+        const dlBtn = this.el('button', 'btn-accent', 'Download PNG');
         dlBtn.type = 'button';
         dlBtn.style.minHeight = '48px';
         dlBtn.style.padding = '0 12px';
-        dlBtn.addEventListener('click', () => {
-          const a = document.createElement('a');
-          a.href = item.dataUrl;
-          a.download = `jangamavaani-strip-${item.id}.png`;
-          a.click();
-        });
+        dlBtn.addEventListener('click', () => this.downloadStrip(item));
 
         const dm = this.el('button', 'btn-glass', 'Send to @friend');
         dm.onclick = () => { void import('./send-print').then(m => m.sendPrint(item.blob)); };
@@ -589,12 +748,7 @@ export class ThermalBoothController {
           shareBtn.type = 'button';
           shareBtn.style.minHeight = '48px';
           shareBtn.style.padding = '0 12px';
-          shareBtn.addEventListener('click', () => {
-            const file = new File([item.blob], `thermal-${item.id}.png`, { type: 'image/png' });
-            void navigator
-              .share({ title: 'Jangamavaani Thermal Strip', files: [file] })
-              .catch(() => {});
-          });
+          shareBtn.addEventListener('click', () => this.shareStrip(item));
           actions.appendChild(shareBtn);
         }
 
@@ -688,6 +842,9 @@ export class ThermalBoothController {
     if (!inRoom) {
       this.roomWall = [];
       this.renderRoomWall();
+    }
+    if (this.livePostBtn) {
+      this.livePostBtn.classList.toggle('hidden', !inRoom);
     }
     this.renderTray();
   }
