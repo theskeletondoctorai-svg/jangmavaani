@@ -199,7 +199,7 @@ export default {
     }
 
     // Serve /sitemap.xml and /robots.txt explicitly so SPA catch-all never overrides them
-    if (request.method === 'GET' && url.pathname === '/sitemap.xml') {
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/sitemap.xml') {
       const xml = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -218,7 +218,7 @@ export default {
         '</urlset>',
       ].join('\n');
       return respond(
-        new Response(xml, {
+        new Response(request.method === 'HEAD' ? null : xml, {
           status: 200,
           headers: {
             'Content-Type': 'application/xml; charset=utf-8',
@@ -228,7 +228,7 @@ export default {
       );
     }
 
-    if (request.method === 'GET' && url.pathname === '/robots.txt') {
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/robots.txt') {
       const robots = [
         'User-agent: *',
         'Allow: /',
@@ -237,7 +237,7 @@ export default {
         'Sitemap: https://jangamavaani.theskeletondoctorai.workers.dev/sitemap.xml',
       ].join('\n');
       return respond(
-        new Response(robots, {
+        new Response(request.method === 'HEAD' ? null : robots, {
           status: 200,
           headers: {
             'Content-Type': 'text/plain; charset=utf-8',
@@ -768,6 +768,40 @@ export default {
           return respond(rewritten);
         }
         return respond(baseRes);
+      }
+
+      // Ensure /, /index.html, and /og-card.png return clean 200 + explicit content-type on HEAD & GET (LinkedIn scraper compatibility)
+      if (
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        url.pathname === '/og-card.png' &&
+        assetRes.ok
+      ) {
+        const headers = new Headers(assetRes.headers);
+        headers.set('Content-Type', 'image/png');
+        headers.set('Cache-Control', 'public, max-age=3600');
+        return respond(
+          new Response(request.method === 'HEAD' ? null : assetRes.body, {
+            status: 200,
+            headers,
+          })
+        );
+      }
+
+      if (
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        (url.pathname === '/' || url.pathname === '/index.html') &&
+        assetRes.ok &&
+        assetRes.headers.get('content-type')?.includes('text/html') &&
+        !/^\d{4}$/.test(rawCode)
+      ) {
+        const headers = new Headers(assetRes.headers);
+        headers.set('Content-Type', 'text/html; charset=utf-8');
+        return respond(
+          new Response(request.method === 'HEAD' ? null : assetRes.body, {
+            status: 200,
+            headers,
+          })
+        );
       }
 
       return respond(assetRes);

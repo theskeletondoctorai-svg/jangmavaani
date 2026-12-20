@@ -15,5 +15,8 @@
 ### Official Links
 - **Creator Home:** https://jangamavaani.theskeletondoctorai.workers.dev/ash
 - **Flagship App:** https://jangamavaani.theskeletondoctorai.workers.dev/
+- **LinkedIn:** https://www.linkedin.com/in/aadil-s-79a7a6457/
+- **Dev.to:** https://dev.to/theskeletondoctoraisvg
+- **Product Hunt:** https://www.producthunt.com/@dr_skeleton
 - **YouTube:** https://www.youtube.com/@dr.skeletonai7 (`@dr.skeletonai7`)
 - **Instagram:** https://www.instagram.com/dr_skeletonai/ (`@dr_skeletonai`)
