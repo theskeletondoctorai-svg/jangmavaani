@@ -1,7 +1,8 @@
 import './styles/instruments.css';
 import type { QuickCommand } from './ui/command-palette';
-import '@fontsource-variable/plus-jakarta-sans';
-import '@fontsource-variable/jetbrains-mono';
+// Perf: load only the latin + latin-ext subsets (skips cyrillic/greek/vietnamese @font-faces)
+import '@fontsource-variable/plus-jakarta-sans/wght.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
 import './styles/main.css';
 import './styles/studio.css';
 import { synth } from './audio/synth';
@@ -507,7 +508,13 @@ document.addEventListener('studio:overclock', () => {
   flowWaveCtrl?.setOverclock(document.documentElement.dataset.overclock === 'on');
 });
 window.requestAnimationFrame(() => {
-  window.setTimeout(() => void initFlowWave(), 90);
+  // Perf: defer the WebGL flow-wave chunk (and its three.js download) until idle so it
+  // never competes with LCP-critical resources on first load.
+  const schedule = (cb: () => void) =>
+    'requestIdleCallback' in window
+      ? window.requestIdleCallback(cb, { timeout: 3000 })
+      : window.setTimeout(cb, 1200);
+  schedule(() => void initFlowWave());
 });
 let lastPing = -Infinity;
 const ping = (e: MouseEvent) => {
