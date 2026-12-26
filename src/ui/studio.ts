@@ -38,6 +38,7 @@ export function setupStudio(
     loupe = false,
     shift = false,
     visible = true,
+    paused = document.hidden || motionQuery.matches,
     started = false;
   let local: { x: number; y: number } | null = null,
     edgeRtt: number | null = null,
@@ -48,12 +49,14 @@ export function setupStudio(
   let spectrumHook: ((low: number, high: number) => void) | null = null;
   try {
     const saved = localStorage.getItem('jv.finish');
-    if (saved === 'gold' || saved === 'carbon') finish = saved;
+    if (saved === 'gold' || saved === 'carbon' || saved === 'stealth-chrome') finish = saved;
   } catch {}
   const setBackground = () => {
+    // Keep the legacy saved ID. Static mode has two neutral chassis posters.
+    const poster = finish === 'stealth-chrome' ? 'carbon' : finish === 'gold' ? 'titanium' : finish;
     art.style.backgroundImage = engine
       ? 'none'
-      : "url('/hardware/" + (blue ? 'blueprint' : finish) + ".webp')";
+      : "url('/hardware/" + (blue ? 'blueprint' : poster) + ".webp')";
     art.dataset.backend = engine?.backend ?? 'Static';
     art.dataset.finish = finish;
   };
@@ -64,7 +67,8 @@ export function setupStudio(
       .forEach((b) =>
         b.setAttribute('aria-pressed', String(b.dataset.finish === id))
       );
-    el('finishName').textContent = id[0].toUpperCase() + id.slice(1);
+    el('finishName').textContent =
+      id === 'stealth-chrome' ? 'Stealth Chrome' : id === 'gold' ? 'Ice Cyan' : id[0].toUpperCase() + id.slice(1);
     engine?.setFinish(id);
     setBackground();
     try {
@@ -119,6 +123,8 @@ export function setupStudio(
     },
     onTiltData: (x, y) => engine?.setTilt(x, y),
   });
+  // The hold completes on a later animation frame, outside Safari's activation window.
+  generateButton.addEventListener('pointerdown', () => rtc.resumeAudioContext(), { passive: true });
   generateButton.addEventListener('keyup', (e) => {
     if (e.code === 'Space' || e.code === 'Enter') {
       e.preventDefault();
@@ -137,7 +143,7 @@ export function setupStudio(
       return;
     }
     const { x, y } = local;
-    liquidWake?.push(x, y);
+    if (!paused) liquidWake?.push(x, y);
     lens.style.left = x + 'px';
     lens.style.top = y + 'px';
     wire.style.clipPath = 'circle(49px at ' + x + 'px ' + y + 'px)';
@@ -229,7 +235,8 @@ export function setupStudio(
       angle = a;
       engine?.setAngle(a);
     },
-    () => loupe || shift || inspect || live
+    () => loupe || shift || inspect || live,
+    lobby.hunt
   );
   const sizeHit = () => {
     const w = viewport.clientWidth,
@@ -253,11 +260,11 @@ export function setupStudio(
       syncLens();
       return;
     }
-    if (started || engine) return;
+    if (paused || !visible || started || engine) return;
     started = true;
     try {
       const { Instrument } = await import('../three/instrument');
-      if (lightMode()) return;
+      if (paused || !visible || lightMode()) return;
       canvas.hidden = false;
       const gl = canvas.getContext('webgl2', {
         alpha: true,
@@ -274,7 +281,7 @@ export function setupStudio(
       engine.setBlueprint(blue);
       engine.setOverclock(turbo);
       engine.setCue(cue, inspect);
-      engine.setActive(visible);
+      engine.setActive(visible && !paused);
       setBackground();
     } catch {
       canvas.hidden = true;
@@ -286,7 +293,7 @@ export function setupStudio(
   };
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
-    engine?.setActive(visible);
+    engine?.setActive(visible && !paused);
     if (visible) void syncEngine();
   }).observe(viewport);
   motionQuery.addEventListener('change', () => void syncEngine());
@@ -372,7 +379,7 @@ export function setupStudio(
     }
   });
   const probe = async () => {
-    if (document.hidden) return;
+    if (document.hidden || (rtc.joined && rtc.members.size)) return;
     const t = performance.now();
     try {
       const response = await fetch('/api/health', {
@@ -382,9 +389,11 @@ export function setupStudio(
       if (!response.ok || !(await response.json()).ok) throw Error();
       edgeRtt = Math.round(performance.now() - t);
       el('edgeStatus').textContent = 'Online · ' + edgeRtt + ' ms';
+      document.getElementById('edgeWarnDot')?.classList.add('hidden');
     } catch {
       edgeRtt = null;
       el('edgeStatus').textContent = 'Offline';
+      document.getElementById('edgeWarnDot')?.classList.remove('hidden');
     }
   };
   void probe();
@@ -412,6 +421,7 @@ export function setupStudio(
     }
   };
   const tick = (now: number) => {
+    if (paused || document.hidden || motionQuery.matches) return;
     frames++;
     if (now - windowStart > 600) {
       fps = Math.round((frames * 1000) / (now - windowStart));
@@ -456,7 +466,7 @@ export function setupStudio(
     }
     if (!hasAnalyser && !turbo && !anyActiveBar) {
       idleTimer = window.setTimeout(() => {
-        if (!document.hidden) raf = requestAnimationFrame(tick);
+        if (!paused && !document.hidden) raf = requestAnimationFrame(tick);
       }, 240);
       return;
     }
@@ -465,14 +475,14 @@ export function setupStudio(
   const meter = () => {
     cancelAnimationFrame(raf);
     clearTimeout(idleTimer);
-    if (!document.hidden) {
+    if (!paused && !document.hidden && !motionQuery.matches) {
       windowStart = performance.now();
       frames = 0;
       raf = requestAnimationFrame(tick);
     }
   };
   meter();
-  document.addEventListener('visibilitychange', meter);
+  // Visibility, room count, chess and motion preferences are composed by main.ts.
   // Reuse one GPU context for the assembly inspector and the live session monitor.
   const setCue = (n: number) => {
     cue = Math.min(1, Math.max(0, n));
@@ -525,11 +535,19 @@ export function setupStudio(
   });
   return {
     toggleBlueprint,
+    setPalette(themeId: string) {
+      engine?.setPalette(themeId);
+    },
     onSpectrum(hook: (low: number, high: number) => void) {
       spectrumHook = hook;
     },
-    setPaused(paused: boolean) {
-      engine?.setActive(!paused && visible);
+    setPaused(next: boolean) {
+      if (paused === next) return;
+      paused = next;
+      engine?.setActive(visible && !paused);
+      if (paused) liquidWake?.clear();
+      else if (visible) void syncEngine();
+      meter();
     },
     setLive(on: boolean) {
       live = on;

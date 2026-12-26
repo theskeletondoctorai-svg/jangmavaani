@@ -259,7 +259,7 @@ export function buildSmoothLathe(
 }
 
 /**
- * Builds the 5 procedural parts of the Jangamavani Acoustic Transceiver / Precision Dial (in mm).
+ * Builds the 5 procedural parts of the Jangamavaani Acoustic Transceiver / Precision Dial (in mm).
  */
 export function createTransceiverGeometries() {
   // 1. Machined Chassis Plate (outer base: ~38 mm footprint with sculpted acoustic mounting lugs)

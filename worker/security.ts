@@ -1,5 +1,3 @@
-const PROD_ORIGIN = 'https://jangamavaani.theskeletondoctorai.workers.dev';
-
 // A reverse proxy may send a different host and protocol to the Worker.
 // Take the browser-facing origin from the deployment configuration.
 export function configuredOrigin(value?: string): URL | undefined {
@@ -18,24 +16,9 @@ export function isAllowedOrigin(
   requestUrl?: URL,
   publicUrl?: URL
 ): boolean {
-  if (!origin) return true; // Same-origin navigations or direct health probes
-  if (origin === PROD_ORIGIN || origin === publicUrl?.origin) return true;
-  if (
-    requestUrl &&
-    origin === requestUrl.origin &&
-    requestUrl.hostname !== 'jangamavaani.theskeletondoctorai.workers.dev'
-  ) {
-    return true; // Local dev LAN/Wi-Fi origin (e.g. wrangler dev --ip 0.0.0.0)
-  }
-  try {
-    const u = new URL(origin);
-    return (
-      (u.protocol === 'http:' || u.protocol === 'https:') &&
-      (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
-    );
-  } catch {
-    return false;
-  }
+  // Same-origin GETs often have no Origin. Do not implicitly trust localhost
+  // (or a different deployment) on a production host.
+  return origin === null || origin === requestUrl?.origin || origin === publicUrl?.origin;
 }
 
 function buildCorsHeaders(
@@ -61,15 +44,9 @@ function buildSecurityHeaders(
   publicUrl?: URL
 ): Record<string, string> {
   const url = new URL(request.url);
-  const isProd =
-    url.hostname === 'jangamavaani.theskeletondoctorai.workers.dev';
-  const connectExtra = isProd
-    ? ''
-    : ` ws://${url.host} wss://${url.host} ws://localhost:* ws://127.0.0.1:* http://localhost:* http://127.0.0.1:*`;
-
-  const publicSocket = publicUrl
-    ? ` ${publicUrl.protocol === 'https:' ? 'wss:' : 'ws:'}//${publicUrl.host}`
-    : '';
+  const socketOrigin = (u: URL) => `${u.protocol === 'https:' ? 'wss:' : 'ws:'}//${u.host}`;
+  const sockets = new Set([socketOrigin(url)]);
+  if (publicUrl) sockets.add(socketOrigin(publicUrl));
 
   return {
     'Content-Security-Policy': [
@@ -79,7 +56,7 @@ function buildSecurityHeaders(
       "font-src 'self'",
       "img-src 'self' data: blob:",
       "media-src 'self' blob: data:",
-      `connect-src 'self' ${PROD_ORIGIN} wss://jangamavaani.theskeletondoctorai.workers.dev https://www.youtube.com${connectExtra}${publicSocket}`,
+      `connect-src 'self' ${[...sockets].join(' ')} https://www.youtube.com`,
       'frame-src https://www.youtube-nocookie.com',
       "worker-src 'self' blob:",
       "manifest-src 'self'",

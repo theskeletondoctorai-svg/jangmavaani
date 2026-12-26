@@ -1,9 +1,12 @@
 <!doctype html>
-<html lang="en" data-theme="obsidian">
+<html lang="en" data-theme="obsidian-cyan">
 <head>
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2">
+  <link rel="stylesheet" href="/src/styles/fonts.css">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-  <meta name="theme-color" content="#06080B" />
+  <meta name="theme-color" content="#05070A" />
   <meta name="description" content="Private 4-digit guest rooms with no sign-up, Watch Party & Shared DJ Queue, Squad group chats, Voice FX & Mixer, 14+ Meme Soundboard, 3D Chess, and optional Goethe German prep." />
   <meta name="author" content="Aadil SH (ASH)" />
   <title>Jangamavaani Signal Studio · Private 4-Digit Rooms</title>
@@ -36,19 +39,19 @@
         "@type": "WebSite",
         "@id": "https://jangamavaani.theskeletondoctorai.workers.dev/#website",
         "name": "Jangamavaani",
-        "alternateName": ["Jangamavani", "Jangamavaani Signal Studio"],
+        "alternateName": ["Jangamavaani Signal Studio"],
         "url": "https://jangamavaani.theskeletondoctorai.workers.dev/",
-        "dateModified": "2026-12-20"
+        "dateModified": "2026-12-24T15:30:00+05:30"
       },
       {
         "@type": "WebApplication",
         "name": "Jangamavaani",
-        "alternateName": "Jangamavani",
+        "alternateName": "Jangamavaani Signal Studio",
         "url": "https://jangamavaani.theskeletondoctorai.workers.dev/",
         "image": "https://jangamavaani.theskeletondoctorai.workers.dev/og-card.png",
-        "softwareVersion": "8.0",
-        "datePublished": "2026-12-01",
-        "dateModified": "2026-12-20",
+        "softwareVersion": "10.0",
+        "datePublished": "2026-12-01T00:00:00+05:30",
+        "dateModified": "2026-12-24T15:30:00+05:30",
         "applicationSubCategory": "Browser Voice, Video, Watch Party, and Multiplayer Game Studio",
         "featureList": [
           "No-login 4-digit guest rooms with 15-minute idle expiry",
@@ -75,6 +78,7 @@
           "url": "https://jangamavaani.theskeletondoctorai.workers.dev/ash",
           "image": "https://jangamavaani.theskeletondoctorai.workers.dev/ash/avatar.png",
           "sameAs": [
+            "https://www.youtube.com/@jangamavaani_ash",
             "https://dev.to/theskeletondoctoraisvg",
             "https://github.com/theskeletondoctorai-svg",
             "https://www.instagram.com/dr_skeletonai/",
@@ -91,6 +95,7 @@
           "url": "https://jangamavaani.theskeletondoctorai.workers.dev/ash",
           "image": "https://jangamavaani.theskeletondoctorai.workers.dev/ash/avatar.png",
           "sameAs": [
+            "https://www.youtube.com/@jangamavaani_ash",
             "https://dev.to/theskeletondoctoraisvg",
             "https://github.com/theskeletondoctorai-svg",
             "https://www.instagram.com/dr_skeletonai/",
@@ -170,7 +175,7 @@
             "name": "Who built Jangamavaani Signal Studio?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Designed and engineered by Aadil SH (ASH) (@dr_skeletonai on Instagram, @dr.skeletonai7 on YouTube) using Vite, TypeScript, WebGL2, Web Audio, WebRTC, Cloudflare Workers, D1, and Durable Objects."
+              "text": "Designed and engineered by Aadil SH (ASH) (@jangamavaani_ash on YouTube, @dr_skeletonai on Instagram) using Vite, TypeScript, WebGL2, Web Audio, WebRTC, Cloudflare Workers, D1, and Durable Objects."
             }
           }
         ]
@@ -255,33 +260,58 @@
   <canvas id="sonar" aria-hidden="true"></canvas>
   <div class="page-shell">
   <header class="instrument-header"><div class="header-inner">
-    <button type="button" id="wordmark" aria-label="Jangamavaani"><svg class="signal-mark" viewBox="0 0 42 36" aria-hidden="true"><path d="M2 15h5l5-9v24l7-28v32l7-27v21l5-13h9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg><strong>JANGAMAVAANI</strong></button>
-    <nav class="section-nav" aria-label="Workspace navigation"><a href="#lobby" class="current">Studio</a><button type="button" id="inspectNav">Hardware</button><a href="#guide">Field guide</a></nav>
-    <div class="edge-hud"><div class="spectrum" id="spectrum" aria-label="Audio spectrum"></div><div><span class="mini">EDGE TELEMETRY</span><b id="edgeStatus">Measuring…</b></div></div>
-    <button id="soundToggle" class="round-tool" aria-pressed="true" aria-label="Toggle interface sound" title="Interface sound (S)"><svg class="icon"><use id="soundIconUse" href="#i-speaker"/></svg></button>
-    <button id="openCmdBtn" type="button" class="cmd-trigger mono" aria-label="Quick command palette (Command K)" title="Quick commands (⌘K)">⌘K</button>
-    <button id="commsTrigger" type="button" class="comms-hud-btn" aria-label="Account and @username Messenger">
-      <span id="commsTriggerLabel">Sign In</span>
-      <span id="commsUnreadBadge" class="comms-unread-pill hidden">0</span>
-    </button>
-    <button id="lobbySettings" class="round-tool" aria-label="Studio settings" title="Studio settings"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></button>
-    <button id="installApp" class="btn-glass" hidden>Install</button>
+    <button type="button" id="wordmark" aria-label="Jangamavaani"><svg class="signal-mark" viewBox="0 0 42 36" aria-hidden="true"><path d="M2 15h5l5-9v24l7-28v32l7-27v21l5-13h9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg><strong>JANGAMAVAANI</strong><svg class="holiday-snowflake" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v14M1.94 4.5l12.12 7M14.06 4.5l-12.12 7M8 3.2 6.4 1.8M8 3.2l1.6-1.4M8 12.8l-1.6 1.4M8 12.8l1.6 1.4" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg></button>
+    <div class="lobby-nav-actions">
+      <button id="installApp" class="btn-glass" style="min-height:44px;padding:0 14px;" hidden>Install</button>
+      <button id="lobbyMenuBtn" type="button" class="lobby-menu-btn" aria-label="Open studio menu" aria-expanded="false" aria-controls="lobbyMenuPopover">⋯<span id="edgeWarnDot" class="lobby-menu-warn-dot hidden" aria-hidden="true"></span></button>
+      <div id="lobbyMenuPopover" class="lobby-menu-popover hidden" role="menu">
+        <button id="commsTrigger" type="button" class="lobby-menu-item" role="menuitem" aria-label="Account and @username Messenger">
+          <span id="commsTriggerLabel">Sign In</span>
+          <span id="commsUnreadBadge" class="comms-unread-pill hidden">0</span>
+        </button>
+        <button id="openCmdBtn" type="button" class="lobby-menu-item" role="menuitem" aria-label="Quick command palette (Command K)">
+          <span>Command palette</span><small class="mono">⌘K</small>
+        </button>
+        <button id="lobbyFinishBtn" type="button" class="lobby-menu-item" role="menuitem">
+          <span>Hardware finish</span><small>TX–04</small>
+        </button>
+        <a href="#guide" class="lobby-menu-item" role="menuitem"><span>Field guide</span></a>
+        <a href="/ash" class="lobby-menu-item" role="menuitem"><span>Aadil SH (ASH)</span><small>Creator</small></a>
+        <button id="soundToggle" type="button" class="lobby-menu-item" role="menuitem" aria-pressed="true" aria-label="Toggle interface sound">
+          <span>Interface sound</span><svg class="icon" style="width:16px;height:16px;"><use id="soundIconUse" href="#i-speaker"/></svg>
+        </button>
+        <button id="lobbySettings" type="button" class="lobby-menu-item" role="menuitem" aria-label="Studio settings">
+          <span>Studio settings</span><svg class="icon" style="width:16px;height:16px;" aria-hidden="true"><use href="#i-sliders"/></svg>
+        </button>
+        <button id="holidaySnowBtn" type="button" class="lobby-menu-item" role="menuitemcheckbox" aria-checked="true">
+          <span>Holiday snow</span><small id="holidaySnowState" class="mono">ON</small>
+        </button>
+        <button id="lobbySignalsBtn" type="button" class="lobby-menu-item signals-badge-btn hidden" data-signals-badge role="menuitem"></button>
+        <div id="lobbyThemeSlot" class="theme-menu-section"></div>
+        <div class="lobby-telemetry-row">
+          <span>Edge telemetry</span>
+          <span style="display:inline-flex;align-items:center;gap:6px;"><span class="spectrum" id="spectrum" aria-label="Audio spectrum" style="height:12px;"></span><b id="edgeStatus" class="mono">Ready</b></span>
+        </div>
+      </div>
+    </div>
   </div></header>
   <main id="lobby" class="workspace">
-    <div class="workspace-heading"><div><div class="overline"><i></i> COMMUNICATIONS WORKSPACE</div><h1 class="reveal-mask"><span class="reveal-line">Signal Studio<span>.</span></span><span class="sr-only"> — Jangamavaani Private 4-Digit Voice, Video &amp; Game Rooms</span></h1><p>Private voice, video, and chat. One four-digit frequency.</p></div>
+    <div class="workspace-heading"><div><div class="overline"><i></i> Signal Studio</div><h1 class="reveal-mask"><span class="reveal-line">Signal Studio<span>.</span></span><span class="sr-only"> — Jangamavaani Private 4-Digit Voice, Video &amp; Game Rooms</span></h1><p>Private voice, video, and chat on one four-digit frequency.</p></div>
     <div id="lobbyStatusPill" data-state="idle"><i></i><span id="lobbyStatusText">System ready</span></div></div>
     <div class="console-grid">
     <section class="module session-panel" aria-labelledby="session-title">
-      <div class="module-head"><div class="module-icon"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg></div><span class="mini">CONNECTION CONTROL</span><span class="module-id">MOD / 01</span></div>
-      <h2 id="session-title">Room console</h2>
-      <p class="module-intro">Tune in to a room or start your own.</p>
-      <form id="joinForm"><label class="console-label" for="name">DISPLAY NAME</label><div class="name-field"><svg class="icon" aria-hidden="true"><use href="#i-card"/></svg><input id="name" maxlength="24" autocomplete="nickname" placeholder="Your callsign" required/></div>
-      <div class="code-label"><label class="console-label" for="digitFirst">SYNC CODE</label><button type="button" id="pasteCodeBtn"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Paste</button></div>
+      <h2 id="session-title" style="margin-top:0;">Room console</h2>
+      <p class="module-intro">Join a room or start one with zero sign-up.</p>
+      <form id="joinForm"><label class="console-label" for="name">Display name</label><div class="name-field"><svg class="icon" aria-hidden="true"><use href="#i-card"/></svg><input id="name" maxlength="24" autocomplete="nickname" placeholder="Your callsign" required style="font-size:16px;"/></div>
+      <div class="code-label"><label class="console-label" for="digitFirst">4-digit code</label></div>
       <div id="otpGroup" role="group" aria-label="Four-digit sync code"><input class="otp-box" data-otp="0" id="digitFirst" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" placeholder="–"/><input class="otp-box" data-otp="1" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 2" placeholder="–"/><input class="otp-box" data-otp="2" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 3" placeholder="–"/><input class="otp-box" data-otp="3" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 4" placeholder="–"/></div>
-      <button id="join" class="connect-button" type="submit"><span><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><b id="joinLabel" style="font-weight:inherit;">Connect to room</b></span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button id="join" class="connect-button" type="submit"><span><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><b id="joinLabel" style="font-weight:inherit;">Join / Create room</b></span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
       <button type="button" id="cancelJoin" class="text-button hidden">Cancel connecting</button></form>
-      <div class="divider-or"><i></i><span>OR</span><i></i></div>
-      <button type="button" id="createRoomBtn" class="generate-button" title="Click to generate a shareable code. Hold to create and enter a room."><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Generate new code</button>
+      <div class="quiet-actions-row">
+        <button type="button" id="createRoomBtn" class="quiet-pill" title="Click to generate a shareable code. Hold to create and enter a room."><svg class="icon" style="width:14px;height:14px;" aria-hidden="true"><use href="#i-plus"/></svg> Generate</button>
+        <button type="button" id="pasteCodeBtn" class="quiet-pill"><svg class="icon" style="width:14px;height:14px;" aria-hidden="true"><use href="#i-copy"/></svg> Paste</button>
+        <button type="button" id="lobbyQrQuick" class="quiet-pill">Share QR</button>
+      </div>
       <div id="lobbyStatus" role="status" class="notice-banner hidden"></div>
       <div id="lobbyShareBar" class="lobby-share-bar hidden">
             <div class="lobby-share-top">
@@ -289,56 +319,64 @@
                 Code <span id="lobbyShareCode">----</span>
               </span>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button id="lobbyCopyCode" type="button" class="btn-glass" style="min-height:48px;padding:0 12px;">Copy</button>
-                <button id="lobbyCopyLink" type="button" class="btn-glass" style="min-height:48px;padding:0 12px;">Link</button>
-                <button id="lobbyShareBtn" type="button" class="btn-glass" style="min-height:48px;padding:0 12px;">Share</button>
-                <button id="lobbyToggleQr" type="button" class="btn-glass" style="min-height:48px;padding:0 12px;">QR</button>
+                <button id="lobbyCopyCode" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">Copy</button>
+                <button id="lobbyCopyLink" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">Link</button>
+                <button id="lobbyShareBtn" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">Share</button>
+                <button id="lobbyToggleQr" type="button" class="btn-glass" style="min-height:44px;padding:0 12px;">QR</button>
               </div>
             </div>
             <div id="lobbyQrWrap" class="hidden"></div>
           </div><div id="recentRooms" class="recent-rooms hidden"></div>
     </section>
     <div id="hardwareHome"><section id="hardware" class="module hardware-panel" aria-label="Interactive acoustic transceiver">
-    <div class="hardware-head"><div><div class="overline"><i></i> HARDWARE VIEWPORT</div><h2>Acoustic transceiver</h2></div><button type="button" id="txBadge" class="model-id" title="TX–04">TX–04</button></div>
+    <div class="hardware-head"><div><h2>Acoustic transceiver</h2></div><button type="button" id="txBadge" class="model-id mono" title="TX–04">TX–04</button></div>
     <div id="viewport"><div class="registration reg-tl">+</div><div class="registration reg-tr">+</div><div class="registration reg-bl">+</div><div class="registration reg-br">+</div>
     <div class="drawing-axis axis-x"></div><div class="drawing-axis axis-y"></div><div class="technical-orbit"></div><div class="device-shadow"></div>
     <div id="hardwareArt"><canvas id="bg-canvas" aria-hidden="true"></canvas><div id="posterWire"></div><canvas id="liquid-wire" aria-hidden="true"></canvas></div>
     <button id="dialHit" role="slider" aria-label="Tune selected code digit" aria-valuemin="0" aria-valuemax="9" aria-valuenow="0"></button>
     <div id="lens" hidden><span id="lensData"></span></div>
-    <div class="callout c-bezel"><span>01 / BEZEL</span><i></i></div><div class="callout c-core"><i></i><span>02 / CORE</span></div>
+    <div class="callout c-bezel"><span>01 / Bezel</span><i></i></div><div class="callout c-core"><i></i><span>02 / Core</span></div>
     <div class="viewport-scale"><span>0</span><i></i><span>40 MM</span></div>
     </div>
-    <div class="instrument-tools"><div class="finish-group" role="group" aria-label="Chassis finish"><span class="mini">FINISH</span>
-    <button data-finish="titanium" aria-pressed="true" aria-label="Titanium finish" title="Titanium"></button><button data-finish="carbon" aria-pressed="false" aria-label="Carbon finish" title="Carbon"></button><button data-finish="gold" aria-pressed="false" aria-label="Gold finish" title="Gold"></button><span id="finishName">Titanium</span></div>
-    <div class="view-tools"><button id="loupeToggle" title="X-ray loupe (hold Shift)" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-loupe"/></svg><span>Loupe</span></button><button id="blueprintToggle" title="Blueprint (B)" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Blueprint</span></button></div></div>
-    <div class="hardware-foot"><span><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> Drag to tune <b>·</b> Flick to generate</span><span class="position-readout">DETENT <b id="detent">00</b> / 09</span></div>
+    <div class="instrument-tools"><div class="finish-group" role="group" aria-label="Chassis finish"><span class="mini" style="text-transform:none;letter-spacing:0;">Finish</span>
+    <button data-finish="titanium" aria-pressed="true" aria-label="Titanium finish" title="Titanium"></button><button data-finish="carbon" aria-pressed="false" aria-label="Carbon finish" title="Carbon"></button><button data-finish="gold" aria-pressed="false" aria-label="Ice Cyan finish" title="Ice Cyan"></button><button data-finish="stealth-chrome" data-secret-finish="stealth-chrome" aria-pressed="false" aria-label="Stealth Chrome finish" title="Stealth Chrome" hidden></button><span id="finishName">Titanium</span></div>
+    <div class="inspect-wrap">
+      <button id="inspectMenuBtn" type="button" class="quiet-pill" aria-expanded="false" aria-controls="inspectPopover">Inspect</button>
+      <div id="inspectPopover" class="inspect-popover hidden">
+        <button id="loupeToggle" type="button" class="lobby-menu-item" title="X-ray loupe (hold Shift)" aria-pressed="false"><span>Loupe</span><svg class="icon" style="width:16px;height:16px;" aria-hidden="true"><use href="#i-loupe"/></svg></button>
+        <button id="blueprintToggle" type="button" class="lobby-menu-item" title="Blueprint (B)" aria-pressed="false"><span>Blueprint</span><svg class="icon" style="width:16px;height:16px;" aria-hidden="true"><use href="#i-cube"/></svg></button>
+        <button id="inspectNav" type="button" class="lobby-menu-item"><span>Assembly inspector</span><span>↗</span></button>
+      </div>
+    </div></div>
+    <div class="hardware-foot"><span><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg> Drag to tune · Flick to generate</span><span class="position-readout mono">DETENT <b id="detent">00</b> / 09</span></div>
     </section></div></div>
-    <div id="modulesHintBar" class="modules-hint-bar">
-      <button id="modulesHintOpen" type="button" class="modules-hint-pill">Customize Modules · German, Chess, Thermal</button>
-      <button id="modulesHintDismiss" type="button" class="modules-hint-dismiss" aria-label="Dismiss customize modules hint">×</button>
-    </div>
-    <div class="lab-dock-grid"><section class="device-strip" data-reveal-stagger style="--stagger:0"><div class="device-label"><span class="module-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span><div><h2>Device check</h2><p>Set up before you connect.</p></div></div>
+    <section class="device-strip device-strip-focused" data-reveal-stagger style="--stagger:0"><div class="device-label"><span class="module-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span><div><h2>Device check</h2><p>Set up before you connect.</p></div></div>
     <div class="device-tools"><button id="previewMic" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg><span>Mic off</span><i></i></button><button id="previewCam" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cam"/></svg><span>Camera off</span><i></i></button><button id="micTestQuick" type="button"><svg class="icon" aria-hidden="true"><use href="#i-signal"/></svg><span>Test mic</span></button></div></section>
-    <button class="lab-launch" type="button" data-open-thermal data-reveal-stagger style="--stagger:1">
-      <span class="lab-dock-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-      <span class="lab-launch-copy"><strong>Thermal Snap-Strip</strong><small>Lo-fi dithered photo booth</small></span>
-      <span class="lab-launch-arrow" aria-hidden="true">↗</span>
-    </button>
-    <button class="lab-launch lab-launch-de" type="button" data-open-deutsch data-reveal-stagger style="--stagger:2">
-      <span class="lab-dock-mark lab-dock-mark-de mono" aria-hidden="true">DE</span>
-      <span class="lab-launch-copy"><strong>Deutsch Lab</strong><small>Zero-to-A1 German &amp; voice drills</small></span>
-      <span class="lab-launch-arrow" aria-hidden="true">↗</span>
-    </button>
-    <button class="lab-launch lab-launch-chess" type="button" data-open-chess data-reveal-stagger style="--stagger:3">
-      <span class="lab-dock-mark lab-dock-mark-chess mono" aria-hidden="true">&#9816;</span>
-      <span class="lab-launch-copy"><strong>3D Hardware Chess</strong><small>Solo vs ASH or 1v1 in rooms</small></span>
-      <span class="lab-launch-arrow" aria-hidden="true">↗</span>
-    </button>
-    <button class="lab-launch lab-launch-examiner" type="button" data-open-examiner data-reveal-stagger style="--stagger:4">
-      <span class="lab-dock-mark lab-dock-mark-examiner mono" aria-hidden="true">A1</span>
-      <span class="lab-launch-copy"><strong>Goethe AI Examiner</strong><small>Sprechen &amp; Schreiben grading</small></span>
-      <span class="lab-launch-arrow" aria-hidden="true">↗</span>
-    </button></div>
+    <details id="studioToolsFold" class="studio-tools-fold">
+      <summary><span>Studio tools</span><small style="color:var(--text-muted);">Camera filters, 3D Chess, German lab</small></summary>
+      <div id="modulesHintBar" class="modules-hint-bar" style="margin-bottom:8px;">
+        <button id="modulesHintOpen" type="button" class="modules-hint-pill">Customize modules</button>
+        <button id="modulesHintDismiss" type="button" class="modules-hint-dismiss" aria-label="Dismiss customize modules hint">×</button>
+      </div>
+      <div class="studio-tools-grid">
+        <button class="lab-launch" type="button" data-open-thermal>
+          <span class="lab-launch-copy"><strong>Camera Filter Booth</strong><small>10 live GPU FX &amp; photo strips</small></span>
+          <span class="lab-launch-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="lab-launch lab-launch-chess" type="button" data-open-chess>
+          <span class="lab-launch-copy"><strong>3D Hardware Chess</strong><small>Solo vs ASH or 1v1 in rooms</small></span>
+          <span class="lab-launch-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="lab-launch lab-launch-de" type="button" data-open-deutsch>
+          <span class="lab-launch-copy"><strong>Deutsch Lab</strong><small>Goethe A1/A2 voice drills</small></span>
+          <span class="lab-launch-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="lab-launch lab-launch-examiner" type="button" data-open-examiner>
+          <span class="lab-launch-copy"><strong>Goethe AI Examiner</strong><small>Sprechen &amp; Schreiben grading</small></span>
+          <span class="lab-launch-arrow" aria-hidden="true">↗</span>
+        </button>
+      </div>
+    </details>
     <div class="preview-float" hidden><video id="preview" autoplay muted playsinline></video><span id="previewState"></span><span id="previewAvatar" hidden><span id="myInitial"></span><span id="previewName"></span></span></div>
     <div class="studio-baseline"><span><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Peer-to-peer encryption</span><span id="localClockChip" class="mono local-clock-chip" aria-label="Local studio clock">LOCAL --:--</span><button id="installMobileBtn" type="button" class="btn-glass" style="min-height:48px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;">Install Phone App</button><a href="#guide">Open field guide <b>↘</b></a></div>
     <ul class="bento-pill-strip" aria-label="Studio architecture">
@@ -348,7 +386,7 @@
       <li data-reveal-stagger style="--stagger:3"><span class="bento-pill is-ghost">Zero Trace</span></li>
     </ul>
   </main>
-  <section id="guide" class="field-guide"><div class="guide-title"><div class="overline"><i></i> FIELD GUIDE</div><h2 class="reveal-mask"><span class="reveal-line">Operator notes</span></h2></div>
+  <section id="guide" class="field-guide"><div class="guide-title"><div class="overline"><i></i> Field guide</div><h2 class="reveal-mask"><span class="reveal-line">Operator notes</span></h2></div>
     <div class="guide-rows"><details open data-reveal-stagger style="--stagger:0"><summary><span><span class="guide-idx mono">01</span> Do I need an account or login for 4-digit rooms?</span><b>+</b></summary><p>No. Enter a callsign and a collision-safe 4-digit room code (1000–9999)—or open a ?code=XXXX invite link, QR code, or Sync Pass—to join directly in your browser. Peer-to-peer WebRTC voice, video, and chat start with mic and camera off, and idle rooms expire automatically after 15 minutes.</p></details>
     <details data-reveal-stagger style="--stagger:1"><summary><span><span class="guide-idx mono">02</span> How does Watch Party sync and the Shared DJ Queue work?</span><b>+</b></summary><p>Open Watch Party or Focus Radio inside a room to play YouTube links or local videos in sync. Any participant can add tracks to the Shared DJ Queue, cast a Vote-to-Skip, or listen to curated Lo-Fi Focus Radio streams that auto-duck during meme sounds.</p></details>
     <details data-reveal-stagger style="--stagger:2"><summary><span><span class="guide-idx mono">03</span> How do Squad group chats and @username messages work?</span><b>+</b></summary><p>Sign in with an optional @username account to keep saved progress, send direct messages or voice notes, upload avatars, and create Squad group chats. From any DM or Squad you can drop a 1-tap room invite card and enable optional lock-screen Web Push pings.</p></details>
@@ -356,8 +394,8 @@
     <details data-reveal-stagger style="--stagger:4"><summary><span><span class="guide-idx mono">05</span> Can we play 3D Chess and multiplayer party games?</span><b>+</b></summary><p>Yes. Launch 3D Precision Hardware Chess solo against ASH or 1v1 inside a room with live spectators, clocks, and PGN copy. Activities also include Draw &amp; Guess on the vector Blueprint Board, Impostor, Speed Trivia, Spin the Wheel, Polls, and a Game Night Scoreboard with a shareable winner card.</p></details>
     <details data-reveal-stagger style="--stagger:5"><summary><span><span class="guide-idx mono">06</span> Is the Goethe A1/A2 German prep optional?</span><b>+</b></summary><p>Yes. Use Customize Modules on the home studio or in Account settings to toggle Deutsch Lab and the Goethe AI Examiner on or off anytime without reloading. You can also take monochrome or cyan-dithered portraits inside the Thermal Snap-Strip photo booth.</p></details>
     <details data-reveal-stagger style="--stagger:6"><summary><span><span class="guide-idx mono">07</span> How does the 3D transceiver work?</span><b>+</b></summary><p>Select a digit, then turn the knurled bezel. Each click advances one digit. Flick the bezel to generate a room code, or use the arrow keys on the dial. Hold Shift over the instrument to trace the internal wireframe wake.</p><button type="button" id="inspectButton" class="guide-button">Inspect assembly ↗</button></details>
-    <details data-reveal-stagger style="--stagger:7"><summary><span><span class="guide-idx mono">08</span> Who built Jangamavaani Signal Studio?</span><b>+</b></summary><p>Designed and engineered by <a href="/ash" class="creator-inline-link"><strong>Aadil SH (ASH)</strong></a> (<a href="https://www.instagram.com/dr_skeletonai/" target="_blank" rel="noopener noreferrer" class="creator-inline-link">@dr_skeletonai</a> on Instagram · <a href="https://www.youtube.com/@dr.skeletonai7" target="_blank" rel="noopener noreferrer" class="creator-inline-link">@dr.skeletonai7</a> on YouTube) using Vite, TypeScript, WebGL2, Web Audio, WebRTC, Cloudflare Workers, D1, and Durable Objects.</p></details></div>
-    </section><footer id="siteFooter" class="studio-footer"><div class="studio-footer-links mono"><a href="/ash">BUILT BY AADIL SH (ASH)</a><span class="studio-footer-dot" aria-hidden="true">•</span><a href="/rooms">ROOMS</a><span class="studio-footer-dot" aria-hidden="true">•</span><a href="/chess">3D CHESS</a><span class="studio-footer-dot" aria-hidden="true">•</span><a href="/german">GERMAN LAB</a><span class="studio-footer-dot" aria-hidden="true">•</span><a href="https://www.instagram.com/dr_skeletonai/" target="_blank" rel="noopener noreferrer">INSTAGRAM (@dr_skeletonai)</a><span class="studio-footer-dot" aria-hidden="true">•</span><a href="https://www.youtube.com/@dr.skeletonai7" target="_blank" rel="noopener noreferrer">YOUTUBE (@dr.skeletonai7)</a></div><span class="studio-footer-mark mono">TX–04 / SIGNAL STUDIO</span></footer>
+    <details data-reveal-stagger style="--stagger:7"><summary><span><span class="guide-idx mono">08</span> Who built Jangamavaani Signal Studio?</span><b>+</b></summary><p>Designed and engineered by <a href="/ash" class="creator-inline-link"><strong>Aadil SH (ASH)</strong></a> (<a href="https://www.youtube.com/@jangamavaani_ash" target="_blank" rel="noopener noreferrer" class="creator-inline-link">@jangamavaani_ash</a> on YouTube · <a href="https://www.instagram.com/dr_skeletonai/" target="_blank" rel="noopener noreferrer" class="creator-inline-link">@dr_skeletonai</a> on Instagram) using Vite, TypeScript, WebGL2, Web Audio, WebRTC, Cloudflare Workers, D1, and Durable Objects.</p></details></div>
+    </section><footer id="siteFooter" class="studio-footer"><div class="studio-footer-links"><a href="/ash">Built by <strong>Aadil SH (ASH)</strong></a><span class="studio-footer-dot" aria-hidden="true">·</span><a href="/rooms">Rooms</a><span class="studio-footer-dot" aria-hidden="true">·</span><a href="/chess">3D Chess</a><span class="studio-footer-dot" aria-hidden="true">·</span><a href="/german">German Lab</a><span class="studio-footer-dot" aria-hidden="true">·</span><a href="https://www.instagram.com/dr_skeletonai/" target="_blank" rel="noopener noreferrer">@dr_skeletonai</a><span class="studio-footer-dot" aria-hidden="true">·</span><a href="https://www.youtube.com/@jangamavaani_ash" target="_blank" rel="noopener noreferrer">@jangamavaani_ash</a></div><span class="studio-footer-mark mono">TX–04</span></footer>
     <!-- ACTIVE ROOM HUD -->
     <section id="room" class="room-shell hidden" aria-label="Active call room">
       <div class="room-head">
@@ -425,9 +463,11 @@
 
             <button type="button" id="pingButton" class="ping-button" title="Send a peer-to-peer ping"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg> Tap to ping</button><div id="grid" class="video-grid"></div>
             <div id="roomEmpty" class="empty-room">
-              <h2 style="margin:0 0 8px;font-size:20px;font-weight:700;letter-spacing:-0.03em;">Good company is one invite away</h2>
-              <p style="margin:0 0 16px;font-size:13px;color:var(--ink-2);">Share the 4-digit code or direct link to invite friends.</p>
-              <button id="emptyInvite" type="button" class="btn-accent btn-magnetic">Share invite</button>
+              <h2 id="roomEmptyTitle" style="margin:0 0 12px;font-size:18px;font-weight:600;letter-spacing:-0.02em;color:var(--text-primary);">Share 0000 to bring friends in</h2>
+              <div class="empty-cta-row">
+                <button id="emptyInvite" type="button" class="btn-accent">Copy invite link</button>
+                <button id="emptyWatchBtn" type="button" class="btn-glass">Watch Party</button>
+              </div>
             </div>
             <div id="reactionFloat" aria-hidden="true"></div>
             <div id="memeStagePill" class="meme-stage-pill hidden" role="status" aria-live="polite"></div>
@@ -525,14 +565,14 @@
 
           <section id="chatPane" class="side-pane">
             <div id="chatLog" class="chat-log" role="log" aria-live="polite"></div>
-            <div id="roomTyping" class="mono hidden" style="padding:0 16px 6px;font-size:11px;color:#00F0A0;"></div>
+            <div id="roomTyping" class="mono hidden" style="padding:0 16px 6px;font-size:11px;color:var(--accent);"></div>
             <div id="attachmentStatus" style="padding:0 16px 4px;font-size:12px;color:var(--ink-muted);"></div>
             <div id="replyBanner" class="reply-banner hidden">
               <span id="replyLabel"></span>
               <button id="cancelReply" type="button" class="text-button">Cancel</button>
             </div>
             <form id="chatForm" class="chat-compose">
-              <textarea id="msg" rows="2" maxlength="1200" placeholder="Message the room"></textarea>
+              <textarea id="msg" rows="2" maxlength="1200" placeholder="Message the room or ask /ash…"></textarea>
               <div class="compose-actions">
                 <div style="display:flex;gap:6px;">
                   <button id="photo" type="button" class="btn-glass">
@@ -584,7 +624,7 @@
 
   <dialog id="engineering"><div class="dialog-head"><h2>Assembly inspector</h2><button class="btn-glass close-dialog" aria-label="Close inspector">×</button></div><div class="assembly-scroll"><div class="assembly-track"><div class="assembly-sticky"><div id="engineeringDock"></div><label class="cue-control"><span id="cueLabel">Overview</span><input id="cueRange" type="range" min="0" max="100" value="0" aria-label="Assembly inspection cue"/></label><p class="inspect-note">Scroll to inspect the five assembly positions.</p></div></div></div></dialog>
   <dialog id="paletteDialog"><div class="dialog-head"><h2>Hardware finish</h2><button class="btn-glass close-dialog" aria-label="Close">×</button></div>
-  <div class="finish-options"><button data-choice="titanium">Titanium</button><button data-choice="carbon">Carbon</button><button data-choice="gold">Gold</button></div></dialog>
+  <div class="finish-options"><button data-choice="titanium">Titanium</button><button data-choice="carbon">Carbon</button><button data-choice="gold">Ice Cyan</button><button data-choice="stealth-chrome" data-secret-finish="stealth-chrome" hidden>Stealth Chrome</button></div></dialog>
   <!-- INVITE & SVG QR DIALOG -->
   <dialog id="inviteDialog">
     <div class="dialog-head">
@@ -651,6 +691,9 @@
         <input id="relayOnly" type="checkbox" /> Relay-only privacy (next call)
       </label>
       <label style="display:flex;align-items:center;gap:8px;font-size:14px;">
+        <input id="allowCustomCodes" type="checkbox" checked /> Allow simple / repeating room codes (0000, 1111, 2222…)
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;font-size:14px;">
         <input id="sounds" type="checkbox" checked /> Synthesized Web Audio ticks and chimes
       </label>
       <button id="testPop" type="button" class="text-button" style="text-align:left;">Preview chime</button>
@@ -658,7 +701,7 @@
         <input id="mirror" type="checkbox" checked /> Mirror self camera preview
       </label>
       <div id="settingsModulesSection" class="settings-modules-card">
-        <strong style="font-size:13px;color:#38BDF8;letter-spacing:0.04em;text-transform:uppercase;">Studio Modules</strong>
+        <strong style="font-size:13px;color:var(--accent);font-weight:600;">Studio modules</strong>
         <label style="display:flex;align-items:flex-start;gap:8px;font-size:14px;cursor:pointer;">
           <input id="modToggleGerman" type="checkbox" checked />
           <span><strong>Deutsch Lab &amp; Goethe AI</strong> — Show German trainer, voice drills, and exam tools</span>
@@ -757,7 +800,7 @@
       <label class="field-label" for="pollOptions">Choices (2–4, one per line)</label>
       <textarea id="pollOptions" class="dark-input" rows="3" maxlength="280" placeholder="Play chess&#10;Catch up&#10;Watch something"></textarea>
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0;">
-        <input id="pollAnonymous" type="checkbox" /> Anonymous voting (hide voter names)
+        <input id="pollAnonymous" type="checkbox" /> Hide individual votes from everyone except the poll host
       </label>
       <button id="createPoll" type="button" class="btn-accent" style="width:100%;margin-top:4px;">Launch Poll</button>
     </div>
@@ -867,19 +910,42 @@
   </dialog>
 
   <!-- LIVE SPATIAL SOUNDBOARD DIALOG -->
-  <dialog id="soundboardDialog">
+  <dialog id="soundboardDialog" class="sb-modal">
     <div class="dialog-head">
       <div>
-        <small style="color:var(--accent);font-size:12px;">Keys 1–9, 0, -, =, [, ] · 1.5s cooldown</small>
+        <small style="color:var(--accent);font-size:12px;">Keys 1–9, 0, -, =, [, ] · Live WebRTC SFX + Auto-Duck</small>
         <h2>Viral Meme Soundboard</h2>
       </div>
-      <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button id="sbStopAll" type="button" class="sb-stop-btn mono">STOP ALL SFX</button>
+        <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+
+    <div class="sb-subtabs" role="tablist" aria-label="Soundboard categories">
+      <button type="button" class="sb-subtab is-active" role="tab" data-sb-tab="builtin" aria-selected="true">Built-In</button>
+      <button type="button" class="sb-subtab" role="tab" data-sb-tab="trending" aria-selected="false">Trending</button>
+      <button type="button" class="sb-subtab" role="tab" data-sb-tab="search" aria-selected="false">Search</button>
+      <button type="button" class="sb-subtab" role="tab" data-sb-tab="pinned" aria-selected="false">Pinned</button>
+    </div>
+
+    <div id="sbTrendingBar" class="sb-region-bar hidden">
+      <button type="button" class="sb-chip is-active" data-sb-region="in">India</button>
+      <button type="button" class="sb-chip" data-sb-region="us">Global</button>
+      <span id="sbRemoteStatus" class="sb-status mono"></span>
+    </div>
+
+    <div id="sbSearchBar" class="sb-search-bar hidden">
+      <input id="sbSearchInput" type="search" maxlength="60" placeholder="Search MyInstants (e.g. vine boom, bruh, horn)…" class="dark-input sb-search-input" autocomplete="off" />
+      <button id="sbSearchClear" type="button" class="btn-glass sb-clear-btn">Clear</button>
     </div>
 
     <div id="sbPadGrid" class="sb-pad-grid"></div>
     <div id="sbCustomGrid" class="sb-pad-grid hidden" style="margin-top:10px;"></div>
+    <div id="sbRemoteGrid" class="sb-pad-grid hidden"></div>
+    <p id="sbEmptyMsg" class="sb-empty hidden"></p>
 
-    <div style="margin-top:12px;">
+    <div id="sbAddWrap" style="margin-top:12px;">
       <button id="sbAddToggle" type="button" class="btn-glass" style="width:100%;">+ Add Custom Meme</button>
       <div id="sbAddForm" class="sb-add-form hidden">
         <input id="sbCustomFile" type="file" accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg" class="dark-input" />
@@ -904,7 +970,7 @@
 
   <dialog id="helpDialog">
     <div class="dialog-head">
-      <h2>How Jangamavani works</h2>
+      <h2>How Jangamavaani works</h2>
       <button type="button" class="btn-glass icon-btn close-dialog" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <ol style="padding-left:20px;line-height:1.8;font-size:14px;">

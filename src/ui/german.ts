@@ -1398,7 +1398,7 @@ export class DeutschLabController {
         right.style.alignItems = 'center';
         right.style.gap = '8px';
         const missSpan = this.el('small', 'mono', `${misses}x`);
-        missSpan.style.color = '#ef4444';
+        missSpan.style.color = '#e5484d';
         const hearBtn = this.el('button', 'btn-glass', 'Play');
         hearBtn.type = 'button';
         hearBtn.style.minHeight = '36px';

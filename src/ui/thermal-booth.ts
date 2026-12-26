@@ -3,19 +3,19 @@ import { synth } from '../audio/synth';
 import type { RoomRtcEngine } from '../net/rtc';
 import type { ThermalStrip } from '../../worker/room-protocol';
 import {
-  PAPER_STOCKS,
-  composeThermalReceipt,
-  compressWallStrip,
-  renderDitheredFrame,
-  type PaperStock,
-} from './thermal-dither';
+  CAMERA_FILTERS,
+  CameraFilterEngine,
+  getFilterSpec,
+  type CameraFilterId,
+} from '../camera/filterEngine';
+import { composeThermalReceipt, compressWallStrip } from './thermal-dither';
 
 interface LocalStrip {
   id: string;
   dataUrl: string;
   blob: Blob;
   caption: string;
-  stock: PaperStock;
+  stock: string;
   wallDataUrl: string;
 }
 
@@ -23,20 +23,24 @@ export class ThermalBoothController {
   private rtc: RoomRtcEngine;
   private toast: (msg: string) => void;
   private dialog: HTMLDialogElement;
+  private engine: CameraFilterEngine;
 
   private previewCanvas!: HTMLCanvasElement;
   private placeholderEl!: HTMLElement;
   private flashEl!: HTMLElement;
   private countdownEl!: HTMLElement;
   private viewfinderEl!: HTMLElement;
+  private backendBadgeEl!: HTMLElement;
   private fileInput!: HTMLInputElement;
   private lensBtn!: HTMLButtonElement;
   private flipLensBtn!: HTMLButtonElement;
+  private snapPhotoBtn!: HTMLButtonElement;
   private snapBtn!: HTMLButtonElement;
   private burstBtn!: HTMLButtonElement;
+  private applyCallBtn!: HTMLButtonElement;
   private groupSnapBtn!: HTMLButtonElement;
   private captionInput!: HTMLInputElement;
-  private stockButtons = new Map<PaperStock, HTMLButtonElement>();
+  private filterButtons = new Map<CameraFilterId, HTMLButtonElement>();
 
   private extrudeViewport!: HTMLElement;
   private extrudeWrap!: HTMLElement;
@@ -57,11 +61,11 @@ export class ThermalBoothController {
   private stream: MediaStream | null = null;
   private video: HTMLVideoElement;
   private loadedImg: HTMLImageElement | null = null;
-  private raf = 0;
-  private stock: PaperStock = 'SILVER-HALIDE';
+  private filterId: CameraFilterId = 'thermal';
   private facing: 'user' | 'environment' = 'user';
   private burstMode = false;
   private busy = false;
+  private applyToCall = false;
   private stopPrintAudio: (() => void) | null = null;
 
   private pendingStrip: LocalStrip | null = null;
@@ -79,11 +83,41 @@ export class ThermalBoothController {
     this.dialog = this.createDialog();
     document.body.appendChild(this.dialog);
 
+    this.engine = new CameraFilterEngine(this.previewCanvas);
+    this.engine.setFilter(this.filterId);
+    this.engine.setFacing(this.facing);
+    this.engine.setVisibilityFallback((hidden) => {
+      if (!this.applyToCall || !this.stream) return;
+      if (hidden) {
+        const rawTrack = this.stream.getVideoTracks()[0];
+        if (rawTrack && rawTrack.readyState === 'live') {
+          void this.rtc.setCustomVideoTrack(rawTrack);
+        }
+      } else {
+        const filteredTrack = this.engine.getOrCreateCaptureTrack(30);
+        if (filteredTrack) {
+          void this.rtc.setCustomVideoTrack(filteredTrack);
+        }
+      }
+    });
+    this.updateBackendBadge();
+
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
+      if (document.hidden && !this.applyToCall) {
         this.stopLens();
       }
     });
+
+    this.rtc.stage.addEventListener('leave', () => {
+      if (this.applyToCall) {
+        this.applyToCall = false;
+        this.syncApplyBtn();
+        this.engine.stopCaptureTrack();
+        if (!this.dialog.open) this.stopLens();
+      }
+      this.syncRoomState();
+    });
+
     this.syncRoomState();
   }
 
@@ -110,29 +144,27 @@ export class ThermalBoothController {
     const head = this.el('div', 'th-head');
     const headLeft = this.el('div');
     const kicker = this.el('div', 'th-kicker');
-    kicker.append(
-      this.el('span', 'th-badge', 'THERMAL SNAP-STRIP'),
-      this.el('span', 'th-badge is-mint', '6 B&W CAMERA FX')
-    );
-    const title = this.el('h2', 'th-title', 'B&W Thermal Photo Booth');
+    this.backendBadgeEl = this.el('span', 'th-badge is-mint', '11 GPU FX · WEBGL2');
+    kicker.append(this.el('span', 'th-badge', 'CAMERA FILTER BOOTH'), this.backendBadgeEl);
+    const title = this.el('h2', 'th-title', 'GPU Filter & Thermal Booth');
     title.id = 'thermalTitle';
     headLeft.append(kicker, title);
 
     const closeBtn = this.el('button', 'btn-glass icon-btn', '×');
     closeBtn.type = 'button';
-    closeBtn.setAttribute('aria-label', 'Close Thermal Snap-Strip');
+    closeBtn.setAttribute('aria-label', 'Close Camera Filter Booth');
     closeBtn.addEventListener('click', () => this.close());
     head.append(headLeft, closeBtn);
 
     // Main 2-column grid
     const grid = this.el('div', 'th-grid');
 
-    // Left: Viewfinder & Controls
-    const leftCol = this.el('div');
+    // Left: Spacious Live Preview + Single-Row Filter Pill Strip + Controls
+    const leftCol = this.el('div', 'th-left-col');
     this.viewfinderEl = this.el('div', 'th-viewfinder');
     this.previewCanvas = this.el('canvas', 'th-preview-canvas');
-    this.previewCanvas.width = 320;
-    this.previewCanvas.height = 240;
+    this.previewCanvas.width = 640;
+    this.previewCanvas.height = 480;
 
     this.placeholderEl = this.el('div', 'th-placeholder');
     this.placeholderEl.append(
@@ -140,7 +172,7 @@ export class ThermalBoothController {
       this.el(
         'p',
         '',
-        'Camera stays off until you tap Power On Lens — or drop/pick any photo below.'
+        'Camera stays off until you tap Power On Lens — or pick/drop any photo below.'
       )
     );
     this.flashEl = this.el('div', 'th-flash');
@@ -167,9 +199,29 @@ export class ThermalBoothController {
       if (file) void this.loadImageFile(file);
     });
 
+    // Single-row horizontally scrollable filter pill strip
+    const filterStrip = this.el('div', 'th-filter-strip');
+    filterStrip.setAttribute('role', 'tablist');
+    filterStrip.setAttribute('aria-label', 'Live camera filters');
+    for (const f of CAMERA_FILTERS) {
+      const pill = this.el('button', 'th-filter-pill', f.shortLabel);
+      pill.type = 'button';
+      pill.dataset.filterId = f.id;
+      pill.title = f.desc;
+      pill.setAttribute('role', 'tab');
+      pill.setAttribute('aria-selected', String(f.id === this.filterId));
+      pill.classList.toggle('is-active', f.id === this.filterId);
+      pill.addEventListener('click', () => {
+        synth.tap();
+        this.setFilter(f.id);
+      });
+      this.filterButtons.set(f.id, pill);
+      filterStrip.appendChild(pill);
+    }
+
     const controls = this.el('div', 'th-controls');
 
-    // Source Row
+    // Primary camera actions row
     const sourceRow = this.el('div', 'th-row');
     this.lensBtn = this.el('button', 'btn-glass', 'Power On Lens');
     this.lensBtn.type = 'button';
@@ -179,16 +231,12 @@ export class ThermalBoothController {
       else void this.startLens();
     });
 
-    this.flipLensBtn = this.el('button', 'btn-glass', 'Flip Lens');
+    this.flipLensBtn = this.el('button', 'btn-glass', 'Flip Camera');
     this.flipLensBtn.type = 'button';
     this.flipLensBtn.hidden = true;
     this.flipLensBtn.addEventListener('click', () => {
       synth.tap();
-      this.facing = this.facing === 'user' ? 'environment' : 'user';
-      if (this.stream) {
-        this.stopLens();
-        void this.startLens();
-      }
+      void this.flipCamera();
     });
 
     this.fileInput = this.el('input');
@@ -208,57 +256,52 @@ export class ThermalBoothController {
       this.fileInput.click();
     });
 
-    this.burstBtn = this.el('button', 'btn-glass', 'Mode: 1-Shot');
+    this.applyCallBtn = this.el('button', 'btn-glass th-apply-btn', 'Apply to Call');
+    this.applyCallBtn.type = 'button';
+    this.applyCallBtn.setAttribute('aria-pressed', 'false');
+    this.applyCallBtn.addEventListener('click', () => {
+      synth.tap();
+      void this.toggleApplyToCall();
+    });
+
+    sourceRow.append(this.lensBtn, this.flipLensBtn, pickBtn, this.applyCallBtn, this.fileInput);
+
+    // Snap Photo (instant PNG) + Print Thermal Strip + Burst toggle
+    const capRow = this.el('div', 'th-row');
+    this.snapPhotoBtn = this.el('button', 'btn-accent', 'Snap Photo');
+    this.snapPhotoBtn.type = 'button';
+    this.snapPhotoBtn.addEventListener('click', () => void this.snapInstantPng());
+
+    this.snapBtn = this.el('button', 'btn-glass', 'Print Strip');
+    this.snapBtn.type = 'button';
+    this.snapBtn.addEventListener('click', () => void this.captureFlow());
+
+    this.burstBtn = this.el('button', 'btn-glass', '1-Shot');
     this.burstBtn.type = 'button';
     this.burstBtn.setAttribute('aria-pressed', 'false');
     this.burstBtn.addEventListener('click', () => {
       synth.tap();
       this.burstMode = !this.burstMode;
       this.burstBtn.setAttribute('aria-pressed', String(this.burstMode));
-      this.burstBtn.textContent = this.burstMode ? 'Mode: 3-Shot Burst' : 'Mode: 1-Shot';
+      this.burstBtn.textContent = this.burstMode ? '3-Shot Burst' : '1-Shot';
     });
 
-    sourceRow.append(this.lensBtn, this.flipLensBtn, pickBtn, this.burstBtn, this.fileInput);
+    this.groupSnapBtn = this.el('button', 'btn-glass hidden', 'Synced 3-2-1 Snap');
+    this.groupSnapBtn.type = 'button';
+    this.groupSnapBtn.addEventListener('click', () => this.triggerGroupSnap());
 
-    // Paper Stocks
-    const stockGrid = this.el('div', 'th-stocks');
-    for (const st of PAPER_STOCKS) {
-      const btn = this.el('button', 'th-stock-btn');
-      btn.type = 'button';
-      btn.setAttribute('aria-pressed', String(st.id === this.stock));
-      btn.append(this.el('strong', '', st.id), this.el('small', '', st.desc));
-      btn.addEventListener('click', () => {
-        synth.tap();
-        this.stock = st.id;
-        for (const [k, b] of this.stockButtons.entries()) {
-          b.setAttribute('aria-pressed', String(k === this.stock));
-        }
-        this.renderStaticPreview();
-      });
-      this.stockButtons.set(st.id, btn);
-      stockGrid.appendChild(btn);
-    }
+    capRow.append(this.snapPhotoBtn, this.snapBtn, this.burstBtn, this.groupSnapBtn);
 
-    // Caption + Capture Row
+    // Caption input (for thermal receipt prints)
     this.captionInput = this.el('input', 'dark-input th-caption-input');
     this.captionInput.maxLength = 32;
     this.captionInput.placeholder = 'Optional receipt caption (max 32 chars)';
     this.captionInput.setAttribute('aria-label', 'Receipt caption');
 
-    const capRow = this.el('div', 'th-row');
-    this.snapBtn = this.el('button', 'btn-accent', 'Snap & Print');
-    this.snapBtn.type = 'button';
-    this.snapBtn.addEventListener('click', () => void this.captureFlow());
+    controls.append(sourceRow, capRow, this.captionInput);
+    leftCol.append(this.viewfinderEl, filterStrip, controls);
 
-    this.groupSnapBtn = this.el('button', 'btn-glass hidden', 'Synced 3-2-1 Group Snap');
-    this.groupSnapBtn.type = 'button';
-    this.groupSnapBtn.addEventListener('click', () => this.triggerGroupSnap());
-
-    capRow.append(this.snapBtn, this.groupSnapBtn);
-    controls.append(sourceRow, stockGrid, this.captionInput, capRow);
-    leftCol.append(this.viewfinderEl, controls);
-
-    // Right: Physical Printer Slot & Extrusion
+    // Right: Physical Printer Slot & Extrusion (kept intact)
     const rightCol = this.el('div', 'th-printer-panel');
     const slotHead = this.el('div', 'th-kicker');
     this.printerStatusEl = this.el('span', 'th-badge', 'PRINTER IDLE');
@@ -311,7 +354,7 @@ export class ThermalBoothController {
     const idleHint = this.el(
       'p',
       'th-slot-hint',
-      'Snap a photo to print. Swipe the strip left or right to tear & auto-download, or tap Download PNG.'
+      'Tap Snap Photo for instant PNG, or Print Strip to extrude a receipt & swipe to tear.'
     );
     this.extrudeViewport.append(this.extrudeWrap, idleHint);
     rightCol.append(slotHead, slotLip, this.extrudeViewport, this.tearBar, this.stripActionsRow);
@@ -338,12 +381,100 @@ export class ThermalBoothController {
       if (e.target === dialog) this.close();
     });
     dialog.addEventListener('close', () => {
-      this.stopLens();
       this.stopPrintAudio?.();
       this.stopPrintAudio = null;
+      if (!this.applyToCall) {
+        this.stopLens();
+      } else {
+        this.toast('Filtered camera active on call. Re-open booth to switch off.');
+      }
     });
 
     return dialog;
+  }
+
+  private updateBackendBadge(): void {
+    const stats = this.engine.getStats();
+    this.backendBadgeEl.textContent =
+      stats.backend === 'webgl2' ? `11 GPU FX · ${stats.fpsTarget} FPS` : `11 FX · 2D FALLBACK`;
+  }
+
+  private setFilter(id: CameraFilterId): void {
+    this.filterId = id;
+    this.engine.setFilter(id);
+    this.previewCanvas.classList.toggle('is-pixelated', id === 'pixel-8bit');
+    for (const [key, btn] of this.filterButtons.entries()) {
+      const active = key === id;
+      btn.setAttribute('aria-selected', String(active));
+      btn.classList.toggle('is-active', active);
+    }
+  }
+
+  private syncApplyBtn(): void {
+    this.applyCallBtn.setAttribute('aria-pressed', String(this.applyToCall));
+    this.applyCallBtn.classList.toggle('is-applied', this.applyToCall);
+    this.applyCallBtn.textContent = this.applyToCall ? 'Call Filter: ON' : 'Apply to Call';
+  }
+
+  private async toggleApplyToCall(): Promise<void> {
+    if (!this.applyToCall) {
+      if (!this.rtc.joined) {
+        this.toast('Join a 4-digit room first to apply live camera filters to a call.');
+        return;
+      }
+      if (!this.stream) {
+        await this.startLens();
+        if (!this.stream) return;
+      }
+      const track = this.engine.getOrCreateCaptureTrack(30);
+      if (!track) {
+        this.toast('Live filter streaming is not supported in this browser.');
+        return;
+      }
+      this.applyToCall = true;
+      this.syncApplyBtn();
+      await this.rtc.setCustomVideoTrack(track);
+      this.toast(`Applied ${getFilterSpec(this.filterId).label} to live call!`);
+    } else {
+      this.applyToCall = false;
+      this.syncApplyBtn();
+      await this.rtc.setCustomVideoTrack(null);
+      this.engine.stopCaptureTrack();
+      this.toast('Restored raw camera on call.');
+    }
+  }
+
+  private async snapInstantPng(): Promise<void> {
+    if (!this.hasActiveSource()) {
+      this.toast('Power On Lens or pick a photo first.');
+      return;
+    }
+    this.triggerFlash();
+    synth.shutterClick();
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(10);
+      } catch {}
+    }
+    const snap = this.engine.snapshotCanvas();
+    const id = crypto.randomUUID().slice(0, 8);
+    const filename = `jangamavaani-${this.filterId}-${id}.png`;
+    const blob = await new Promise<Blob>((resolve) =>
+      snap.toBlob((b) => resolve(b ?? new Blob()), 'image/png')
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    window.setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 2500);
+    this.toast(`Saved ${filename}`);
   }
 
   private downloadStrip(item: LocalStrip): void {
@@ -381,7 +512,7 @@ export class ThermalBoothController {
     }
     const file = new File([item.blob], `jangamavaani-strip-${item.id}.png`, { type: 'image/png' });
     void navigator
-      .share({ title: 'Jangamavaani Thermal Strip', files: [file] })
+      .share({ title: 'Jangamavaani Filter Strip', files: [file] })
       .catch(() => {});
   }
 
@@ -409,9 +540,7 @@ export class ThermalBoothController {
         if (decided === 'horiz') {
           try {
             target.setPointerCapture?.(e.pointerId);
-          } catch {
-            // Ignore capture errors on synthetic pointers
-          }
+          } catch {}
         }
       }
       if (decided !== 'horiz') return;
@@ -460,6 +589,27 @@ export class ThermalBoothController {
     });
   }
 
+  private async flipCamera(): Promise<void> {
+    const nextFacing: 'user' | 'environment' = this.facing === 'user' ? 'environment' : 'user';
+    this.facing = nextFacing;
+    this.engine.setFacing(nextFacing);
+    this.flipLensBtn.textContent = nextFacing === 'environment' ? 'Front Cam' : 'Flip Camera';
+    if (this.stream) {
+      // Mobile-safe stop-then-switch prevents NotReadableError on Android/iOS
+      this.stopTracksOnly();
+      await this.startLens();
+    }
+  }
+
+  private stopTracksOnly(): void {
+    this.engine.stop();
+    if (this.stream) {
+      this.stream.getTracks().forEach((t) => t.stop());
+      this.stream = null;
+    }
+    this.video.srcObject = null;
+  }
+
   private async startLens(): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
       this.toast('Live camera unavailable — use Pick Photo instead.');
@@ -467,10 +617,14 @@ export class ThermalBoothController {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: this.facing }, width: { ideal: 640 }, height: { ideal: 480 } },
+        video: {
+          facingMode: { ideal: this.facing },
+          width: { ideal: 960, max: 1280 },
+          height: { ideal: 720, max: 720 },
+        },
         audio: false,
       });
-      if (!this.dialog.open) {
+      if (!this.dialog.open && !this.applyToCall) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -478,24 +632,35 @@ export class ThermalBoothController {
       this.loadedImg = null;
       this.video.srcObject = stream;
       await this.video.play();
+
+      const actualFacing = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+      if (actualFacing === 'user' || actualFacing === 'environment') {
+        this.facing = actualFacing;
+      }
+      this.engine.setFacing(this.facing);
+      this.engine.setSource(this.video, false);
+      this.engine.start();
+
       this.placeholderEl.classList.add('hidden');
       this.lensBtn.textContent = 'Stop Lens';
       this.lensBtn.setAttribute('aria-pressed', 'true');
       this.flipLensBtn.hidden = false;
-      this.startPreviewLoop();
+      this.flipLensBtn.textContent = this.facing === 'environment' ? 'Front Cam' : 'Flip Camera';
+      this.updateBackendBadge();
     } catch {
       this.toast('Camera permission denied. Pick or drop a photo instead.');
     }
   }
 
   stopLens(): void {
-    window.cancelAnimationFrame(this.raf);
-    this.raf = 0;
-    if (this.stream) {
-      this.stream.getTracks().forEach((t) => t.stop());
-      this.stream = null;
+    if (this.applyToCall) {
+      this.applyToCall = false;
+      this.syncApplyBtn();
+      void this.rtc.setCustomVideoTrack(null);
+      this.engine.stopCaptureTrack();
     }
-    this.video.srcObject = null;
+    this.stopTracksOnly();
+    this.engine.setSource(this.loadedImg, Boolean(this.loadedImg));
     if (this.lensBtn) {
       this.lensBtn.textContent = 'Power On Lens';
       this.lensBtn.setAttribute('aria-pressed', 'false');
@@ -504,18 +669,6 @@ export class ThermalBoothController {
     if (!this.loadedImg && this.placeholderEl) {
       this.placeholderEl.classList.remove('hidden');
     }
-  }
-
-  private startPreviewLoop(): void {
-    window.cancelAnimationFrame(this.raf);
-    const loop = () => {
-      if (!this.stream || !this.dialog.open) return;
-      if (this.video.readyState >= 2) {
-        renderDitheredFrame(this.video, this.previewCanvas, this.stock, this.facing === 'user');
-      }
-      this.raf = window.requestAnimationFrame(loop);
-    };
-    loop();
   }
 
   private async loadImageFile(file: File): Promise<void> {
@@ -530,21 +683,15 @@ export class ThermalBoothController {
       URL.revokeObjectURL(url);
       this.loadedImg = img;
       this.placeholderEl.classList.add('hidden');
-      this.renderStaticPreview();
+      this.engine.setFacing('user');
+      this.engine.setSource(img, true);
+      this.engine.renderOnce(true);
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
       this.toast('Could not decode image file.');
     };
     img.src = url;
-  }
-
-  private renderStaticPreview(): void {
-    if (this.stream && this.video.readyState >= 2) {
-      renderDitheredFrame(this.video, this.previewCanvas, this.stock, this.facing === 'user');
-    } else if (this.loadedImg) {
-      renderDitheredFrame(this.loadedImg, this.previewCanvas, this.stock, false);
-    }
   }
 
   private hasActiveSource(): boolean {
@@ -568,18 +715,7 @@ export class ThermalBoothController {
   }
 
   private captureSingleFrame(): HTMLCanvasElement {
-    const frame = document.createElement('canvas');
-    if (this.stream && this.video.readyState >= 2) {
-      renderDitheredFrame(this.video, frame, this.stock, this.facing === 'user');
-    } else if (this.loadedImg) {
-      renderDitheredFrame(this.loadedImg, frame, this.stock, false);
-    } else {
-      // Fallback capture from preview canvas if already rendered
-      frame.width = 320;
-      frame.height = 240;
-      frame.getContext('2d')!.drawImage(this.previewCanvas, 0, 0);
-    }
-    return frame;
+    return this.engine.snapshotCanvas();
   }
 
   async captureFlow(autoPost = false, countdownMs = 0): Promise<void> {
@@ -611,8 +747,9 @@ export class ThermalBoothController {
         if (i < count - 1) await new Promise((r) => window.setTimeout(r, 380));
       }
 
+      const spec = getFilterSpec(this.filterId);
       const caption = this.captionInput.value.trim().slice(0, 32);
-      const receipt = composeThermalReceipt(shots, this.stock, caption);
+      const receipt = composeThermalReceipt(shots, spec.wallStockTag, caption);
       const blob = await new Promise<Blob>((resolve) =>
         receipt.toBlob((b) => resolve(b ?? new Blob()), 'image/png')
       );
@@ -624,7 +761,7 @@ export class ThermalBoothController {
         dataUrl,
         blob,
         caption,
-        stock: this.stock,
+        stock: spec.wallStockTag,
         wallDataUrl,
       };
 
@@ -674,9 +811,7 @@ export class ThermalBoothController {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(14);
-      } catch {
-        // Ignore haptic failure
-      }
+      } catch {}
     }
 
     const finished = this.pendingStrip;
@@ -726,7 +861,7 @@ export class ThermalBoothController {
         const card = this.el('div', 'th-wall-card');
         const img = this.el('img');
         img.src = item.dataUrl;
-        img.alt = item.caption || 'Thermal strip';
+        img.alt = item.caption || 'Filter strip';
 
         const meta = this.el('div', 'th-wall-meta');
         meta.appendChild(this.el('strong', '', item.stock));
@@ -735,18 +870,21 @@ export class ThermalBoothController {
         const actions = this.el('div', 'th-row');
         const dlBtn = this.el('button', 'btn-accent', 'Download PNG');
         dlBtn.type = 'button';
-        dlBtn.style.minHeight = '48px';
+        dlBtn.style.minHeight = '44px';
         dlBtn.style.padding = '0 12px';
         dlBtn.addEventListener('click', () => this.downloadStrip(item));
 
         const dm = this.el('button', 'btn-glass', 'Send to @friend');
-        dm.onclick = () => { void import('./send-print').then(m => m.sendPrint(item.blob)); };
+        dm.style.minHeight = '44px';
+        dm.onclick = () => {
+          void import('./send-print').then((m) => m.sendPrint(item.blob));
+        };
         actions.append(dlBtn, dm);
 
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
           const shareBtn = this.el('button', 'btn-glass', 'Share');
           shareBtn.type = 'button';
-          shareBtn.style.minHeight = '48px';
+          shareBtn.style.minHeight = '44px';
           shareBtn.style.padding = '0 12px';
           shareBtn.addEventListener('click', () => this.shareStrip(item));
           actions.appendChild(shareBtn);
@@ -755,7 +893,7 @@ export class ThermalBoothController {
         if (this.rtc.joined) {
           const postBtn = this.el('button', 'btn-accent', 'Post to Wall');
           postBtn.type = 'button';
-          postBtn.style.minHeight = '48px';
+          postBtn.style.minHeight = '44px';
           postBtn.style.padding = '0 12px';
           postBtn.addEventListener('click', () => this.postStripToWall(item));
           actions.appendChild(postBtn);
@@ -805,7 +943,7 @@ export class ThermalBoothController {
         this.roomWall = [...this.roomWall, strip].slice(-12);
         this.renderRoomWall();
         if (strip.peerId !== this.rtc.myPeerId) {
-          this.toast(`${strip.name} posted a thermal strip!`);
+          this.toast(`${strip.name} posted a photo strip!`);
         }
       } else if (msg.action === 'group-snap') {
         const fromName = typeof msg.fromName === 'string' ? msg.fromName : 'Peer';
@@ -825,7 +963,7 @@ export class ThermalBoothController {
         const card = this.el('div', 'th-wall-card');
         const img = this.el('img');
         img.src = s.dataUrl;
-        img.alt = s.caption || `${s.name} thermal strip`;
+        img.alt = s.caption || `${s.name} photo strip`;
         const meta = this.el('div', 'th-wall-meta');
         meta.appendChild(this.el('strong', '', `${s.name} · ${s.stock}`));
         if (s.caption) meta.appendChild(this.el('span', '', s.caption));
@@ -851,13 +989,24 @@ export class ThermalBoothController {
 
   open(): void {
     this.syncRoomState();
+    this.updateBackendBadge();
     if (!this.dialog.open) this.dialog.showModal();
+    if (this.stream && !this.applyToCall) {
+      this.engine.start();
+    }
   }
 
   close(): void {
-    this.stopLens();
     this.stopPrintAudio?.();
     this.stopPrintAudio = null;
+    if (!this.applyToCall) {
+      this.stopLens();
+    }
     if (this.dialog.open) this.dialog.close();
+  }
+
+  dispose(): void {
+    this.stopLens();
+    this.engine.dispose();
   }
 }

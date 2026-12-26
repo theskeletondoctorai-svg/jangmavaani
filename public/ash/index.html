@@ -1,17 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="obsidian-cyan">
 <head>
+  <link rel="stylesheet" href="/src/styles/fonts.css">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#06080B" />
-  <title>Aadil SH (ASH) — Developer &amp; Creator of Jangamavaani</title>
+  <meta name="theme-color" content="#05070A" />
+  <title>Aadil SH (ASH) · Creator of Jangamavaani Signal Studio</title>
   <meta name="description" content="Aadil SH (ASH) is an independent software developer building real-time web communication tools, 3D browser interfaces, and zero-signup multiplayer experiences including Jangamavaani Signal Studio." />
   <meta name="author" content="Aadil SH (ASH)" />
   <link rel="canonical" href="https://jangamavaani.theskeletondoctorai.workers.dev/ash" />
   <meta property="og:type" content="profile" />
   <meta property="og:site_name" content="Jangamavaani" />
   <meta property="og:url" content="https://jangamavaani.theskeletondoctorai.workers.dev/ash" />
-  <meta property="og:title" content="Aadil SH (ASH) — Developer &amp; Creator of Jangamavaani" />
+  <meta property="og:title" content="Aadil SH (ASH) · Creator of Jangamavaani Signal Studio" />
   <meta property="og:description" content="Independent software developer building real-time web communication tools, 3D browser interfaces, and zero-signup multiplayer experiences." />
   <meta property="og:image" content="https://jangamavaani.theskeletondoctorai.workers.dev/og-card.png" />
   <meta property="og:image:secure_url" content="https://jangamavaani.theskeletondoctorai.workers.dev/og-card.png" />
@@ -23,7 +24,7 @@
   <meta property="profile:last_name" content="SH" />
   <meta property="profile:username" content="ASH" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Aadil SH (ASH) — Developer &amp; Creator of Jangamavaani" />
+  <meta name="twitter:title" content="Aadil SH (ASH) · Creator of Jangamavaani Signal Studio" />
   <meta name="twitter:description" content="Independent software developer building real-time web communication tools, 3D browser interfaces, and zero-signup multiplayer experiences." />
   <meta name="twitter:image" content="https://jangamavaani.theskeletondoctorai.workers.dev/og-card.png" />
   <meta name="twitter:image:alt" content="Aadil SH (ASH) — Creator of Jangamavaani Signal Studio" />
@@ -37,7 +38,8 @@
     - Instagram:      https://www.instagram.com/dr_skeletonai/
     - LinkedIn:       https://www.linkedin.com/in/aadil-s-79a7a6457/
     - Product Hunt:   https://www.producthunt.com/@dr_skeleton
-    - YouTube:        https://www.youtube.com/@dr.skeletonai7
+    - YouTube (Main): https://www.youtube.com/@jangamavaani_ash
+    - YouTube (Alt):  https://www.youtube.com/@dr.skeletonai7
     - GitHub repo:    https://github.com/theskeletondoctorai-svg/jangmavaani
     - Dev.to article: https://dev.to/theskeletondoctoraisvg/how-i-built-a-3d-webrtc-hangout-studio-soundboard-chess-app-on-cloudflares-0-free-tier-5f91
     - Launch Short:   https://www.youtube.com/watch?v=bVhKBcwuqLs
@@ -50,9 +52,10 @@
         "@type": "ProfilePage",
         "@id": "https://jangamavaani.theskeletondoctorai.workers.dev/ash#profilepage",
         "url": "https://jangamavaani.theskeletondoctorai.workers.dev/ash",
-        "name": "Aadil SH (ASH) — Developer & Creator of Jangamavaani",
-        "datePublished": "2026-12-19",
-        "dateModified": "2026-12-20",
+        "name": "Aadil SH (ASH) · Creator of Jangamavaani Signal Studio",
+        "dateCreated": "2026-12-19T00:00:00+05:30",
+        "datePublished": "2026-12-19T00:00:00+05:30",
+        "dateModified": "2026-12-26T15:05:00+05:30",
         "inLanguage": "en-IN",
         "isPartOf": {
           "@id": "https://jangamavaani.theskeletondoctorai.workers.dev/#website"
@@ -80,6 +83,7 @@
         ],
         "mainEntityOfPage": "https://jangamavaani.theskeletondoctorai.workers.dev/ash",
         "sameAs": [
+          "https://www.youtube.com/@jangamavaani_ash",
           "https://dev.to/theskeletondoctoraisvg",
           "https://github.com/theskeletondoctorai-svg",
           "https://www.instagram.com/dr_skeletonai/",
@@ -92,16 +96,100 @@
   }
   </script>
   <style>
-    :root {
-      --bg: #06080B;
-      --surface: rgba(13, 18, 27, 0.78);
-      --surface-solid: #0D121B;
-      --hairline: rgba(255, 255, 255, 0.09);
-      --ink: #F2F1ED;
-      --ink-muted: #93A0B4;
-      --cyan: #38BDF8;
-      --mint: #00F0A0;
-      --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 24px 60px rgba(0, 0, 0, 0.52);
+    :root,
+    :root[data-theme="obsidian-cyan"] {
+      --bg: #05070A;
+      --surface: #0A0E14;
+      --surface-solid: #111722;
+      --surface-3: #172130;
+      --hairline: rgba(56, 189, 248, 0.14);
+      --border-strong: rgba(56, 189, 248, 0.28);
+      --ink: #F3F6FA;
+      --ink-muted: #A1B0C2;
+      --ink-dim: #6C7A8D;
+      --accent: #38BDF8;
+      --accent-hover: #7DD3FC;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --live: #00F0A0;
+      --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+
+    :root[data-theme="oled-stealth"] {
+      --bg: #000000;
+      --surface: #08090C;
+      --surface-solid: #111318;
+      --surface-3: #191D24;
+      --hairline: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(226, 232, 240, 0.24);
+      --accent: #E2E8F0;
+      --accent-hover: #F8FAFC;
+      --accent-soft: rgba(226, 232, 240, 0.14);
+      --live: #38BDF8;
+    }
+
+    :root[data-theme="midnight-cobalt"] {
+      --bg: #04060C;
+      --surface: #090E1B;
+      --surface-solid: #10182B;
+      --surface-3: #17223D;
+      --hairline: rgba(96, 165, 250, 0.16);
+      --border-strong: rgba(96, 165, 250, 0.30);
+      --accent: #3B82F6;
+      --accent-hover: #60A5FA;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --live: #38BDF8;
+    }
+
+    :root[data-theme="void-emerald"] {
+      --bg: #040806;
+      --surface: #08110D;
+      --surface-solid: #0F1C16;
+      --surface-3: #162A21;
+      --hairline: rgba(0, 240, 160, 0.16);
+      --border-strong: rgba(0, 240, 160, 0.30);
+      --accent: #00F0A0;
+      --accent-hover: #5EEAD4;
+      --accent-soft: rgba(0, 240, 160, 0.14);
+      --live: #2DD4BF;
+    }
+
+    :root[data-theme="abyssal-indigo"] {
+      --bg: #05050A;
+      --surface: #0B0B16;
+      --surface-solid: #131325;
+      --surface-3: #1C1C36;
+      --hairline: rgba(129, 140, 248, 0.16);
+      --border-strong: rgba(129, 140, 248, 0.30);
+      --accent: #818CF8;
+      --accent-hover: #A5B4FC;
+      --accent-soft: rgba(129, 140, 248, 0.16);
+      --live: #38BDF8;
+    }
+
+    :root[data-theme="crt-phosphor"] {
+      --bg: #030805;
+      --surface: #07120B;
+      --surface-solid: #0D1F14;
+      --surface-3: #14301E;
+      --hairline: rgba(34, 197, 94, 0.18);
+      --border-strong: rgba(34, 197, 94, 0.36);
+      --accent: #22C55E;
+      --accent-hover: #4ADE80;
+      --accent-soft: rgba(34, 197, 94, 0.16);
+      --live: #4ADE80;
+    }
+
+    :root[data-theme="frost-pine"] {
+      --bg: #040A08;
+      --surface: #081410;
+      --surface-solid: #0D201A;
+      --surface-3: #142F26;
+      --hairline: rgba(56, 189, 248, 0.18);
+      --border-strong: rgba(0, 240, 160, 0.34);
+      --accent: #38BDF8;
+      --accent-hover: #7DD3FC;
+      --accent-soft: rgba(56, 189, 248, 0.16);
+      --live: #00F0A0;
     }
 
     * {
@@ -114,29 +202,74 @@
       background: var(--bg);
       color: var(--ink);
       color-scheme: dark;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-family: "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
 
     body {
       min-height: 100dvh;
-      background:
-        radial-gradient(640px 420px at 14% 8%, rgba(56, 189, 248, 0.14), transparent 65%),
-        radial-gradient(560px 380px at 88% 16%, rgba(0, 240, 160, 0.09), transparent 65%),
-        linear-gradient(180deg, #06080B 0%, #090D14 55%, #06080B 100%);
+      background: var(--bg);
       padding: max(20px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
       line-height: 1.6;
     }
 
     .mono {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-family: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
       font-variant-numeric: tabular-nums;
     }
 
+    h1, h2 {
+      font-family: "Plus Jakarta Sans Variable", sans-serif;
+      letter-spacing: 0.01em;
+    }
+
+    .ash-contour-backdrop {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.1;
+    }
+
     .shell {
+      position: relative;
+      z-index: 1;
       max-width: 900px;
       margin: 0 auto;
     }
+
+    .holiday-snowflake {
+      width: 13px;
+      height: 13px;
+      color: var(--accent);
+      opacity: 0.85;
+      flex-shrink: 0;
+    }
+
+    .has-corner-brackets {
+      position: relative;
+    }
+
+    .corner-brackets {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .cb-mark {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      color: var(--accent);
+      opacity: 0.55;
+    }
+
+    .cb-tl { top: 6px; left: 6px; transform: rotate(-90deg); }
+    .cb-tr { top: 6px; right: 6px; transform: rotate(0deg); }
+    .cb-br { bottom: 6px; right: 6px; transform: rotate(90deg); }
+    .cb-bl { bottom: 6px; left: 6px; transform: rotate(180deg); }
 
     .topbar {
       display: flex;
@@ -168,7 +301,7 @@
     .brand svg {
       width: 24px;
       height: 20px;
-      color: var(--cyan);
+      color: var(--accent);
       flex-shrink: 0;
     }
 
@@ -188,25 +321,25 @@
     }
 
     .btn-primary {
-      background: var(--cyan);
-      color: #06080B;
-      border: 1px solid rgba(56, 189, 248, 0.9);
+      background: #F3F3F5;
+      color: #05070A;
+      border: 1px solid #F3F3F5;
     }
 
     .btn-primary:hover {
-      background: #67D0FA;
+      background: #E4E4E7;
       transform: translateY(-1px);
     }
 
     .btn-ghost {
-      background: rgba(255, 255, 255, 0.04);
+      background: var(--surface-solid);
       color: var(--ink);
       border: 1px solid var(--hairline);
     }
 
     .btn-ghost:hover {
-      border-color: rgba(56, 189, 248, 0.55);
-      background: rgba(56, 189, 248, 0.08);
+      border-color: var(--border-strong);
+      background: var(--surface-3);
       transform: translateY(-1px);
     }
 
@@ -216,28 +349,26 @@
     }
 
     a:focus-visible {
-      outline: 2px solid var(--cyan);
+      outline: 2px solid var(--accent);
       outline-offset: 3px;
     }
 
     .panel {
       background: var(--surface);
       border: 1px solid var(--hairline);
-      border-radius: 22px;
+      border-radius: 20px;
       box-shadow: var(--shadow);
       padding: clamp(24px, 4vw, 40px);
-      margin-bottom: 22px;
-      backdrop-filter: blur(18px) saturate(135%);
+      margin-bottom: 20px;
     }
 
     .overline {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-size: 11px;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      color: var(--mint);
+      font-size: 12px;
+      letter-spacing: 0.01em;
+      color: var(--ink-muted);
       margin-bottom: 14px;
     }
 
@@ -246,8 +377,7 @@
       width: 7px;
       height: 7px;
       border-radius: 999px;
-      background: var(--mint);
-      box-shadow: 0 0 10px rgba(0, 240, 160, 0.7);
+      background: var(--live);
     }
 
     .hero-identity {
@@ -262,8 +392,8 @@
       width: 96px;
       height: 96px;
       border-radius: 22px;
-      border: 1.5px solid rgba(56, 189, 248, 0.45);
-      box-shadow: 0 0 28px rgba(56, 189, 248, 0.22), 0 12px 30px rgba(0, 0, 0, 0.45);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow);
       flex-shrink: 0;
       display: block;
     }
@@ -278,7 +408,7 @@
 
     .subtitle {
       font-size: clamp(1rem, 2.2vw, 1.2rem);
-      color: var(--cyan);
+      color: var(--accent);
       font-weight: 600;
       margin-bottom: 20px;
     }
@@ -345,9 +475,9 @@
       font-size: 12px;
       padding: 6px 12px;
       border-radius: 999px;
-      border: 1px solid rgba(56, 189, 248, 0.28);
-      background: rgba(56, 189, 248, 0.08);
-      color: #CBEFFF;
+      border: 1px solid var(--hairline);
+      background: var(--surface-solid);
+      color: var(--ink);
     }
 
     .profile-links {
@@ -370,17 +500,16 @@
       gap: 10px;
       padding: 18px 4px 0;
       font-size: 12px;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
       color: var(--ink-muted);
     }
 
     footer a {
-      color: var(--cyan);
+      color: var(--ink);
       text-decoration: none;
     }
 
     footer a:hover {
+      color: var(--accent);
       text-decoration: underline;
     }
 
@@ -412,6 +541,7 @@
   </style>
 </head>
 <body>
+  <canvas id="ashContourBackdrop" class="ash-contour-backdrop" aria-hidden="true"></canvas>
   <div class="shell">
     <header class="topbar">
       <a class="brand" href="/">
@@ -419,6 +549,7 @@
           <path d="M2 15h5l5-9v24l7-28v32l7-27v21l5-13h9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
         </svg>
         <span>Jangamavaani</span>
+        <svg class="holiday-snowflake" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v14M1.94 4.5l12.12 7M14.06 4.5l-12.12 7M8 3.2 6.4 1.8M8 3.2l1.6-1.4M8 12.8l-1.6 1.4M8 12.8l1.6 1.4" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>
       </a>
       <a class="btn-primary" href="/">Launch Studio</a>
     </header>
@@ -429,7 +560,7 @@
         <div class="hero-identity">
           <img class="avatar" src="/ash/avatar.png" width="96" height="96" alt="Aadil SH (ASH) — Creator of Jangamavaani" />
           <div>
-            <h1 id="creator-name">Aadil SH <span style="color:var(--cyan);">(ASH)</span></h1>
+            <h1 id="creator-name">Aadil SH <span style="color:var(--accent);">(ASH)</span></h1>
             <p class="subtitle" style="margin-bottom:0;">Creator of Jangamavaani Signal Studio</p>
           </div>
         </div>
@@ -505,6 +636,7 @@
           <a class="btn-ghost" href="/rooms">4-Digit Rooms</a>
           <a class="btn-ghost" href="/chess">3D Chess</a>
           <a class="btn-ghost" href="/german">German Lab</a>
+          <a class="btn-ghost mono" href="https://www.youtube.com/@jangamavaani_ash" target="_blank" rel="noopener noreferrer">YOUTUBE (@jangamavaani_ash)</a>
           <a class="btn-ghost mono" href="https://github.com/theskeletondoctorai-svg" target="_blank" rel="noopener noreferrer">GITHUB (@theskeletondoctorai-svg)</a>
           <a class="btn-ghost mono" href="https://www.linkedin.com/in/aadil-s-79a7a6457/" target="_blank" rel="noopener noreferrer">LINKEDIN (Aadil SH)</a>
           <a class="btn-ghost mono" href="https://dev.to/theskeletondoctoraisvg" target="_blank" rel="noopener noreferrer">DEV.TO (@theskeletondoctoraisvg)</a>
@@ -524,5 +656,6 @@
       <a href="/">← Back to Signal Studio</a>
     </footer>
   </div>
+  <script src="/ash/ash-fx.js" defer></script>
 </body>
 </html>

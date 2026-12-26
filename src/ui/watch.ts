@@ -365,10 +365,10 @@ export class WatchTogetherController {
           ? d.updatedAt
           : Date.now();
     const drift = playing ? Math.min(6, Math.max(0, (Date.now() - sentAtRaw) / 1000)) : 0;
-    const targetPos = Math.max(0, rawPos + drift);
+    const targetPos = Math.min(86400, Math.max(0, rawPos + drift));
 
     if (kind === 'youtube') {
-      const vid = extractYouTubeId(String(d.videoId ?? ''));
+      const vid = typeof d.videoId === 'string' ? extractYouTubeId(d.videoId) : null;
       if (!vid) return;
       const remoteTitle =
         typeof d.title === 'string' && d.title.trim() ? d.title.trim().slice(0, 72) : undefined;

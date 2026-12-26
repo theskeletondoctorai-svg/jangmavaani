@@ -2,7 +2,7 @@
 
 > Private 4-digit audio, video, chat, watch party, party games, 3D chess, and optional German study studio for closed circles — no login required for rooms, with automatic 15-minute idle expiry.
 
-Alternate spellings: **Jangamavaani Signal Studio**, **Jangamavani**.
+Alternate names: **Jangamavaani Signal Studio**.
 
 ## Key Pages
 - Home & Studio: https://jangamavaani.theskeletondoctorai.workers.dev/

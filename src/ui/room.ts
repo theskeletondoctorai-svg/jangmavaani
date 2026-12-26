@@ -1,3 +1,4 @@
+import { roomPrompt } from '../ash-protocol';
 import { visibleInterval } from './visible-interval';
 import { buildRoomShareUrl } from '../net/api';
 import type { RoomRtcEngine } from '../net/rtc';
@@ -15,7 +16,11 @@ import { animateRoomTransition, setPortalState } from './motion';
 import type { ChessController } from './chess';
 import type { MemeSoundboardController } from './soundboard';
 import type { WatchTogetherController } from './watch';
+import { ownsActivity } from '../net/packet-guards';
 import type { ActivitiesHubController } from './activities';
+import type { ArenaMode, PartyGameArena } from './party-arena';
+import { MobileRoomShell } from './mobile-room-shell';
+import type { EasterEggsController } from './easter-eggs';
 
 const REACTIONS: Record<string, string> = {
   '🔎': 'Clue found',
@@ -66,6 +71,8 @@ export class RoomUI {
   private onDeutschPacket?: (member: RoomMember, packet: Record<string, unknown>) => void;
   private onChessActiveChange?: (active: boolean) => void;
   private onOpenFriendsInvite?: () => void;
+  private onToggleAsh?: () => void;
+  private easterEggs: EasterEggsController | null = null;
   private pendingChessPacket: Record<string, unknown> | null = null;
   private pendingChatReplay: Record<string, unknown>[] | null = null;
   private pendingWatchPacket: Record<string, unknown> | null = null;
@@ -102,6 +109,7 @@ export class RoomUI {
   private sidebar = document.getElementById('sidebar')!;
 
   private pinnedId: string | null = null;
+  private pipSwapped = false;
   private activeTab: 'chat' | 'people' = 'chat';
   private unreadCount = 0;
   private startedAt = 0;
@@ -110,6 +118,7 @@ export class RoomUI {
   private lastActivityAt = 0;
 
   private messages = new Map<string, ChatMessage>();
+  private pendingChatOutbox: Array<{ id: string; text: string; reply: ChatQuote | null }> = [];
   private activities = new Map<string, RoomActivity>();
   private replyTarget: ChatQuote | null = null;
   private reactTargetMsgId: string | null = null;
@@ -130,6 +139,11 @@ export class RoomUI {
   private watchLoading: Promise<WatchTogetherController> | null = null;
   private activitiesCtrl: ActivitiesHubController | null = null;
   private activitiesLoading: Promise<ActivitiesHubController> | null = null;
+  private partyArenaCtrl: PartyGameArena | null = null;
+  private partyArenaLoading: Promise<PartyGameArena> | null = null;
+  private mobileShell: MobileRoomShell;
+  private fallbackMemeVol = 0.85;
+  private fallbackMemeMuted = false;
 
   constructor(
     rtc: RoomRtcEngine,
@@ -137,7 +151,8 @@ export class RoomUI {
     onLeaveDone: () => void,
     onDeutschPacket?: (member: RoomMember, packet: Record<string, unknown>) => void,
     onChessActiveChange?: (active: boolean) => void,
-    onOpenFriendsInvite?: () => void
+    onOpenFriendsInvite?: () => void,
+    onToggleAsh?: () => void
   ) {
     this.rtc = rtc;
     this.onToast = onToast;
@@ -145,7 +160,85 @@ export class RoomUI {
     this.onDeutschPacket = onDeutschPacket;
     this.onChessActiveChange = onChessActiveChange;
     this.onOpenFriendsInvite = onOpenFriendsInvite;
+    this.onToggleAsh = onToggleAsh;
     this.wireUi();
+    this.mobileShell = new MobileRoomShell(this.rtc, this.roomSection, {
+      onLeave: () => this.leave(),
+      onCopyCode: () => void this.copyText(this.rtc.code, `Code ${this.rtc.code} copied.`),
+      onOpenInvite: () => this.openInviteDialog(),
+      onOpenScoreboard: () => document.getElementById('roomScoreboardBtn')?.click(),
+      onOpenPalette: () => document.getElementById('roomPaletteBtn')?.click(),
+      onOpenSettings: () => document.getElementById('settingsBtn')?.click(),
+      onOpenReactions: () => {
+        this.reactTargetMsgId = null;
+        this.toggleReactionPicker();
+      },
+      onTogglePtt: () => {
+        const ptt = document.getElementById('pttMode') as HTMLInputElement | null;
+        if (!ptt) return;
+        ptt.checked = !ptt.checked;
+        ptt.dispatchEvent(new Event('change'));
+        this.onToast(ptt.checked ? 'Push-to-talk enabled.' : 'Push-to-talk disabled.');
+      },
+      onOpenSquads: () => this.onOpenFriendsInvite?.(),
+      onOpenSignals: () => this.easterEggs?.openSignalsDialog(),
+      onOpenAsh: () => {
+        if (this.onToggleAsh) this.onToggleAsh();
+        else document.getElementById('ashFab')?.dispatchEvent(new MouseEvent('click', { detail: 0 }));
+      },
+      onOpenChess: () => void this.getChess().then((c) => c.open()),
+      onOpenActivity: (tab) => {
+        if (tab === 'draw' || tab === 'impostor' || tab === 'trivia') {
+          void this.getPartyArena().then((arena) => arena.open(tab));
+        } else {
+          void this.getActivities().then((hub) => hub.open(tab));
+        }
+      },
+      onOpenBlueprint: () =>
+        void import('./blueprint-board').then((m) => m.openBoard(this.rtc)),
+      onOpenWatch: () => void this.getWatch().then((w) => w.openPanel()),
+      onOpenRadio: () =>
+        void import('./focus-panel').then((m) => m.showFocus(this.rtc)),
+      onOpenThermal: () =>
+        document.querySelector<HTMLButtonElement>('[data-open-thermal]')?.click(),
+      onOpenDeutsch: () =>
+        document.querySelector<HTMLButtonElement>('[data-open-deutsch]')?.click(),
+      onOpenSoundboardUpload: () =>
+        void this.getSoundboard().then((sb) => sb.openUploader()),
+      getMemePads: () => this.soundboardCtrl?.getActiveViewPads() ?? this.soundboardCtrl?.getPads() ?? [],
+      getMemeTab: () => this.soundboardCtrl?.getTab() ?? 'builtin',
+      setMemeTab: (tab) => void this.getSoundboard().then((sb) => sb.setTab(tab)),
+      getMemeRegion: () => this.soundboardCtrl?.getRegion() ?? 'in',
+      setMemeRegion: (r) => void this.getSoundboard().then((sb) => sb.setRegion(r)),
+      getMemeSearchQuery: () => this.soundboardCtrl?.getSearchQuery() ?? '',
+      setMemeSearchQuery: (q) => void this.getSoundboard().then((sb) => sb.setSearchInput(q)),
+      getMemeStatus: () => this.soundboardCtrl?.getStatusText() ?? '',
+      isMemePinned: (pad) => this.soundboardCtrl?.isPinned(pad) ?? false,
+      toggleMemePin: (pad) => void this.getSoundboard().then((sb) => sb.togglePin(pad)),
+      triggerMemePadObj: (pad) => void this.getSoundboard().then((sb) => sb.triggerPad(pad)),
+      stopAllMemeSfx: () => {
+        if (this.soundboardCtrl) this.soundboardCtrl.stopAllSfx(true);
+        else {
+          this.rtc.stopAllSfx();
+          this.rtc.sendWs({ type: 'meme_stop' });
+        }
+      },
+      triggerMemePad: (id) =>
+        void this.getSoundboard().then((sb) => sb.triggerPadById(id)),
+      getMemeVolume: () => this.soundboardCtrl?.getVolume() ?? this.fallbackMemeVol,
+      setMemeVolume: (v) => {
+        this.fallbackMemeVol = v;
+        if (this.soundboardCtrl) this.soundboardCtrl.setVolume(v);
+        else void this.getSoundboard().then((sb) => sb.setVolume(v));
+      },
+      isMemeMuted: () => this.soundboardCtrl?.isMuted() ?? this.fallbackMemeMuted,
+      setMemeMuted: (m) => {
+        this.fallbackMemeMuted = m;
+        if (this.soundboardCtrl) this.soundboardCtrl.setMuted(m);
+        else void this.getSoundboard().then((sb) => sb.setMuted(m));
+      },
+      getActiveMemeId: () => this.soundboardCtrl?.getActiveMemeId() ?? null,
+    });
   }
 
   handleChessWsPacket(packet: Record<string, unknown>): void {
@@ -161,6 +254,12 @@ export class RoomUI {
   }
 
   handleChatWsPacket(packet: Record<string, unknown>): void {
+    if (packet.type === 'ash_room_reply' && typeof packet.reply === 'string') {
+      const text = packet.reply.trim().slice(0, 1000);
+      const id = typeof packet.id === 'string' ? packet.id : crypto.randomUUID();
+      if (text) this.addMessageCard('ash.' + id, 'ASH', text, false, 'ash', null, undefined, { ash: true });
+      return;
+    }
     if (packet.type === 'room-chat-history' && Array.isArray(packet.messages)) {
       const records = packet.messages.filter(
         (m): m is Record<string, unknown> => Boolean(m && typeof m === 'object')
@@ -180,6 +279,7 @@ export class RoomUI {
         return;
       }
       this.renderWsChatRecord(m, false);
+      this.partyArenaCtrl?.handleWsPacket(packet);
       return;
     }
 
@@ -187,7 +287,24 @@ export class RoomUI {
       const msg = this.messages.get(packet.id);
       if (msg?.mine) {
         msg.wsDelivery = Number(packet.peers ?? 0) > 0 ? 'relayed' : 'saved';
+        this.pendingChatOutbox = this.pendingChatOutbox.filter((o) => o.id !== packet.id);
         this.updateMessageUi(msg);
+      }
+    }
+  }
+
+  handleWsReconnect(): void {
+    if (!this.inRoomSession || this.pendingChatOutbox.length === 0) return;
+    const queued = this.pendingChatOutbox.splice(0);
+    for (const item of queued) {
+      if (this.rtc.sendWs({ type: 'room-chat', id: item.id, text: item.text, reply: item.reply })) {
+        const msg = this.messages.get(item.id);
+        if (msg?.mine) {
+          msg.wsDelivery = this.rtc.members.size > 0 ? 'relayed' : 'saved';
+          this.updateMessageUi(msg);
+        }
+      } else {
+        this.pendingChatOutbox.push(item);
       }
     }
   }
@@ -209,8 +326,16 @@ export class RoomUI {
     if (!id || !text) return false;
     if (this.messages.has(id)) return false;
 
-    const peerId = typeof rec.peerId === 'string' ? rec.peerId : 'peer';
-    const name = typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim().slice(0, 24) : 'Peer';
+    const peerId = typeof rec.senderId === 'string'
+      ? rec.senderId
+      : typeof rec.peerId === 'string'
+        ? rec.peerId
+        : 'peer';
+    const name = typeof rec.senderName === 'string' && rec.senderName.trim()
+      ? rec.senderName.trim().slice(0, 24)
+      : typeof rec.name === 'string' && rec.name.trim()
+        ? rec.name.trim().slice(0, 24)
+        : 'Peer';
     const rawReply = rec.reply as Record<string, unknown> | null | undefined;
     const safeReply: ChatQuote | null =
       rawReply &&
@@ -248,7 +373,37 @@ export class RoomUI {
       this.pendingActivityPackets.push(packet);
       return;
     }
+    const t = String(packet.type ?? '');
+    const pGame = (packet.payload as Record<string, unknown> | undefined)?.game;
+    if (
+      t.startsWith('activity:drawguess') ||
+      t.startsWith('activity:impostor') ||
+      t === 'activity:trivia-used' ||
+      pGame === 'trivia-v2'
+    ) {
+      void this.getPartyArena().then((arena) => arena.handleWsPacket(packet));
+    }
     void this.getActivities().then((hub) => hub.handleWsPacket(packet));
+  }
+
+  private async getPartyArena(): Promise<PartyGameArena> {
+    if (this.partyArenaCtrl) return this.partyArenaCtrl;
+    if (!this.partyArenaLoading) {
+      this.partyArenaLoading = import('./party-arena').then(({ PartyGameArena }) => {
+        this.partyArenaCtrl = new PartyGameArena(this.rtc, this.onToast);
+        return this.partyArenaCtrl;
+      });
+    }
+    return this.partyArenaLoading;
+  }
+
+  openPartyArena(mode: ArenaMode): void {
+    void this.getPartyArena().then((a) => a.open(mode));
+  }
+
+  handleMemeWsPacket(packet: Record<string, unknown>): void {
+    if (!this.inRoomSession) return;
+    void this.getSoundboard().then((sb) => sb.handleWsPacket(packet));
   }
 
   private async getChess(): Promise<ChessController> {
@@ -265,11 +420,17 @@ export class RoomUI {
     return this.chessLoading;
   }
 
+  async playAshMeme(id: string): Promise<boolean> {
+    const sb = await this.getSoundboard();
+    return this.rtc.joined && sb.triggerBuiltin(id);
+  }
+
   private async getSoundboard(): Promise<MemeSoundboardController> {
     if (this.soundboardCtrl) return this.soundboardCtrl;
     if (!this.soundboardLoading) {
       this.soundboardLoading = import('./soundboard').then(({ MemeSoundboardController }) => {
         this.soundboardCtrl = new MemeSoundboardController(this.rtc, this.onToast);
+        this.soundboardCtrl.onPadsChange(() => this.mobileShell.renderMemePads());
         return this.soundboardCtrl;
       });
     }
@@ -288,7 +449,8 @@ export class RoomUI {
               m.openBoard(this.rtc, banner ? { secretBanner: banner } : undefined)
             );
           },
-          this.onToast
+          this.onToast,
+          (mode) => this.openPartyArena(mode)
         );
         return this.activitiesCtrl;
       });
@@ -309,14 +471,17 @@ export class RoomUI {
 
   private wireUi(): void {
     document.getElementById('mic')?.addEventListener('click', () => {
+      this.rtc.resumeAudioContext();
       synth.tap();
       void this.rtc.setMicrophone(!this.rtc.micOn);
     });
     document.getElementById('cam')?.addEventListener('click', () => {
+      this.rtc.resumeAudioContext();
       synth.tap();
       void this.rtc.setCamera(!this.rtc.camOn);
     });
     document.getElementById('share')?.addEventListener('click', () => {
+      this.rtc.resumeAudioContext();
       synth.tap();
       void this.rtc.toggleScreenShare(() => {
         (document.getElementById('screenHelp') as HTMLDialogElement).showModal();
@@ -327,20 +492,24 @@ export class RoomUI {
       transition(()=>this.leave());
     });
     document.getElementById('switchCam')?.addEventListener('click', () => {
+      this.rtc.resumeAudioContext();
       synth.tap();
-      void this.rtc.switchCamera();
+      void this.rtc.flipCamera();
     });
     document.getElementById('switchCamShortcut')?.addEventListener('click', () => {
+      this.rtc.resumeAudioContext();
       synth.tap();
-      void this.rtc.switchCamera();
+      void this.rtc.flipCamera();
     });
 
     // Thumb-zone mobile bottom dock
     document.getElementById('phoneMic')?.addEventListener('click', () => {
+      this.rtc.resumeAudioContext();
       synth.tap();
       void this.rtc.setMicrophone(!this.rtc.micOn);
     });
     document.getElementById('phoneCam')?.addEventListener('click', () => {
+      this.rtc.resumeAudioContext();
       synth.tap();
       void this.rtc.setCamera(!this.rtc.camOn);
     });
@@ -412,11 +581,22 @@ export class RoomUI {
     });
 
     // Invite & One-Tap Sharing
-    ['invite', 'emptyInvite'].forEach((id) => {
-      document.getElementById(id)?.addEventListener('click', () => {
-        synth.tap();
+    document.getElementById('invite')?.addEventListener('click', () => {
+      synth.tap();
+      this.openInviteDialog();
+    });
+    document.getElementById('emptyInvite')?.addEventListener('click', () => {
+      synth.tap();
+      const code = this.rtc.code || this.shareCode;
+      if (code) {
+        void this.copyText(buildRoomShareUrl(code), `Invite link for ${code} copied.`);
+      } else {
         this.openInviteDialog();
-      });
+      }
+    });
+    document.getElementById('emptyWatchBtn')?.addEventListener('click', () => {
+      synth.tap();
+      void this.getWatch().then((w) => w.openPanel());
     });
     document.getElementById('copyCodeQuick')?.addEventListener('click', () => {
       void this.copyText(this.rtc.code, `Code ${this.rtc.code} copied.`);
@@ -432,8 +612,8 @@ export class RoomUI {
       if (navigator.share) {
         try {
           await navigator.share({
-            title: 'Join my Jangamavani room',
-            text: `Join me on Jangamavani — 4-digit room code: ${this.shareCode}`,
+            title: 'Join my Jangamavaani room',
+            text: `Join me on Jangamavaani — 4-digit room code: ${this.shareCode}`,
             url,
           });
           return;
@@ -541,12 +721,24 @@ export class RoomUI {
     });
   }
 
+  setEasterEggs(ctrl: EasterEggsController): void {
+    this.easterEggs = ctrl;
+  }
+
+  clearVisibleChat(): void {
+    this.messages.clear();
+    this.chatLog.replaceChildren();
+  }
+
   enterRoom(code: string): void {
     this.startedAt = Date.now();
     this.roomCodeEl.textContent = code;
+    const emptyTitle = document.getElementById('roomEmptyTitle');
+    if (emptyTitle) emptyTitle.textContent = `Share ${code} to bring friends in`;
     this.chatLog.replaceChildren();
     this.grid.replaceChildren();
     this.messages.clear();
+    this.pendingChatOutbox = [];
     this.activities.clear();
     this.peerTypingMap.clear();
     this.renderRoomTyping();
@@ -581,11 +773,16 @@ export class RoomUI {
     this.renderLocalTile();
     this.renderPeople();
     this.syncControls();
+    this.mobileShell.enter(code);
+    this.easterEggs?.onEnterRoom(code, 1 + this.rtc.members.size);
+    window.dispatchEvent(new CustomEvent('janga:peer-count', { detail: 1 + this.rtc.members.size }));
 
     if (this.timerId) this.timerId();
     this.timerId = visibleInterval(() => {
       const sec = Math.floor((Date.now() - this.startedAt) / 1000);
-      this.durationEl.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+      const formatted = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+      this.durationEl.textContent = formatted;
+      this.mobileShell.setTimer(formatted);
     }, 1000);
     window.scrollTo({ top: 0 });
   }
@@ -597,8 +794,43 @@ export class RoomUI {
   }
 
   setNotice(text: string): void {
-    this.callNotice.textContent = text;
-    this.callNotice.classList.toggle('hidden', !text);
+    this.callNotice.replaceChildren();
+    if (!text) {
+      this.callNotice.classList.add('hidden');
+      return;
+    }
+    const msg = document.createElement('span');
+    msg.className = 'notice-text';
+    msg.textContent = text;
+    this.callNotice.appendChild(msg);
+
+    const actions = document.createElement('div');
+    actions.className = 'notice-actions';
+    if (/camera|microphone|device|system default|permission|blocked/i.test(text)) {
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'notice-reset-btn';
+      resetBtn.textContent = 'Reset to System default';
+      resetBtn.addEventListener('click', () => {
+        synth.tap();
+        this.rtc.resetMediaDevicesToDefault();
+        this.onToast('Reset camera & mic to System default.');
+      });
+      actions.appendChild(resetBtn);
+    }
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'notice-dismiss-btn';
+    dismissBtn.setAttribute('aria-label', 'Dismiss notice');
+    dismissBtn.textContent = '×';
+    dismissBtn.addEventListener('click', () => {
+      this.setNotice('');
+    });
+    actions.appendChild(dismissBtn);
+
+    this.callNotice.appendChild(actions);
+    this.callNotice.classList.remove('hidden');
   }
 
   syncControls(): void {
@@ -628,6 +860,7 @@ export class RoomUI {
     if (this.rtc.joined) {
       this.updateTile('me');
     }
+    this.mobileShell.syncControls();
   }
 
   private makeTile(id: string): HTMLElement {
@@ -648,36 +881,82 @@ export class RoomUI {
 
     const bottom = document.createElement('div');
     bottom.className = 'tile-bottom';
+    const namePill = document.createElement('div');
+    namePill.className = 'tile-name-pill';
     const nameEl = document.createElement('b');
-    const stateEl = document.createElement('span');
-    stateEl.className = 'tile-state';
-    bottom.append(nameEl, stateEl);
+    const muteIco = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    muteIco.setAttribute('class', 'tile-muted-ico hidden');
+    muteIco.setAttribute('viewBox', '0 0 24 24');
+    muteIco.setAttribute('aria-label', 'Muted');
+    muteIco.innerHTML =
+      '<path d="M12 2a3 3 0 0 0-3 3v4m6-4v4m-6 1v1a3 3 0 0 0 5.1 2.1M5 10v2a7 7 0 0 0 11.5 5.3M19 10v2a7 7 0 0 1-1.3 4.1M12 19v3M8 22h8M3 3l18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+    namePill.append(nameEl, muteIco);
+    bottom.append(namePill);
 
-    const pinBtn = document.createElement('button');
-    pinBtn.type = 'button';
-    pinBtn.className = 'pin';
-    pinBtn.title = 'Pin participant';
-    pinBtn.setAttribute('aria-label', 'Pin participant');
-    const pinSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    pinSvg.setAttribute('class', 'icon');
-    const pinUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    pinUse.setAttribute('href', '#i-pin');
-    pinSvg.appendChild(pinUse);
-    pinBtn.appendChild(pinSvg);
-    pinBtn.onclick = () => {
-      synth.tap();
-      this.pinnedId = this.pinnedId === id ? null : id;
-      for (const child of this.grid.children) {
-        (child as HTMLElement).classList.toggle('pinned', (child as HTMLElement).dataset.id === this.pinnedId);
+    const cornerActions = document.createElement('div');
+    cornerActions.className = 'tile-corner-actions';
+
+    if (id === 'me') {
+      const flipBtn = document.createElement('button');
+      flipBtn.type = 'button';
+      flipBtn.className = 'tile-corner-btn tile-flip-btn hidden';
+      flipBtn.title = 'Flip camera (front / rear)';
+      flipBtn.setAttribute('aria-label', 'Flip camera');
+      const flipSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      flipSvg.setAttribute('class', 'icon');
+      const flipUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      flipUse.setAttribute('href', '#i-flip');
+      flipSvg.appendChild(flipUse);
+      flipBtn.appendChild(flipSvg);
+      flipBtn.onclick = (e) => {
+        e.stopPropagation();
+        this.rtc.resumeAudioContext();
+        synth.tap();
+        void this.rtc.flipCamera();
+      };
+      cornerActions.appendChild(flipBtn);
+      tile.append(video, avatar, bottom, cornerActions);
+    } else {
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'tile-corner-btn pin';
+      pinBtn.title = 'Pin participant';
+      pinBtn.setAttribute('aria-label', 'Pin participant');
+      const pinSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      pinSvg.setAttribute('class', 'icon');
+      const pinUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      pinUse.setAttribute('href', '#i-pin');
+      pinSvg.appendChild(pinUse);
+      pinBtn.appendChild(pinSvg);
+      pinBtn.onclick = (e) => {
+        e.stopPropagation();
+        synth.tap();
+        this.pinnedId = this.pinnedId === id ? null : id;
+        this.syncVideoLayoutClasses();
+      };
+      cornerActions.appendChild(pinBtn);
+
+      const screenVideo = document.createElement('video');
+      screenVideo.className = 'tile-screen-video hidden';
+      screenVideo.autoplay = true;
+      screenVideo.playsInline = true;
+      screenVideo.muted = true;
+      tile.append(video, screenVideo, avatar, bottom, cornerActions);
+    }
+
+    // In 2-peer FaceTime PiP mode, tapping the corner PiP tile swaps Hero / PiP cleanly
+    tile.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      if (this.grid.dataset.layout !== 'pip') return;
+      if (tile.classList.contains('tile-pip')) {
+        synth.tap();
+        this.pipSwapped = !this.pipSwapped;
+        this.syncVideoLayoutClasses();
       }
-    };
+    });
 
-    const badge = document.createElement('small');
-    badge.className = 'connection-badge';
-    badge.textContent = id === 'me' ? 'You' : 'Connecting…';
-
-    tile.append(video, avatar, bottom, pinBtn, badge);
     this.grid.append(tile);
+    this.syncVideoLayoutClasses();
     return tile;
   }
 
@@ -690,25 +969,66 @@ export class RoomUI {
     if (!tile) tile = this.makeTile('me');
     const track = this.rtc.sharing ? this.rtc.displayTrack : this.rtc.camTrack;
     const video = tile.querySelector('video')!;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.muted = true;
     video.srcObject = track ? new MediaStream([track]) : null;
     const mirror = (document.getElementById('mirror') as HTMLInputElement | null)?.checked ?? true;
-    video.style.transform = mirror && !this.rtc.sharing && this.rtc.facing !== 'environment' ? 'scaleX(-1)' : 'none';
+    video.style.transform = this.rtc.shouldMirrorLocal(mirror) ? 'scaleX(-1)' : 'none';
+    const flipBtn = tile.querySelector<HTMLButtonElement>('.tile-flip-btn');
+    if (flipBtn) {
+      flipBtn.classList.toggle('hidden', !this.rtc.canFlipCamera());
+      flipBtn.disabled = this.rtc.camBusy;
+    }
     this.updateTile('me');
   }
 
   attachRemoteStream(member: RoomMember, stream: MediaStream): void {
     let tile = this.tileFor(member.peerId);
     if (!tile) tile = this.makeTile(member.peerId);
-    const v = tile.querySelector('video')!;
-    v.srcObject = stream;
+    const v = tile.querySelector<HTMLVideoElement>('video:not(.tile-screen-video)')!;
+    v.autoplay = true;
+    v.playsInline = true;
+    if (v.srcObject !== stream) v.srcObject = stream;
     v.muted = this.rtc.isWebAudioRouted(member.peerId) || Boolean(member.localMuted);
     v.volume = Math.min(1, Math.max(0, member.volume));
     v.play().catch(() => this.setNotice('Tap anywhere to enable incoming call audio.'));
     this.updateTile(member.peerId);
   }
 
+  attachRemoteScreenStream(member: RoomMember, stream: MediaStream | null): void {
+    let tile = this.tileFor(member.peerId);
+    if (!stream) {
+      if (!tile) return;
+      const sv = tile.querySelector<HTMLVideoElement>('.tile-screen-video');
+      if (sv) {
+        sv.srcObject = null;
+        sv.classList.add('hidden');
+      }
+      tile.classList.remove('has-screen-stream');
+      this.updateTile(member.peerId);
+      return;
+    }
+    if (!tile) tile = this.makeTile(member.peerId);
+    const sv = tile.querySelector<HTMLVideoElement>('.tile-screen-video');
+    if (sv) {
+      sv.autoplay = true;
+      sv.playsInline = true;
+      sv.muted = true;
+      sv.srcObject = stream;
+      sv.classList.remove('hidden');
+      sv.play().catch(() => {});
+    }
+    tile.classList.add('has-screen-stream');
+    this.updateTile(member.peerId);
+  }
+
   setSpeaking(id: string, speaking: boolean): void {
     this.tileFor(id)?.classList.toggle('speaking', speaking);
+    if (speaking) this.easterEggs?.onVoiceActivity();
+    if (id === 'me') {
+      this.mobileShell.setLocalSpeaking(speaking);
+    }
   }
 
   updateTile(id: string): void {
@@ -729,15 +1049,52 @@ export class RoomUI {
 
     tile.querySelector('.tile-avatar span')!.textContent = (data.name.trim()[0] || 'J').toUpperCase();
     tile.querySelector('.tile-avatar small')!.textContent = data.ready ? 'Camera off' : 'Connecting…';
-    tile.querySelector('.tile-avatar')!.classList.toggle('hidden', Boolean(data.cam && data.ready));
-    tile.querySelector('.tile-bottom b')!.textContent = isMe ? `${data.name} · you` : data.name;
-    tile.querySelector('.tile-state')!.textContent = data.screen ? 'Sharing' : data.mic ? 'Mic on' : 'Muted';
+    tile.querySelector('.tile-avatar')!.classList.toggle('hidden', Boolean((data.cam || data.screen) && data.ready));
+    const displayName = data.name.trim() || (isMe ? 'You' : 'Guest');
+    tile.querySelector('.tile-bottom b')!.textContent = isMe ? `${displayName} (You)` : displayName;
+    tile.querySelector('.tile-muted-ico')?.classList.toggle('hidden', Boolean(data.mic));
     tile.classList.toggle('screen', Boolean(data.screen));
     tile.classList.toggle('pinned', this.pinnedId === id);
 
-    if (!isMe) {
-      const badge = tile.querySelector('.connection-badge')!;
-      badge.textContent = data.rttMs !== null ? `${data.rttMs} ms` : data.ready ? 'Connected' : 'Linking';
+    if (isMe) {
+      const flipBtn = tile.querySelector<HTMLButtonElement>('.tile-flip-btn');
+      if (flipBtn) {
+        flipBtn.classList.toggle('hidden', !this.rtc.canFlipCamera());
+        flipBtn.disabled = this.rtc.camBusy;
+      }
+    }
+  }
+
+  private syncVideoLayoutClasses(): void {
+    const total = 1 + this.rtc.members.size;
+    if (total !== 2) this.pipSwapped = false;
+    const layout =
+      total === 1
+        ? 'solo'
+        : total === 2
+          ? this.pinnedId
+            ? 'stack'
+            : 'pip'
+          : total <= 4
+            ? 'quad'
+            : 'dense';
+    this.grid.dataset.peers = String(total);
+    this.grid.dataset.layout = layout;
+    this.grid.classList.toggle('solo', total === 1);
+    this.grid.classList.toggle('dense-6', total >= 5 && total <= 6);
+    this.grid.classList.toggle('dense-10', total >= 7);
+
+    const children = Array.from(this.grid.children) as HTMLElement[];
+    for (const child of children) {
+      const id = child.dataset.id;
+      child.classList.toggle('pinned', id === this.pinnedId);
+      if (layout === 'pip') {
+        const isPip = this.pipSwapped ? id !== 'me' : id === 'me';
+        child.classList.toggle('tile-pip', isPip);
+        child.classList.toggle('tile-hero', !isPip);
+      } else {
+        child.classList.remove('tile-pip', 'tile-hero');
+      }
     }
   }
 
@@ -756,13 +1113,14 @@ export class RoomUI {
     const total = 1 + this.rtc.members.size;
     this.countEl.textContent = `${total} ONLINE`;
     this.peopleCount.textContent = String(total);
+    this.mobileShell.setPeerCount(total);
+    this.easterEggs?.onPeerCountChange(total);
+    this.mobileShell.renderMixer();
     this.roomEmpty.classList.toggle('hidden', total > 1);
-    this.grid.dataset.peers = String(total);
-    this.grid.classList.toggle('solo', total === 1);
-    this.grid.classList.toggle('dense-6', total >= 5 && total <= 6);
-    this.grid.classList.toggle('dense-10', total >= 7);
+    this.syncVideoLayoutClasses();
+    window.dispatchEvent(new CustomEvent('janga:peer-count', { detail: total }));
 
-    // Update RTT / signal indicator
+    // Update RTT / signal indicator (kept in top overflow menu, never cluttering video tiles)
     const rtts = Array.from(this.rtc.members.values())
       .map((m) => m.rttMs)
       .filter((x): x is number => typeof x === 'number');
@@ -770,12 +1128,15 @@ export class RoomUI {
       const avg = Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length);
       this.signalChip.textContent = `${avg} ms`;
       this.signalChip.dataset.level = avg < 180 ? 'good' : avg < 400 ? 'warn' : 'poor';
+      this.mobileShell.setNetworkStats(`${avg} ms avg`);
     } else {
-      this.signalChip.textContent = this.rtc.wsConnected ? 'Standby' : 'Offline';
+      const txt = this.rtc.wsConnected ? 'Standby' : 'Offline';
+      this.signalChip.textContent = txt;
       this.signalChip.dataset.level = this.rtc.wsConnected ? 'good' : 'warn';
+      this.mobileShell.setNetworkStats(txt);
     }
 
-    this.peopleList.replaceChildren();
+    // Non-destructive in-place update keyed by data-peer-id so volume sliders never jump mid-drag.
     const entries: Array<[string, { name: string; ready: boolean; rttMs: number | null; member?: RoomMember }]> = [
       ['me', { name: this.rtc.name, ready: true, rttMs: null }],
       ...Array.from(this.rtc.members.entries()).map(([id, m]): [string, { name: string; ready: boolean; rttMs: number | null; member: RoomMember }] => [
@@ -784,39 +1145,76 @@ export class RoomUI {
       ]),
     ];
 
+    const liveIds = new Set(entries.map(([id]) => id));
+    const existingRows = new Map<string, HTMLElement>();
+    for (const child of Array.from(this.peopleList.children) as HTMLElement[]) {
+      const pid = child.dataset.peerId;
+      if (!pid || !liveIds.has(pid)) {
+        child.remove();
+      } else {
+        existingRows.set(pid, child);
+      }
+    }
+
     for (const [id, info] of entries) {
-      const row = document.createElement('div');
-      row.className = 'person';
-      const head = document.createElement('div');
-      head.className = 'person-head';
-      const b = document.createElement('b');
-      b.textContent = info.name;
-      const small = document.createElement('small');
-      small.textContent = id === 'me' ? 'You' : info.rttMs !== null ? `${info.rttMs} ms` : info.ready ? 'Connected' : 'Linking';
-      head.append(b, small);
-      row.appendChild(head);
+      let row = existingRows.get(id);
+      if (!row) {
+        row = document.createElement('div');
+        row.className = 'person';
+        row.dataset.peerId = id;
+        const head = document.createElement('div');
+        head.className = 'person-head';
+        const b = document.createElement('b');
+        const small = document.createElement('small');
+        head.append(b, small);
+        row.appendChild(head);
+
+        if (info.member) {
+          const volRow = document.createElement('div');
+          volRow.className = 'volume-row';
+          const range = document.createElement('input');
+          range.type = 'range';
+          range.min = '0';
+          range.max = '150';
+          const val = document.createElement('span');
+          range.oninput = () => {
+            const current = this.rtc.members.get(id);
+            if (!current) return;
+            const vol = Number(range.value) / 100;
+            val.textContent = current.localMuted ? 'Muted' : `${range.value}%`;
+            this.rtc.setPeerMix(current.peerId, vol, Boolean(current.localMuted));
+          };
+          volRow.append(range, val);
+          row.appendChild(volRow);
+        }
+        this.peopleList.appendChild(row);
+      }
+
+      const nameEl = row.querySelector('.person-head b');
+      if (nameEl && nameEl.textContent !== info.name) nameEl.textContent = info.name;
+      const statusEl = row.querySelector('.person-head small');
+      const nextStatus =
+        id === 'me'
+          ? 'You'
+          : info.rttMs !== null
+            ? `${info.rttMs} ms`
+            : info.ready
+              ? 'Connected'
+              : 'Linking';
+      if (statusEl && statusEl.textContent !== nextStatus) statusEl.textContent = nextStatus;
 
       if (info.member) {
         const m = info.member;
-        const volRow = document.createElement('div');
-        volRow.className = 'volume-row';
-        const range = document.createElement('input');
-        range.type = 'range';
-        range.min = '0';
-        range.max = '150';
-        range.value = String(Math.round(m.volume * 100));
-        const val = document.createElement('span');
-        val.textContent = m.localMuted ? 'Muted' : `${range.value}%`;
-        range.oninput = () => {
-          const vol = Number(range.value) / 100;
-          val.textContent = m.localMuted ? 'Muted' : `${range.value}%`;
-          this.rtc.setPeerMix(m.peerId, vol, Boolean(m.localMuted));
-        };
-        volRow.append(range, val);
-        row.appendChild(volRow);
+        const range = row.querySelector<HTMLInputElement>('.volume-row input[type="range"]');
+        const val = row.querySelector<HTMLElement>('.volume-row span');
+        const pct = String(Math.round(m.volume * 100));
+        if (range && document.activeElement !== range && range.value !== pct) {
+          range.value = pct;
+        }
+        const nextLabel = m.localMuted ? 'Muted' : `${range && document.activeElement === range ? range.value : pct}%`;
+        if (val && val.textContent !== nextLabel) val.textContent = nextLabel;
         this.updateTile(id);
       }
-      this.peopleList.appendChild(row);
     }
 
     this.chessCtrl?.refreshChallengers();
@@ -830,9 +1228,12 @@ export class RoomUI {
     document.getElementById('chatTab')?.classList.toggle('selected', isChat);
     document.getElementById('peopleTab')?.classList.toggle('selected', !isChat);
     if (isChat) {
-      this.unreadCount = 0;
-      this.unreadBadge.classList.add('hidden');
-      this.phoneUnread.textContent = '';
+      if (window.innerWidth >= 768 || this.mobileShell.getActiveTab() === 'chat') {
+        this.unreadCount = 0;
+        this.unreadBadge.classList.add('hidden');
+        this.phoneUnread.textContent = '';
+        this.mobileShell.setUnread(0);
+      }
     } else {
       this.renderPeople();
     }
@@ -854,7 +1255,7 @@ export class RoomUI {
     ownerPeerId: string,
     quote?: ChatQuote | null,
     attachment?: { image?: string; audioBlob?: Blob },
-    opts?: { timestamp?: number; silent?: boolean }
+    opts?: { timestamp?: number; silent?: boolean; ash?: boolean }
   ): ChatMessage {
     const existing = this.messages.get(id);
     if (existing) return existing;
@@ -866,6 +1267,10 @@ export class RoomUI {
     const head = document.createElement('header');
     const author = document.createElement('b');
     author.textContent = mine ? 'You' : senderName;
+    if (opts?.ash) {
+      author.className = 'ash-room-badge mono';
+      row.classList.add('ash-room-message');
+    }
     const time = document.createElement('time');
     time.textContent = new Date(opts?.timestamp ?? Date.now()).toLocaleTimeString([], {
       hour: '2-digit',
@@ -952,13 +1357,23 @@ export class RoomUI {
 
     this.chatLog.appendChild(row);
     this.chatLog.scrollTop = this.chatLog.scrollHeight;
+    this.easterEggs?.scheduleWhisperAutoDelete(row, () => {
+      this.messages.delete(id);
+    });
 
     if (!mine && !opts?.silent) {
-      if (this.activeTab !== 'chat' || this.sidebar.getBoundingClientRect().top > window.innerHeight) {
+      const mobileAwayFromChat =
+        window.innerWidth < 768 && this.mobileShell.getActiveTab() !== 'chat';
+      if (
+        this.activeTab !== 'chat' ||
+        mobileAwayFromChat ||
+        this.sidebar.getBoundingClientRect().top > window.innerHeight
+      ) {
         this.unreadCount++;
         this.unreadBadge.textContent = String(this.unreadCount);
         this.unreadBadge.classList.remove('hidden');
         this.phoneUnread.textContent = String(this.unreadCount);
+        this.mobileShell.setUnread(this.unreadCount);
       }
       const soundsOn = (document.getElementById('sounds') as HTMLInputElement | null)?.checked ?? true;
       if (soundsOn) synth.pop();
@@ -990,17 +1405,13 @@ export class RoomUI {
     const delivery = row.querySelector('.delivery');
     if (delivery && msg.mine) {
       delivery.textContent =
-        msg.acks.size > 0
-          ? msg.expectedPeers.size > 0 && msg.acks.size === msg.expectedPeers.size
-            ? `Delivered to ${msg.acks.size}`
-            : `Delivered ${msg.acks.size}/${Math.max(msg.acks.size, msg.expectedPeers.size)}`
-          : msg.wsDelivery === 'relayed'
-            ? 'Delivered via room'
-            : msg.wsDelivery === 'saved'
-              ? 'Saved in room'
-              : msg.expectedPeers.size === 0
-                ? 'Only on your device'
-                : `Delivered ${msg.acks.size}/${msg.expectedPeers.size}`;
+        msg.wsDelivery === 'relayed'
+          ? 'Delivered via room'
+          : msg.wsDelivery === 'saved'
+            ? 'Saved in room'
+            : msg.acks.size > 0
+              ? `Delivered to ${msg.acks.size}`
+              : 'Queued — reconnecting…';
     }
   }
 
@@ -1015,25 +1426,42 @@ export class RoomUI {
 
   private sendChat(): void {
     if (!this.rtc.joined) return;
-    const text = this.msgInput.value.trim().slice(0, 1200);
+    const raw = this.msgInput.value.trim().slice(0, 1200);
+    const prompt = roomPrompt(raw);
+    if (prompt === '') { this.onToast('Try /ash trivia space or /ash followed by a question.'); return; }
+    const text = prompt === null ? raw : '/ash ' + prompt;
     if (!text) return;
     if (Date.now() - this.lastSendAt < 450) {
       this.onToast('Slow down slightly between messages.');
       return;
     }
+    if (text.toLowerCase() === '/selfdestruct') {
+      this.lastSendAt = Date.now();
+      this.msgInput.value = '';
+      this.rtc.sendWs({ type: 'self_destruct' });
+      synth.tap(8);
+      return;
+    }
+    if (text.toLowerCase() === '/bass') {
+      this.lastSendAt = Date.now();
+      this.msgInput.value = '';
+      this.rtc.sendWs({ type: 'bass_toggle' });
+      synth.tap(8);
+      return;
+    }
     this.lastSendAt = Date.now();
     this.stopRoomTyping();
     const id = `${this.rtc.myPeerId}.${crypto.randomUUID()}`;
-    const msg = this.addMessageCard(id, this.rtc.name, text, true, this.rtc.myPeerId, this.replyTarget);
-    for (const m of this.rtc.members.values()) {
-      if (m.dc?.readyState === 'open') msg.expectedPeers.add(m.peerId);
+    const reply = this.replyTarget;
+    const msg = this.addMessageCard(id, this.rtc.name, text, true, this.rtc.myPeerId, reply);
+    // Room text chat routes EXCLUSIVELY through the ROOM_SESSION Durable Object WebSocket
+    if (this.rtc.sendWs({ type: 'room-chat', id, text, reply })) {
+      msg.wsDelivery = this.rtc.members.size > 0 ? 'relayed' : 'saved';
+    } else {
+      this.pendingChatOutbox.push({ id, text, reply });
+      this.onToast('Reconnecting room chat — message queued.');
     }
     this.updateMessageUi(msg);
-    this.rtc.broadcast({ t: 'chat', id, text, reply: this.replyTarget });
-    if (this.rtc.sendWs({ type: 'room-chat', id, text, reply: this.replyTarget })) {
-      msg.wsDelivery = this.rtc.members.size > 0 ? 'relayed' : 'saved';
-      this.updateMessageUi(msg);
-    }
     this.msgInput.value = '';
     this.clearReply();
     synth.tap(6);
@@ -1301,30 +1729,8 @@ export class RoomUI {
   }
 
   handleDataPacket(member: RoomMember, d: Record<string, unknown>): void {
-    if (d.t === 'chat' && typeof d.id === 'string' && typeof d.text === 'string') {
-      this.peerTypingMap.delete(member.peerId);
-      this.renderRoomTyping();
-      const rawReply = d.reply as Record<string, unknown> | null | undefined;
-      const safeReply: ChatQuote | null =
-        rawReply &&
-        typeof rawReply === 'object' &&
-        typeof rawReply.name === 'string' &&
-        typeof rawReply.text === 'string'
-          ? {
-              name: rawReply.name.slice(0, 24),
-              text: rawReply.text.slice(0, 160),
-            }
-          : null;
-      this.addMessageCard(d.id.slice(0, 64), member.name, d.text.slice(0, 1200), false, member.peerId, safeReply);
-      this.rtc.sendTo(member, { t: 'ack', id: d.id.slice(0, 64) });
-      return;
-    }
-    if (d.t === 'ack' && typeof d.id === 'string') {
-      const msg = this.messages.get(d.id);
-      if (msg?.mine) {
-        msg.acks.add(member.peerId);
-        this.updateMessageUi(msg);
-      }
+    // Text chat routes exclusively through ROOM_SESSION WebSocket; ignore legacy DC chat/ack
+    if (d.t === 'chat' || d.t === 'ack') {
       return;
     }
     if (d.t === 'messageReact' && typeof d.id === 'string') {
@@ -1376,15 +1782,19 @@ export class RoomUI {
       }
       return;
     }
-    if (d.t === 'activity' && typeof d.id === 'string') {
+    if (d.t === 'activity' && ownsActivity(d.id, member.peerId)) {
       const kind = d.kind;
       if (kind !== 'poll' && kind !== 'riddle' && kind !== 'prompt') return;
       let act = this.activities.get(d.id);
-      const rev = Number(d.revision ?? 0);
-      if (!Number.isFinite(rev) || (act && rev <= act.revision)) return;
+      const rev = d.revision;
+      if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1 ||
+          (act && (member.peerId !== act.ownerPeerId || rev <= act.revision))) return;
       if (!act) {
+        if (typeof d.question !== 'string' || (kind === 'poll' &&
+            (!Array.isArray(d.options) || d.options.length < 2 || d.options.length > 4 ||
+              d.options.some(o => typeof o !== 'string')))) return;
         const safeOptions = Array.isArray(d.options)
-          ? d.options.slice(0, 4).map((o) => String(o).slice(0, 80))
+          ? d.options.slice(0, 4).filter(o => typeof o === 'string').map(o => o.slice(0, 80))
           : [];
         act = {
           id: d.id.slice(0, 64),
@@ -1393,7 +1803,7 @@ export class RoomUI {
           kind,
           question: String(d.question ?? '').slice(0, 200),
           options: safeOptions,
-          index: Math.max(0, Math.floor(Number(d.index ?? 0) || 0)),
+          index: typeof d.index === 'number' && Number.isInteger(d.index) && d.index >= 0 && d.index < RIDDLES.length ? d.index : 0,
           revealed: d.revealed === true,
           revision: rev,
           votes: new Map(),
@@ -1544,6 +1954,7 @@ export class RoomUI {
     this.pendingWatchPacket = null;
     this.pendingActivityPackets = [];
     this.activitiesCtrl?.reset();
+    this.partyArenaCtrl?.reset();
     this.watchCtrl?.close(false);
     this.rtc.leave();
 
@@ -1551,17 +1962,23 @@ export class RoomUI {
     this.urlsToRevoke.clear();
 
     this.messages.clear();
+    this.pendingChatOutbox = [];
     this.activities.clear();
     this.peerTypingMap.clear();
     this.renderRoomTyping();
+    this.pipSwapped = false;
+    this.pinnedId = null;
     this.grid.replaceChildren();
     this.chatLog.replaceChildren();
     this.roomSection.classList.add('hidden');
+    this.mobileShell.leave();
+    this.easterEggs?.onLeaveRoom();
     document.getElementById('lobby')?.classList.remove('hidden');
     document.getElementById('showcaseTrack')?.classList.remove('hidden');
     document.getElementById('guide')?.classList.remove('hidden');
     document.getElementById('siteFooter')?.classList.remove('hidden');
     document.body.classList.remove('in-room');
+    window.dispatchEvent(new CustomEvent('janga:peer-count', { detail: 0 }));
     document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close());
     setPortalState('idle');
     const lobbyEl = document.getElementById('lobby');

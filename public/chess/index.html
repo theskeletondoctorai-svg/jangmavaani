@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <link rel="stylesheet" href="/src/styles/fonts.css">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#06080B" />
+  <meta name="theme-color" content="#05070A" />
   <title>Free Browser 3D Chess — Play vs AI or Friends | Jangamavaani</title>
   <meta name="description" content="Play free 3D precision hardware chess in your browser with zero login. Full FIDE rules, procedural Three.js Staunton pieces, solo sparring against ASH AI, and live 1v1 rooms with spectators and Blitz clocks." />
   <meta name="author" content="Aadil SH (ASH)" />
@@ -35,8 +36,8 @@
         "url": "https://jangamavaani.theskeletondoctorai.workers.dev/chess",
         "name": "Free Browser 3D Chess — Play vs AI or Friends | Jangamavaani",
         "description": "Play free 3D precision hardware chess in your browser with full FIDE rules, solo sparring AI, and live 1v1 rooms.",
-        "datePublished": "2026-12-20",
-        "dateModified": "2026-12-20",
+        "datePublished": "2026-12-20T00:00:00+05:30",
+        "dateModified": "2026-12-20T18:30:00+05:30",
         "inLanguage": "en-IN",
         "isPartOf": { "@id": "https://jangamavaani.theskeletondoctorai.workers.dev/#website" },
         "author": { "@id": "https://jangamavaani.theskeletondoctorai.workers.dev/ash#person" }
@@ -82,23 +83,23 @@
   }
   </script>
   <style>
-    :root { --bg:#06080B; --surface:rgba(13,18,27,.78); --solid:#0D121B; --hairline:rgba(255,255,255,.09); --ink:#F2F1ED; --muted:#93A0B4; --cyan:#38BDF8; --mint:#00F0A0; --shadow:inset 0 1px 0 rgba(255,255,255,.12),0 24px 60px rgba(0,0,0,.52); }
+    :root { --bg:#05070A; --surface:rgba(13,18,27,.78); --solid:#0D121B; --hairline:rgba(255,255,255,.09); --ink:#F2F1ED; --muted:#A1A1AA; --cyan:#38BDF8; --mint:#38BDF8; --shadow:inset 0 1px 0 rgba(255,255,255,.12),0 24px 60px rgba(0,0,0,.52); }
     * { box-sizing:border-box; margin:0; padding:0; }
-    html { background:var(--bg); color:var(--ink); color-scheme:dark; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; -webkit-font-smoothing:antialiased; }
-    body { min-height:100dvh; background:radial-gradient(640px 420px at 14% 8%,rgba(56,189,248,.14),transparent 65%),radial-gradient(560px 380px at 88% 16%,rgba(0,240,160,.09),transparent 65%),linear-gradient(180deg,#06080B 0%,#090D14 55%,#06080B 100%); padding:max(20px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(40px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left)); line-height:1.6; }
-    .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace; }
+    html { background:var(--bg); color:var(--ink); color-scheme:dark; font-family:"Plus Jakarta Sans Variable",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; -webkit-font-smoothing:antialiased; }
+    body { min-height:100dvh; background:radial-gradient(640px 420px at 14% 8%,rgba(56, 189, 248,.14),transparent 65%),radial-gradient(560px 380px at 88% 16%,rgba(56, 189, 248,.09),transparent 65%),linear-gradient(180deg,#05070A 0%,#090D14 55%,#05070A 100%); padding:max(20px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(40px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left)); line-height:1.6; }
+    .mono { font-family:"JetBrains Mono Variable",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace; }
     .shell { max-width:900px; margin:0 auto; }
     .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 18px; border-radius:999px; border:1px solid var(--hairline); background:var(--surface); box-shadow:var(--shadow); margin-bottom:32px; }
     .brand { display:inline-flex; align-items:center; gap:10px; color:var(--ink); text-decoration:none; font-weight:700; font-size:13px; letter-spacing:.12em; text-transform:uppercase; min-height:44px; }
     .brand svg { width:24px; height:20px; color:var(--cyan); }
     .btn-primary,.btn-ghost { display:inline-flex; align-items:center; justify-content:center; min-height:48px; padding:0 20px; border-radius:999px; font-size:14px; font-weight:600; text-decoration:none; transition:transform .16s ease,border-color .16s ease,background-color .16s ease; }
-    .btn-primary { background:var(--cyan); color:#06080B; border:1px solid rgba(56,189,248,.9); }
+    .btn-primary { background:var(--cyan); color:#05070A; border:1px solid rgba(56, 189, 248,.9); }
     .btn-primary:hover { background:#67D0FA; }
     .btn-ghost { background:rgba(255,255,255,.04); color:var(--ink); border:1px solid var(--hairline); }
-    .btn-ghost:hover { border-color:rgba(56,189,248,.55); background:rgba(56,189,248,.08); }
+    .btn-ghost:hover { border-color:rgba(56, 189, 248,.55); background:rgba(56, 189, 248,.08); }
     .panel { background:var(--surface); border:1px solid var(--hairline); border-radius:22px; box-shadow:var(--shadow); padding:clamp(22px,4vw,38px); margin-bottom:20px; }
     .overline { display:inline-flex; align-items:center; gap:8px; font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--mint); margin-bottom:12px; }
-    .overline::before { content:""; width:7px; height:7px; border-radius:999px; background:var(--mint); box-shadow:0 0 10px rgba(0,240,160,.7); }
+    .overline::before { content:""; width:7px; height:7px; border-radius:999px; background:var(--mint); box-shadow:0 0 10px rgba(56, 189, 248,.7); }
     h1 { font-size:clamp(1.9rem,4.6vw,3rem); font-weight:800; letter-spacing:-.03em; line-height:1.1; margin-bottom:14px; }
     h2 { font-size:1.18rem; font-weight:700; margin-bottom:12px; }
     .lead { font-size:16px; color:#D7DCE4; max-width:68ch; margin-bottom:22px; }

@@ -246,7 +246,7 @@ export function renderDitheredFrame(
 
 export function composeThermalReceipt(
   frames: HTMLCanvasElement[],
-  stock: PaperStock,
+  stock: PaperStock | string,
   rawCaption: string
 ): HTMLCanvasElement {
   const caption = rawCaption.trim().slice(0, 32);
@@ -267,9 +267,9 @@ export function composeThermalReceipt(
   const ctx = out.getContext('2d')!;
 
   const ink =
-    stock === 'MINT-PHOSPHOR'
+    stock === 'MINT-PHOSPHOR' || stock === 'NIGHT-VISION'
       ? '#00F0A0'
-      : stock === 'CYAN-THERMAL' || stock === 'CAD-WIREFRAME'
+      : stock === 'CYAN-THERMAL' || stock === 'CAD-WIREFRAME' || stock === 'THERMAL' || stock === 'CYBER-GLITCH'
         ? '#38BDF8'
         : '#EEF2F6';
 
@@ -298,13 +298,13 @@ export function composeThermalReceipt(
 
   // Header metadata
   ctx.fillStyle = ink;
-  ctx.font = '700 15px ui-monospace, monospace';
+  ctx.font = '700 15px "JetBrains Mono Variable", ui-monospace, monospace';
   ctx.textAlign = 'left';
   ctx.fillText('JANGAMAVAANI // THERMAL UNIT', padX, tooth + 30);
 
   const stamp = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
   ctx.fillStyle = '#8A909E';
-  ctx.font = '400 11px ui-monospace, monospace';
+  ctx.font = '400 11px "JetBrains Mono Variable", ui-monospace, monospace';
   ctx.fillText(`${stock} · ${stamp}`, padX, tooth + 50);
 
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
@@ -327,7 +327,7 @@ export function composeThermalReceipt(
     ctx.fillStyle = '#06080B';
     ctx.fillRect(padX + 6, curY + 6, 46, 18);
     ctx.fillStyle = ink;
-    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.font = '700 10px "JetBrains Mono Variable", ui-monospace, monospace';
     ctx.fillText(`0${idx + 1}/${shots.length}`, padX + 12, curY + 19);
 
     curY += frameDrawH + gap;
@@ -337,7 +337,7 @@ export function composeThermalReceipt(
   let footerY = curY + 10;
   if (caption) {
     ctx.fillStyle = '#F2F1ED';
-    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.font = '600 15px "Plus Jakarta Sans Variable", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(caption, w / 2, footerY + 14, frameDrawW);
     footerY += 30;
@@ -359,8 +359,8 @@ export function composeThermalReceipt(
   }
 
   // Footer stamp
-  ctx.fillStyle = '#D4A359';
-  ctx.font = '700 11px ui-monospace, monospace';
+  ctx.fillStyle = '#38BDF8';
+  ctx.font = '700 11px "JetBrains Mono Variable", ui-monospace, monospace';
   ctx.textAlign = 'left';
   ctx.fillText('EPHEMERAL CONTACT PRINT', padX, barY + 46);
   ctx.textAlign = 'right';

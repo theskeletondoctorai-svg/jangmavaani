@@ -1,3 +1,4 @@
+import { needsAudioResume } from './resume';
 /**
  * Zero-asset Web Audio API synthesizer + subtle Vibration API haptics.
  * Unlocked safely on the user's first tap or Hold-to-Power-Up gesture.
@@ -19,6 +20,13 @@ class AudioSynth {
   analyser: AnalyserNode | null = null;
   private enabled = true;
   private lastTick = 0;
+  private mechanicalRelay = false;
+  private numbersStop: (() => void) | null = null;
+  private cricketsStop: (() => void) | null = null;
+
+  setMechanicalRelayMode(on: boolean): void {
+    this.mechanicalRelay = on;
+  }
 
   setEnabled(on: boolean): void {
     this.enabled = on;
@@ -46,7 +54,7 @@ class AudioSynth {
   async unlock(): Promise<void> {
     const ctx = this.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    if (needsAudioResume(ctx.state)) {
       try {
         await ctx.resume();
       } catch {
@@ -86,27 +94,27 @@ class AudioSynth {
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(2200 * pitchMul, t);
-      filter.Q.setValueAtTime(4.5, t);
+      filter.frequency.setValueAtTime((this.mechanicalRelay ? 780 : 2200) * pitchMul, t);
+      filter.Q.setValueAtTime(this.mechanicalRelay ? 2.2 : 4.5, t);
 
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.08, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
+      gain.gain.setValueAtTime(this.mechanicalRelay ? 0.14 : 0.08, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + (this.mechanicalRelay ? 0.042 : 0.028));
 
       src.connect(filter);
       filter.connect(gain);
       gain.connect(this.analyser!);
       src.start(t);
-      src.stop(t + 0.032);
+      src.stop(t + 0.046);
 
-      // Micro-click body
+      // Micro-click body (chunkier low clunk in CRT mechanical relay mode)
       const osc = ctx.createOscillator();
       const og = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(980 * pitchMul, t);
-      osc.frequency.exponentialRampToValueAtTime(260, t + 0.018);
-      og.gain.setValueAtTime(0.045, t);
-      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
+      osc.type = this.mechanicalRelay ? 'square' : 'triangle';
+      osc.frequency.setValueAtTime((this.mechanicalRelay ? 310 : 980) * pitchMul, t);
+      osc.frequency.exponentialRampToValueAtTime(this.mechanicalRelay ? 85 : 260, t + (this.mechanicalRelay ? 0.026 : 0.018));
+      og.gain.setValueAtTime(this.mechanicalRelay ? 0.08 : 0.045, t);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + (this.mechanicalRelay ? 0.032 : 0.02));
       osc.connect(og);
       og.connect(this.analyser!);
       osc.start(t);
@@ -129,7 +137,7 @@ class AudioSynth {
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    if (needsAudioResume(ctx.state)) {
       ctx.resume().catch(() => {});
     }
     const t = ctx.currentTime;
@@ -223,7 +231,7 @@ class AudioSynth {
     let cancelled = false;
 
     const ctx = this.enabled ? this.getContext() : null;
-    if (ctx && ctx.state === 'suspended') {
+    if (ctx && needsAudioResume(ctx.state)) {
       void ctx.resume().catch(() => {});
     }
 
@@ -307,7 +315,7 @@ class AudioSynth {
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    if (needsAudioResume(ctx.state)) {
       void ctx.resume().catch(() => {});
     }
     const t = ctx.currentTime;
@@ -333,7 +341,7 @@ class AudioSynth {
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    if (needsAudioResume(ctx.state)) {
       void ctx.resume().catch(() => {});
     }
     const t = ctx.currentTime;
@@ -360,7 +368,7 @@ class AudioSynth {
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
     const t = ctx.currentTime;
     try {
       [0, 0.036].forEach((offset, i) => {
@@ -387,7 +395,7 @@ class AudioSynth {
     if (!this.enabled) return () => {};
     const ctx = this.getContext();
     if (!ctx) return () => {};
-    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
     const t = ctx.currentTime;
     const dur = Math.max(0.3, durationMs / 1000);
     let stopped = false;
@@ -447,7 +455,7 @@ class AudioSynth {
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
     const t = ctx.currentTime;
     try {
       const len = Math.floor(ctx.sampleRate * 0.16);
@@ -480,7 +488,7 @@ class AudioSynth {
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
     const t = ctx.currentTime;
     try {
       const osc = ctx.createOscillator();
@@ -504,7 +512,7 @@ class AudioSynth {
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
     const t = ctx.currentTime;
     try {
       const osc = ctx.createOscillator();
@@ -532,7 +540,7 @@ class AudioSynth {
     if (!this.enabled) return;
     const ctx = this.getContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
     const t = ctx.currentTime;
     try {
       [784, 1046.5].forEach((freq, i) => {
@@ -549,6 +557,322 @@ class AudioSynth {
         osc.start(s);
         osc.stop(s + 0.24);
       });
+    } catch {}
+  }
+
+  /** Ghost Channel: 1.5s bandpass-filtered shortwave static sweep */
+  playStaticSweep(durationSec = 1.5): void {
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
+    try {
+      const len = Math.floor(ctx.sampleRate * durationSec);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.setValueAtTime(3.2, ctx.currentTime);
+      bp.frequency.setValueAtTime(380, ctx.currentTime);
+      bp.frequency.exponentialRampToValueAtTime(2800, ctx.currentTime + durationSec * 0.55);
+      bp.frequency.exponentialRampToValueAtTime(520, ctx.currentTime + durationSec);
+      const g = ctx.createGain();
+      const t = ctx.currentTime;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.065, t + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + durationSec);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.analyser!);
+      src.start(t);
+      src.stop(t + durationSec + 0.05);
+    } catch {}
+  }
+
+  /** Creator Frequency: sleek 3-note stealth hardware synth boot chime */
+  playStealthBootChime(): void {
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    const freqs = [293.66, 440, 659.25];
+    try {
+      freqs.forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(2400, t + idx * 0.09);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t + idx * 0.09);
+        g.gain.setValueAtTime(0.0001, t + idx * 0.09);
+        g.gain.exponentialRampToValueAtTime(0.08, t + idx * 0.09 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + idx * 0.09 + 0.55);
+        osc.connect(lp);
+        lp.connect(g);
+        g.connect(this.analyser!);
+        osc.start(t + idx * 0.09);
+        osc.stop(t + idx * 0.09 + 0.6);
+      });
+    } catch {}
+  }
+
+  /** Dual-Ping Shockwave: sub-bass boom drop */
+  playShockwaveBoom(): void {
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    try {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(128, t);
+      osc.frequency.exponentialRampToValueAtTime(34, t + 0.55);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.24, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+      osc.connect(g);
+      g.connect(this.analyser!);
+      osc.start(t);
+      osc.stop(t + 0.7);
+    } catch {}
+  }
+
+  /** /selfdestruct radar countdown blip */
+  playRadarBlip(final = false): void {
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    try {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(final ? 1480 : 960, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(final ? 0.14 : 0.085, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (final ? 0.34 : 0.12));
+      osc.connect(g);
+      g.connect(this.analyser!);
+      osc.start(t);
+      osc.stop(t + (final ? 0.38 : 0.14));
+    } catch {}
+  }
+
+  /** Numbers Station (0404 solo): soft looping shortwave static + periodic Morse-tone coded digits */
+  startNumbersStation(): void {
+    if (this.numbersStop || !this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
+
+    let stopped = false;
+    let noiseNode: AudioBufferSourceNode | null = null;
+    let noiseGain: GainNode | null = null;
+    let timer: number | null = null;
+
+    try {
+      const len = ctx.sampleRate * 2;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * 0.45;
+      noiseNode = ctx.createBufferSource();
+      noiseNode.buffer = buf;
+      noiseNode.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1150, ctx.currentTime);
+      bp.Q.setValueAtTime(1.8, ctx.currentTime);
+      noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      noiseGain.gain.linearRampToValueAtTime(0.018, ctx.currentTime + 0.6);
+      noiseNode.connect(bp);
+      bp.connect(noiseGain);
+      noiseGain.connect(this.analyser!);
+      noiseNode.start();
+    } catch {}
+
+    const sendCodedBurst = () => {
+      if (stopped || !this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const base = this.ctx.currentTime + 0.05;
+      const pattern = [
+        [0, 0.08, 620],
+        [0.14, 0.16, 740],
+        [0.36, 0.08, 620],
+        [0.52, 0.22, 540],
+      ];
+      for (const [offset, dur, freq] of pattern) {
+        try {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(freq, base + offset);
+          bp.Q.setValueAtTime(5, base + offset);
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, base + offset);
+          g.gain.setValueAtTime(0.0001, base + offset);
+          g.gain.linearRampToValueAtTime(0.032, base + offset + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.0001, base + offset + dur);
+          osc.connect(bp);
+          bp.connect(g);
+          g.connect(this.analyser!);
+          osc.start(base + offset);
+          osc.stop(base + offset + dur + 0.02);
+        } catch {}
+      }
+      timer = window.setTimeout(sendCodedBurst, 4200 + Math.random() * 1400);
+    };
+    timer = window.setTimeout(sendCodedBurst, 900);
+
+    this.numbersStop = () => {
+      if (stopped) return;
+      stopped = true;
+      if (timer !== null) window.clearTimeout(timer);
+      try {
+        noiseGain?.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08);
+        window.setTimeout(() => {
+          try {
+            noiseNode?.stop();
+            noiseNode?.disconnect();
+          } catch {}
+        }, 250);
+      } catch {}
+      this.numbersStop = null;
+    };
+  }
+
+  stopNumbersStation(): void {
+    this.numbersStop?.();
+    this.numbersStop = null;
+  }
+
+  /** Awkward Silence Crickets: soft amplitude-modulated chirps (stops immediately on speech) */
+  startCrickets(): void {
+    if (this.cricketsStop || !this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx || ctx.state !== 'running') return;
+    let stopped = false;
+    let timer: number | null = null;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.linearRampToValueAtTime(0.036, ctx.currentTime + 1.4);
+    master.connect(this.analyser!);
+
+    const chirp = () => {
+      if (stopped || !this.enabled || ctx.state !== 'running') return;
+      const t = ctx.currentTime;
+      for (let i = 0; i < 3; i++) {
+        try {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(4120 + i * 90, t + i * 0.09);
+          g.gain.setValueAtTime(0.0001, t + i * 0.09);
+          g.gain.linearRampToValueAtTime(0.6, t + i * 0.09 + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.09 + 0.06);
+          osc.connect(g);
+          g.connect(master);
+          osc.start(t + i * 0.09);
+          osc.stop(t + i * 0.09 + 0.07);
+        } catch {}
+      }
+      timer = window.setTimeout(chirp, 1150 + Math.random() * 650);
+    };
+    chirp();
+
+    this.cricketsStop = () => {
+      if (stopped) return;
+      stopped = true;
+      if (timer !== null) window.clearTimeout(timer);
+      try {
+        master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.06);
+        window.setTimeout(() => {
+          try {
+            master.disconnect();
+          } catch {}
+        }, 200);
+      } catch {}
+      this.cricketsStop = null;
+    };
+  }
+
+  stopCrickets(): void {
+    this.cricketsStop?.();
+    this.cricketsStop = null;
+  }
+
+  /** Winter Frequency (1225) & Soundboard pad: crisp synthesized sleigh-bell / celesta chime */
+  playWinterChime(): void {
+    if (!this.enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (needsAudioResume(ctx.state)) void ctx.resume().catch(() => {});
+    const t = ctx.currentTime + 0.01;
+    // Sparkling Cmaj9 / bell-overtone arpeggio + soft high shimmer
+    const notes: Array<[number, number, number, number]> = [
+      [0.0, 1046.5, 0.095, 0.9],   // C6
+      [0.1, 1318.51, 0.085, 0.95], // E6
+      [0.2, 1567.98, 0.09, 1.0],   // G6
+      [0.32, 1975.53, 0.075, 1.05],// B6
+      [0.44, 2093.0, 0.085, 1.15], // C7
+    ];
+    for (const [offset, freq, gainPeak, dur] of notes) {
+      try {
+        const osc = ctx.createOscillator();
+        const bell = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t + offset);
+        bell.type = 'triangle';
+        bell.frequency.setValueAtTime(freq * 2.003, t + offset);
+        const bellGain = ctx.createGain();
+        bellGain.gain.setValueAtTime(0.18, t + offset);
+
+        g.gain.setValueAtTime(0.0001, t + offset);
+        g.gain.linearRampToValueAtTime(gainPeak, t + offset + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + offset + dur);
+
+        osc.connect(g);
+        bell.connect(bellGain);
+        bellGain.connect(g);
+        g.connect(this.analyser!);
+        osc.start(t + offset);
+        bell.start(t + offset);
+        osc.stop(t + offset + dur + 0.04);
+        bell.stop(t + offset + dur + 0.04);
+      } catch {}
+    }
+    // Delicate sleigh-bell sparkle burst (highpass noise shimmer)
+    try {
+      const len = Math.round(ctx.sampleRate * 0.5);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(7200, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.022, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      g.gain.setValueAtTime(0.0001, t + 0.22);
+      g.gain.linearRampToValueAtTime(0.02, t + 0.24);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(this.analyser!);
+      src.start(t);
+      src.stop(t + 0.48);
     } catch {}
   }
 }

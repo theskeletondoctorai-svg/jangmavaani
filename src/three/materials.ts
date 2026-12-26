@@ -100,7 +100,7 @@ export function createTransceiverMaterials(): TransceiverMaterials {
   });
 
   const dialPolished = new THREE.MeshPhysicalMaterial({
-    color: '#D4A359',
+    color: '#38BDF8',
     metalness: 1,
     roughness: 0.07,
     clearcoat: 0.65,
@@ -119,7 +119,7 @@ export function createTransceiverMaterials(): TransceiverMaterials {
 
   // Heat-tinted iridescent steel + copper core
   const core = new THREE.MeshPhysicalMaterial({
-    color: '#D48A45',
+    color: '#0EA5E9',
     metalness: 1,
     roughness: 0.24,
     anisotropy: 0.8,
@@ -131,18 +131,18 @@ export function createTransceiverMaterials(): TransceiverMaterials {
   });
 
   const pipSatin = new THREE.MeshPhysicalMaterial({
-    color: '#D4A359',
+    color: '#38BDF8',
     metalness: 1,
     roughness: 0.18,
-    emissive: '#3B2606',
+    emissive: '#072235',
     emissiveIntensity: 0.4,
   });
 
   const pipPolished = new THREE.MeshPhysicalMaterial({
-    color: '#E6BC75',
+    color: '#7DD3FC',
     metalness: 1,
     roughness: 0.05,
-    emissive: '#D4A359',
+    emissive: '#38BDF8',
     emissiveIntensity: 0.55,
   });
 
@@ -163,15 +163,15 @@ export function createTransceiverMaterials(): TransceiverMaterials {
   });
 
   const blueprintLine = new THREE.LineBasicMaterial({
-    color: '#38BDF8',
+    color: '#A1A1AA',
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.72,
   });
 
   const blueprintGlassLine = new THREE.LineBasicMaterial({
-    color: '#D4A359',
+    color: '#38BDF8',
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.85,
   });
 
   return {

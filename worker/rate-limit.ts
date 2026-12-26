@@ -78,6 +78,35 @@ export class RateLimiterDO extends DurableObject {
       } satisfies RateCheckResult);
     }
 
+    // Lightweight daily global cap (UTC YYYY-MM-DD key, single storage integer write)
+    if (url.pathname === '/daily' && request.method === 'POST') {
+      const limit = Math.max(1, Math.min(50_000, Number(url.searchParams.get('limit') ?? 2000)));
+      const dayKey = new Date(now).toISOString().slice(0, 10);
+      const stored = (await this.ctx.storage.get<{ day: string; count: number }>('daily')) ?? {
+        day: dayKey,
+        count: 0,
+      };
+      const count = stored.day === dayKey ? stored.count : 0;
+      if (count >= limit) {
+        const tomorrow = Date.UTC(
+          new Date(now).getUTCFullYear(),
+          new Date(now).getUTCMonth(),
+          new Date(now).getUTCDate() + 1
+        );
+        return Response.json({
+          blocked: true,
+          remaining: 0,
+          retryAfterSec: Math.max(1, Math.ceil((tomorrow - now) / 1000)),
+        } satisfies RateCheckResult);
+      }
+      await this.ctx.storage.put('daily', { day: dayKey, count: count + 1 });
+      return Response.json({
+        blocked: false,
+        remaining: Math.max(0, limit - (count + 1)),
+        retryAfterSec: 0,
+      } satisfies RateCheckResult);
+    }
+
     return new Response('Not found', { status: 404 });
   }
 

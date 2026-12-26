@@ -1,29 +1,12 @@
-/* Lazy-loaded ASH Companion Studio · Spatial Precision Instrument */
+/* Lazy-loaded ASH Companion Studio · Free-Floating Draggable Panel */
 #ashDialog {
-  margin: auto;
-  width: min(680px, calc(100vw - 24px));
-  max-width: calc(100vw - 24px);
-  max-height: 92dvh;
-  padding: 20px;
-  border-radius: 16px;
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.12), transparent 52%),
-    linear-gradient(160deg, rgba(14, 19, 27, 0.96), #06080b 75%);
-  backdrop-filter: blur(20px) saturate(145%);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
-  border: 1px solid rgba(56, 189, 248, 0.22);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 28px 70px rgba(0, 0, 0, 0.78);
+  background: var(--glass-bg);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--machined-edge), 0 26px 64px rgba(0, 0, 0, 0.78);
   color: var(--ink);
-  overflow-x: hidden;
-  overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-#ashDialog::backdrop {
-  background: rgba(4, 6, 9, 0.76);
-  backdrop-filter: blur(7px);
 }
 
 .ash-head {
@@ -68,15 +51,15 @@
   letter-spacing: 0.08em;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.34);
-  background: rgba(56, 189, 248, 0.12);
-  color: #38bdf8;
+  border: 1px solid var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .ash-pill.is-mint {
-  border-color: rgba(0, 240, 160, 0.4);
-  background: rgba(0, 240, 160, 0.12);
-  color: #00f0a0;
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent-2);
 }
 
 .ash-title {
@@ -113,9 +96,9 @@
 }
 
 .ash-voice-toggle[aria-pressed='true'] {
-  border-color: rgba(0, 240, 160, 0.42);
-  background: rgba(0, 240, 160, 0.12);
-  color: #00f0a0;
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .ash-telemetry {
@@ -136,7 +119,7 @@
 }
 
 .ash-timer-badge {
-  color: #d4a359;
+  color: #38BDF8;
   font-weight: 600;
 }
 
@@ -179,9 +162,9 @@
 }
 
 .ash-tone-btn[aria-pressed='true'] {
-  border-color: #38bdf8;
+  border-color: #38BDF8;
   background: rgba(56, 189, 248, 0.14);
-  color: #38bdf8;
+  color: #38BDF8;
 }
 
 .ash-quick-row {
@@ -205,7 +188,7 @@
 
 .ash-chip:hover,
 .ash-chip:focus-visible {
-  border-color: #38bdf8;
+  border-color: #38BDF8;
   color: var(--ink);
   background: rgba(56, 189, 248, 0.12);
 }
@@ -236,15 +219,15 @@
 
 .ash-msg.is-user {
   align-self: flex-end;
-  background: rgba(212, 163, 89, 0.14);
-  border: 1px solid rgba(212, 163, 89, 0.32);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-strong);
   color: var(--ink);
 }
 
 .ash-msg.is-ash {
   align-self: flex-start;
-  background: rgba(16, 24, 34, 0.92);
-  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
   color: var(--ink);
 }
 
@@ -254,11 +237,11 @@
   font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
   font-size: 10px;
   letter-spacing: 0.06em;
-  color: #38bdf8;
+  color: var(--accent);
 }
 
 .ash-msg.is-user .ash-msg-meta {
-  color: #d4a359;
+  color: var(--accent-2);
 }
 
 .ash-msg-actions {
@@ -272,9 +255,9 @@
   min-height: 36px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid rgba(0, 240, 160, 0.34);
-  background: rgba(0, 240, 160, 0.1);
-  color: #00f0a0;
+  border: 1px solid var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
   font-size: 11px;
   cursor: pointer;
@@ -288,21 +271,23 @@
 }
 
 .ash-mic-btn {
-  min-width: 48px;
-  min-height: 48px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 12px;
-  border: 1px solid rgba(56, 189, 248, 0.36);
-  background: rgba(56, 189, 248, 0.12);
-  color: #38bdf8;
+  border: 1px solid var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
   display: grid;
   place-items: center;
   cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .ash-mic-btn[aria-pressed='true'] {
-  border-color: #00f0a0;
-  background: rgba(0, 240, 160, 0.2);
-  color: #00f0a0;
+  border-color: var(--accent-2);
+  background: var(--accent-soft);
+  color: var(--accent-2);
 }
 
 .ash-compose input {
@@ -316,24 +301,14 @@
 }
 
 @media (max-width: 640px) {
-  #ashDialog[open] {
-    width: calc(100vw - 16px);
-    max-width: calc(100vw - 16px);
-    height: calc(100dvh - 16px);
-    max-height: calc(100dvh - 16px);
-    padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
   .ash-feed {
     flex: 1 1 auto;
     min-height: 110px;
     max-height: none;
   }
   .ash-orb-canvas {
-    width: 50px;
-    height: 50px;
+    width: 38px;
+    height: 38px;
   }
   .ash-compose {
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -344,4 +319,22 @@
   .ash-chip {
     transition: none !important;
   }
+}
+
+.ash-executed,
+.chat-item.ash-room-message header .ash-room-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid rgb(56 189 248 / 45%);
+  border-radius: 6px;
+  background: #05070A;
+  color: #38BDF8;
+  font: 600 11px/1.45 'JetBrains Mono Variable', monospace;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.chat-item.ash-room-message .bubble {
+  border-inline-start: 2px solid #38BDF8;
+  background: rgb(56 189 248 / 8%);
 }

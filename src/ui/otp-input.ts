@@ -17,6 +17,8 @@ export interface OtpController {
 export function createOtpInput(
   container: HTMLElement,
   opts: {
+    // In dial challenges the single editable slot has its own local input handler.
+    dialOnly?: boolean;
     onChange?: (code: string) => void;
     onComplete?: (code: string) => void;
   }
@@ -71,7 +73,7 @@ export function createOtpInput(
     emit(triggerComplete);
   };
 
-  inputs.forEach((inp, idx) => {
+  if (!opts.dialOnly) inputs.forEach((inp, idx) => {
     inp.addEventListener('focus', () => {
       container.classList.remove('has-error');
       inp.select();

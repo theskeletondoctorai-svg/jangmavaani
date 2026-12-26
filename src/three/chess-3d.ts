@@ -57,7 +57,7 @@ function createCoordinateTexture(label: string, colorHex: string): THREE.CanvasT
   if (ctx) {
     ctx.clearRect(0, 0, 64, 64);
     ctx.fillStyle = colorHex;
-    ctx.font = '600 28px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = '600 28px "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, 32, 32);
@@ -382,13 +382,13 @@ export class Chess3DArena {
       side: THREE.DoubleSide,
     });
     this.captureMat = new THREE.MeshBasicMaterial({
-      color: 0xef4444,
+      color: 0x00f0a0,
       transparent: true,
       opacity: 0.92,
       side: THREE.DoubleSide,
     });
     this.checkMat = new THREE.MeshBasicMaterial({
-      color: 0xef4444,
+      color: 0xe5484d,
       transparent: true,
       opacity: 0.94,
       side: THREE.DoubleSide,

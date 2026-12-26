@@ -15,7 +15,7 @@ export function sonar(x = innerWidth / 2, y = innerHeight / 2, linked = false) {
   const start = performance.now(),
     simple = lightMode(),
     range = Math.hypot(Math.max(x, w - x), Math.max(y, h - y));
-  const rgb = linked ? '0,240,160' : '56,189,248';
+  const rgb = linked ? '52,211,153' : '56, 189, 248';
   canvas.dataset.signal = linked ? 'connected' : 'ping';
   const draw = (now: number) => {
     const p = Math.max(0, Math.min(1, (now - start) / (simple ? 170 : 680))),

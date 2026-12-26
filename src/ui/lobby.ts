@@ -12,6 +12,8 @@ import { transition } from './preferences';
 import { setPortalState } from './motion';
 import { createOtpInput, type OtpController } from './otp-input';
 import type { RoomUI } from './room';
+import { parseHuntPrefix } from '../config/digitHunt';
+import { DigitHunt } from './digit-hunt';
 
 const RECENT_KEY = 'jv.recentRooms';
 
@@ -40,6 +42,7 @@ export class LobbyUI {
   private lobbyShareCode = document.getElementById('lobbyShareCode')!;
 
   private otp: OtpController;
+  readonly hunt: DigitHunt | null;
   private cooldownTimer: number | null = null;
   testAnalyser: AnalyserNode | null = null;
   private testPending = false;
@@ -61,7 +64,9 @@ export class LobbyUI {
     this.onEnterRoom = onEnterRoom;
 
     const otpContainer = document.getElementById('otpGroup')!;
+    const prefix = parseHuntPrefix(window.location.search);
     this.otp = createOtpInput(otpContainer, {
+      dialOnly: Boolean(prefix),
       onChange: (code) => {
         if (code !== this.lobbyShareCode.textContent)
           this.lobbyShareBar.classList.add('hidden');
@@ -91,6 +96,7 @@ export class LobbyUI {
       },
     });
 
+    this.hunt = prefix ? new DigitHunt(prefix, this.otp) : null;
     this.restoreSavedSettings();
     this.wireEvents();
     this.renderRecentRooms();
@@ -152,7 +158,7 @@ export class LobbyUI {
 
     document.getElementById('joinForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      void this.joinRoom(this.otp.getCode());
+      if (!this.hunt) void this.joinRoom(this.otp.getCode());
     });
 
     this.createBtn?.addEventListener('click', () => {
@@ -217,8 +223,8 @@ export class LobbyUI {
         if (navigator.share) {
           try {
             await navigator.share({
-              title: 'Join my Jangamavani room',
-              text: `Join room ${code} on Jangamavani`,
+              title: 'Join my Jangamavaani room',
+              text: `Join room ${code} on Jangamavaani`,
               url,
             });
             return;
@@ -271,7 +277,18 @@ export class LobbyUI {
     // Device & Quality Settings
     document
       .getElementById('refreshDevices')
-      ?.addEventListener('click', () => void this.enumerateDevices());
+      ?.addEventListener('click', () => void this.enumerateDevices(true));
+    if (navigator.mediaDevices) {
+      const handleDeviceChange = () => {
+        void this.enumerateDevices(false);
+        void this.rtc.refreshVideoInputs().then(() => this.syncPreview());
+      };
+      if (typeof navigator.mediaDevices.addEventListener === 'function') {
+        navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
+      } else {
+        navigator.mediaDevices.ondevicechange = handleDeviceChange;
+      }
+    }
     document
       .getElementById('micTestQuick')
       ?.addEventListener('click', () => void this.toggleMicTest());
@@ -311,6 +328,17 @@ export class LobbyUI {
         );
       } catch {}
     });
+    const customCodesBox = document.getElementById('allowCustomCodes') as HTMLInputElement | null;
+    if (customCodesBox) {
+      try {
+        customCodesBox.checked = localStorage.getItem('jv.allowCustomCodes') !== 'off';
+      } catch {}
+      customCodesBox.addEventListener('change', () => {
+        try {
+          localStorage.setItem('jv.allowCustomCodes', customCodesBox.checked ? 'on' : 'off');
+        } catch {}
+      });
+    }
     document
       .getElementById('audioOnly')
       ?.addEventListener('click', async () => {
@@ -363,8 +391,16 @@ export class LobbyUI {
     if (!this.busy) this.otp.tune(slot, digit);
   }
 
+  private canStartRoomAction(): boolean {
+    if (this.hunt) {
+      this.onToast('Use Back to studio to start or join a room.');
+      return false;
+    }
+    return !this.busy && !this.rtc.joined && !this.rtc.joining;
+  }
+
   async generateCode(): Promise<void> {
-    if (this.busy || this.rtc.joined || this.rtc.joining) return;
+    if (!this.canStartRoomAction()) return;
     this.setBusy(true, 'Generating…');
     try {
       const created = await createFourDigitRoom();
@@ -390,17 +426,18 @@ export class LobbyUI {
   }
 
   async createAndEnterRoom(): Promise<void> {
-    if (this.busy || this.rtc.joined || this.rtc.joining) return;
+    if (!this.canStartRoomAction()) return;
     const name = this.getOrPromptName();
     if (!name) return;
 
     this.setBusy(true, 'Allocating 4-digit room…');
     try {
-      await synth.unlock();
+      this.rtc.resumeAudioContext();
+      void synth.unlock().catch(() => {});
       const created = await createFourDigitRoom();
       this.otp.setCode(created.code, false);
       this.showLobbySharePreview(created.code);
-      await this.connectToVerifiedRoom(created.code, name);
+      await this.connectToVerifiedRoom(created.code, name, created.ticket);
     } catch (e) {
       synth.error();
       this.setBusy(false);
@@ -412,7 +449,7 @@ export class LobbyUI {
   }
 
   async joinRoom(codeInput: string): Promise<void> {
-    if (this.busy || this.rtc.joined || this.rtc.joining) return;
+    if (!this.canStartRoomAction()) return;
     const code = codeInput.replace(/\D/g, '');
     if (code === '2026') {
       this.otp.clear();
@@ -437,9 +474,10 @@ export class LobbyUI {
 
     this.setBusy(true, `Checking room ${code}…`);
     try {
-      await synth.unlock();
+      this.rtc.resumeAudioContext();
+      void synth.unlock().catch(() => {});
       const verified = await verifyFourDigitRoom(code);
-      await this.connectToVerifiedRoom(verified.code, name);
+      await this.connectToVerifiedRoom(verified.code, name, verified.ticket);
     } catch (e) {
       this.setBusy(false);
       this.otp.setError(true);
@@ -457,13 +495,14 @@ export class LobbyUI {
 
   private async connectToVerifiedRoom(
     code: string,
-    name: string
+    name: string,
+    ticket?: string
   ): Promise<void> {
     try {
       localStorage.setItem('jv.name', name);
     } catch {}
     this.showStatus(`Connecting to room ${code}…`, 'info');
-    await this.rtc.connectRoom(code, name);
+    await this.rtc.connectRoom(code, name, ticket);
     this.saveRecentRoom(code);
     this.setBusy(false);
     this.showStatus('');
@@ -625,33 +664,47 @@ export class LobbyUI {
     }
   }
 
-  private async enumerateDevices(): Promise<void> {
+  private async enumerateDevices(requestPermission = false): Promise<void> {
     try {
       if (!navigator.mediaDevices) return;
-      if (!this.rtc.micTrack && !this.rtc.camTrack) {
+      if (requestPermission && !this.rtc.micTrack && !this.rtc.camTrack) {
         const tmp = await navigator.mediaDevices.getUserMedia({ audio: true });
         tmp.getTracks().forEach((t) => t.stop());
       }
       const devs = await navigator.mediaDevices.enumerateDevices();
-      const micSel = document.getElementById('micDevice') as HTMLSelectElement;
-      const camSel = document.getElementById('camDevice') as HTMLSelectElement;
+      const micSel = document.getElementById('micDevice') as HTMLSelectElement | null;
+      const camSel = document.getElementById('camDevice') as HTMLSelectElement | null;
+      if (!micSel || !camSel) return;
+      const audioInputs = devs.filter((d) => d.kind === 'audioinput');
+      const videoInputs = devs.filter((d) => d.kind === 'videoinput');
       micSel.replaceChildren(new Option('System default', ''));
       camSel.replaceChildren(new Option('System default', ''));
-      devs
-        .filter((d) => d.kind === 'audioinput')
-        .forEach((d, i) =>
-          micSel.add(new Option(d.label || `Microphone ${i + 1}`, d.deviceId))
-        );
-      devs
-        .filter((d) => d.kind === 'videoinput')
-        .forEach((d, i) =>
-          camSel.add(new Option(d.label || `Camera ${i + 1}`, d.deviceId))
-        );
+      audioInputs.forEach((d, i) =>
+        micSel.add(new Option(d.label || `Microphone ${i + 1}`, d.deviceId))
+      );
+      videoInputs.forEach((d, i) =>
+        camSel.add(new Option(d.label || `Camera ${i + 1}`, d.deviceId))
+      );
+      // Clear stale saved device IDs immediately if absent from enumerated concrete IDs
+      if (
+        this.rtc.micDevice &&
+        audioInputs.some((d) => Boolean(d.deviceId)) &&
+        !audioInputs.some((d) => d.deviceId === this.rtc.micDevice)
+      ) {
+        this.rtc.micDevice = '';
+      }
+      if (
+        this.rtc.camDevice &&
+        videoInputs.some((d) => Boolean(d.deviceId)) &&
+        !videoInputs.some((d) => d.deviceId === this.rtc.camDevice)
+      ) {
+        this.rtc.camDevice = '';
+      }
       micSel.value = this.rtc.micDevice;
       camSel.value = this.rtc.camDevice;
     } catch {
-      document.getElementById('micTestStatus')!.textContent =
-        'Allow microphone access to list devices.';
+      const status = document.getElementById('micTestStatus');
+      if (status) status.textContent = 'Allow microphone access to list devices.';
     }
   }
 

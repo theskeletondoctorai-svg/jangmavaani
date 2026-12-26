@@ -15,12 +15,14 @@ android {
 
   signingConfigs {
     create("release") {
-      val ks = file("jangamavaani-release.jks")
-      if (ks.exists()) {
-        storeFile = ks
-        storePassword = System.getenv("JV_KS_PASS") ?: "jangamavaani2026"
-        keyAlias = "jangamavaani"
-        keyPassword = System.getenv("JV_KS_PASS") ?: "jangamavaani2026"
+      // Keep release credentials outside the project. Unsigned builds need no secrets.
+      val path = System.getenv("JV_KS_PATH")
+      if (!path.isNullOrBlank()) {
+        storeFile = file(path)
+        require(storeFile!!.isFile) { "JV_KS_PATH does not point to a keystore" }
+        storePassword = requireNotNull(System.getenv("JV_KS_PASS"))
+        keyAlias = requireNotNull(System.getenv("JV_KEY_ALIAS"))
+        keyPassword = System.getenv("JV_KEY_PASS") ?: storePassword
       }
     }
   }

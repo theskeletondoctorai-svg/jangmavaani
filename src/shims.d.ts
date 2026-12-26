@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 declare module 'qrcode-generator' {
   type ErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H';
   interface QRCode {

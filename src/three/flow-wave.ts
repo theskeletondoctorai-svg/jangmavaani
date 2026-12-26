@@ -4,22 +4,22 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
-// Flow Wave harmonized with Jangamavaani Obsidian / Optical Ice Cyan / Signal Mint palette
-const BG_COLOR = '#06080B';
+// Flow Wave harmonized with Obsidian Cyan (#05070A / #38BDF8 / #00F0A0)
+const BG_COLOR = '#05070A';
 const FLAME_COLOR = '#38BDF8';
 const FLAME_COLOR_2 = '#00F0A0';
-const FLAME_AMT = 0.16;
+const FLAME_AMT = 0.12;
 const ATMO_COLOR = '#7DD3FC';
-const ATMO_COUNT_DESKTOP = 300;
-const ATMO_COUNT_MOBILE = 150;
-const ATMO_SIZE = 24;
-const ATMO_SPEED = 1.0;
-const COLOR_LOW = '#0B1724';
+const ATMO_COUNT_DESKTOP = 260;
+const ATMO_COUNT_MOBILE = 120;
+const ATMO_SIZE = 22;
+const ATMO_SPEED = 0.85;
+const COLOR_LOW = '#09111B';
 const COLOR_HIGH = '#38BDF8';
 const COLOR_MINT = '#00F0A0';
-const OPACITY = 0.26;
-const POINT_SIZE = 5.5;
-const BRIGHTNESS = 0.45;
+const OPACITY = 0.24;
+const POINT_SIZE = 5.2;
+const BRIGHTNESS = 0.42;
 const WAVE_HEIGHT = 3;
 const FLOW = 1;
 const TILT = 0;
@@ -144,7 +144,7 @@ export function createFlowWave(canvas: HTMLCanvasElement): FlowWaveController | 
   try {
     enabled = localStorage.getItem('jv.flowWave') !== 'off';
   } catch {}
-  if (lowPower) enabled = false;
+  if (lowPower) return null;
 
   const isMobile = window.innerWidth < 768;
   let renderer: THREE.WebGLRenderer;
@@ -458,12 +458,17 @@ export function createFlowWave(canvas: HTMLCanvasElement): FlowWaveController | 
     composer.render();
   };
 
-  const loop = () => {
+  // Bound full-screen bloom cost on high-refresh displays and software WebGL.
+  let lastFrame = -Infinity;
+  const loop = (now: number) => {
     if (disposed || paused || !enabled || document.hidden) {
       rafId = 0;
       return;
     }
-    drawFrame();
+    if (now - lastFrame >= 32) {
+      lastFrame = now;
+      drawFrame();
+    }
     rafId = window.requestAnimationFrame(loop);
   };
 

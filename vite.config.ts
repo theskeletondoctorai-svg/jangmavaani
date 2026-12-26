@@ -1,9 +1,31 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { visualizer } from 'rollup-plugin-visualizer';
 
+// Both Vite servers forward relative API calls and WebSocket upgrades to local Wrangler.
+// Preserve the browser Host/Origin, including an HTTPS preview's public hostname.
+const apiProxy = { '/api': { target: process.env.JV_WORKER_ORIGIN || 'http://127.0.0.1:8787', ws: true } };
+
 export default defineConfig(({ mode }) => ({
+  server: { proxy: apiProxy },
+  preview: { proxy: apiProxy },
   plugins: [
+    {
+      name: 'standalone-fonts',
+      apply: 'build',
+      enforce: 'post',
+      generateBundle(_, bundle) {
+        // Public SEO pages bypass Vite's HTML transform. Share the main entry's font CSS.
+        const css = Object.keys(bundle).find((file) => /^assets\/fonts-[\w-]+\.css$/.test(file));
+        if (!css) this.error('Missing bundled font stylesheet');
+        for (const page of ['ash', 'chess', 'german', 'rooms']) {
+          const fileName = page + '/index.html';
+          const html = readFileSync('public/' + fileName, 'utf8');
+          this.emitFile({ type: 'asset', fileName, source: html.replace('/src/styles/fonts.css', '/' + css) });
+        }
+      },
+    },
     tailwindcss(),
     {
       name: 'studio-vendor-palette',
@@ -36,6 +58,7 @@ export default defineConfig(({ mode }) => ({
     assetsInlineLimit: 0,
     sourcemap: false,
     rollupOptions: {
+      input: { index: 'index.html', fonts: 'src/styles/fonts.css' },
       output: {
         manualChunks: {
           three: ['three'],

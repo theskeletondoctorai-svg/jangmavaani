@@ -81,6 +81,7 @@ export class ActivitiesHubController {
   private chatLog: HTMLElement;
   private onOpenBoard: (banner?: string) => void;
   private onToast: (msg: string) => void;
+  private onLaunchArena?: (mode: 'trivia' | 'impostor' | 'draw') => void;
 
   private dialog = document.getElementById('activitiesDialog') as HTMLDialogElement;
   private errEl = document.getElementById('activityError')!;
@@ -125,16 +126,23 @@ export class ActivitiesHubController {
     rtc: RoomRtcEngine,
     chatLog: HTMLElement,
     onOpenBoard: (banner?: string) => void,
-    onToast: (msg: string) => void
+    onToast: (msg: string) => void,
+    onLaunchArena?: (mode: 'trivia' | 'impostor' | 'draw') => void
   ) {
     this.rtc = rtc;
     this.chatLog = chatLog;
     this.onOpenBoard = onOpenBoard;
     this.onToast = onToast;
+    this.onLaunchArena = onLaunchArena;
     this.wireUi();
   }
 
   open(tab?: ActivityHubTab): void {
+    if ((tab === 'draw' || tab === 'impostor' || tab === 'trivia') && this.onLaunchArena) {
+      if (this.dialog.open) this.dialog.close();
+      this.onLaunchArena(tab);
+      return;
+    }
     if (tab) this.setTab(tab);
     this.renderImpostorPanel();
     this.renderDrawPanel();
@@ -169,7 +177,13 @@ export class ActivitiesHubController {
     this.dialog.querySelectorAll<HTMLButtonElement>('[data-act-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         synth.tap();
-        this.setTab(btn.dataset.actTab as ActivityHubTab);
+        const t = btn.dataset.actTab as ActivityHubTab;
+        if ((t === 'draw' || t === 'impostor' || t === 'trivia') && this.onLaunchArena) {
+          if (this.dialog.open) this.dialog.close();
+          this.onLaunchArena(t);
+          return;
+        }
+        this.setTab(t);
       });
     });
 
@@ -177,6 +191,11 @@ export class ActivitiesHubController {
     document.getElementById('dgStartParty')?.addEventListener('click', () => {
       synth.tap();
       if (!this.rtc.joined) return;
+      if (this.onLaunchArena) {
+        this.dialog.close();
+        this.onLaunchArena('draw');
+        return;
+      }
       this.rtc.sendWs({ type: 'activity:drawguess', action: 'start', deck: 'party' });
       this.dialog.close();
     });
@@ -194,6 +213,11 @@ export class ActivitiesHubController {
     // 2. Impostor
     document.getElementById('impStartBtn')?.addEventListener('click', () => {
       synth.tap();
+      if (this.onLaunchArena) {
+        this.dialog.close();
+        this.onLaunchArena('impostor');
+        return;
+      }
       const cat = (document.getElementById('impCategory') as HTMLSelectElement | null)?.value ?? '';
       this.rtc.sendWs({ type: 'activity:impostor', action: 'start', category: cat });
     });
@@ -201,6 +225,11 @@ export class ActivitiesHubController {
     // 3. Speed Trivia
     document.getElementById('triviaStartBtn')?.addEventListener('click', () => {
       synth.tap();
+      if (this.onLaunchArena) {
+        this.dialog.close();
+        this.onLaunchArena('trivia');
+        return;
+      }
       this.startTriviaMatch();
     });
 
@@ -280,6 +309,7 @@ export class ActivitiesHubController {
       this.drawGuess = packet.state as DrawGuessClientView;
       this.renderDrawChatCard();
       this.renderDrawPanel();
+      if (this.onLaunchArena) return true;
 
       const bannerText =
         this.drawGuess.status === 'active' && this.drawGuess.secretWord
@@ -595,6 +625,7 @@ export class ActivitiesHubController {
 
     if (p.action === 'next' && typeof p.qIndex === 'number') {
       const m = this.triviaMatch;
+      if (fromPeer !== m.hostPeerId || p.qIndex !== m.qIndex + 1 || m.finished) return;
       m.qIndex = p.qIndex;
       m.answered.clear();
       m.startedAt = Date.now();
@@ -776,7 +807,7 @@ export class ActivitiesHubController {
   }
 
   private runWheelSpin(by: string, p: WheelPayload): void {
-    if (!Array.isArray(p.slices) || p.slices.length < 2) return;
+    if (this.wheelSpinning || !Array.isArray(p.slices) || p.slices.length < 2) return;
     this.wheelSlices = p.slices;
     this.renderWheelSlices();
     const n = p.slices.length;
@@ -866,7 +897,7 @@ export class ActivitiesHubController {
 
   private handlePollPayload(fromPeer: string, fromName: string, p: RoomPollPayload): void {
     let existing = this.polls.get(p.id);
-    if (existing && p.revision <= existing.revision) return;
+    if (existing && (existing.ownerPeerId !== fromPeer || p.revision <= existing.revision)) return;
     if (!existing) {
       const cleanOpts = Array.isArray(p.options) ? p.options.slice(0, 4).map((o) => String(o).slice(0, 70)) : [];
       existing = {
@@ -922,7 +953,7 @@ export class ActivitiesHubController {
     row.replaceChildren();
     const tag = document.createElement('small');
     tag.className = 'eyebrow';
-    tag.textContent = poll.anonymous ? 'ANONYMOUS POLL · SECRET' : 'ROOM POLL';
+    tag.textContent = poll.anonymous ? 'POLL · ONLY THE HOST SEES INDIVIDUAL VOTES' : 'ROOM POLL';
     const title = document.createElement('b');
     title.className = 'activity-title';
     title.textContent = poll.question;

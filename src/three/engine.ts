@@ -26,7 +26,7 @@ export interface CalloutDomRefs {
   svg: SVGSVGElement;
 }
 
-export class JangamavaniThreeEngine {
+export class JangamavaaniThreeEngine {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
@@ -267,7 +267,7 @@ export class JangamavaniThreeEngine {
     const haloGeo = new THREE.TorusGeometry(16.6, 0.12, 12, 84);
     haloGeo.rotateX(Math.PI / 2);
     const haloMat = new THREE.MeshBasicMaterial({
-      color: '#D4A359',
+      color: '#38BDF8',
       transparent: true,
       opacity: 0.24,
       blending: THREE.AdditiveBlending,
@@ -420,16 +420,18 @@ export class JangamavaniThreeEngine {
   setPalette(themeId: string): void {
     if (!this.materials) return;
     const map: Record<string, { chassis: string; dial: string; bevel: string; pip: string; core: string; line: string }> = {
-      obsidian: { chassis: '#1C2029', dial: '#A6A29C', bevel: '#D4A359', pip: '#D4A359', core: '#D48A45', line: '#38BDF8' },
-      noir: { chassis: '#182422', dial: '#A8A296', bevel: '#D4A359', pip: '#D4A359', core: '#D48A45', line: '#38BDF8' },
-      ocean: { chassis: '#16273F', dial: '#9FB4CB', bevel: '#38BDF8', pip: '#38BDF8', core: '#59A6D8', line: '#38BDF8' },
-      forest: { chassis: '#182B22', dial: '#A4B7AB', bevel: '#10B981', pip: '#10B981', core: '#68B48A', line: '#38BDF8' },
-      paper: { chassis: '#3E352B', dial: '#C8BCAB', bevel: '#B97B35', pip: '#8A561B', core: '#C57B42', line: '#38BDF8' },
-      blueprint: { chassis: '#14263B', dial: '#8DB4D4', bevel: '#38BDF8', pip: '#38BDF8', core: '#5AA8E0', line: '#38BDF8' },
+      'obsidian-cyan': { chassis: '#141B26', dial: '#A8B3C2', bevel: '#38BDF8', pip: '#38BDF8', core: '#00F0A0', line: '#38BDF8' },
+      'oled-stealth': { chassis: '#12151C', dial: '#CBD5E1', bevel: '#E2E8F0', pip: '#E2E8F0', core: '#38BDF8', line: '#E2E8F0' },
+      'midnight-cobalt': { chassis: '#131D33', dial: '#A8BDD8', bevel: '#3B82F6', pip: '#3B82F6', core: '#38BDF8', line: '#60A5FA' },
+      'void-emerald': { chassis: '#11221B', dial: '#A7C4B7', bevel: '#00F0A0', pip: '#00F0A0', core: '#2DD4BF', line: '#00F0A0' },
+      'abyssal-indigo': { chassis: '#18182E', dial: '#B4B9DC', bevel: '#818CF8', pip: '#818CF8', core: '#38BDF8', line: '#818CF8' },
+      'crt-phosphor': { chassis: '#07120B', dial: '#86EFAC', bevel: '#22C55E', pip: '#22C55E', core: '#4ADE80', line: '#22C55E' },
+      obsidian: { chassis: '#141B26', dial: '#A8B3C2', bevel: '#38BDF8', pip: '#38BDF8', core: '#00F0A0', line: '#38BDF8' },
     };
-    this.materials.setPalette(map[themeId] ?? map.obsidian);
+    const chosen = map[themeId] ?? map['obsidian-cyan'];
+    this.materials.setPalette(chosen);
     if (this.haloMat) {
-      this.haloMat.color.set((map[themeId] ?? map.obsidian).pip);
+      this.haloMat.color.set(chosen.pip);
     }
     if (this.reducedMotion || this.paused) {
       this.renderFrame(0.016, true);

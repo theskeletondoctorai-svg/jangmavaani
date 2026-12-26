@@ -3,12 +3,13 @@ import { buildStudioEnvironment } from './studio';
 import { sampleCues } from './cues';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export type Finish = 'titanium' | 'carbon' | 'gold';
+export type Finish = 'titanium' | 'carbon' | 'gold' | 'stealth-chrome';
 const tau = 2 * Math.PI;
 const finishes = {
   titanium: { face: '#abb7bf', side: '#849499', body: '#48555e', rough: 0.31 },
   carbon: { face: '#424d53', side: '#343e45', body: '#252b32', rough: 0.58 },
-  gold: { face: '#d4a359', side: '#b38a51', body: '#66523d', rough: 0.34 },
+  gold: { face: '#38BDF8', side: '#64748B', body: '#334155', rough: 0.34 },
+  'stealth-chrome': { face: '#cfd8e3', side: '#8a99ab', body: '#1d242d', rough: 0.16 },
 };
 
 function texture(
@@ -34,7 +35,7 @@ function annulus(scale: number, paint: (g: CanvasRenderingContext2D) => void) {
 
 function drawScale(g: CanvasRenderingContext2D) {
   g.textAlign = 'center';
-  g.font = 'bold 30px monospace';
+  g.font = 'bold 30px "JetBrains Mono Variable", monospace';
   for (let i = 0; i < 100; i++) {
     g.save();
     g.rotate((tau * i) / 100);
@@ -87,7 +88,7 @@ function drawLens(g: CanvasRenderingContext2D) {
     g.restore();
   }
   g.fillStyle = '#c1e0e8';
-  g.font = '23px monospace';
+  g.font = '23px "JetBrains Mono Variable", monospace';
   g.textAlign = 'center';
   g.fillText('J A N G A M A V A A N I', 0, -146);
   g.beginPath();
@@ -105,7 +106,7 @@ function drawLens(g: CanvasRenderingContext2D) {
   g.lineWidth = 6;
   g.stroke();
   g.shadowBlur = 0;
-  g.font = 'bold 30px monospace';
+  g.font = 'bold 30px "JetBrains Mono Variable", monospace';
   g.fillStyle = '#bdeefa';
   g.fillText('TX – 04', 0, 150);
   g.restore();
@@ -277,7 +278,7 @@ export class Instrument {
           material.map = carbonFlakes;
           material.metalness = 0.58;
         }
-        if (id === 'gold') material.specularColor.set('#ffdb9b');
+        if (id === 'gold') material.specularColor.set('#bce9ff');
       }
       this.finishMaterials.set(id as Finish, trio);
     }
@@ -507,6 +508,21 @@ export class Instrument {
   setBlueprint(on: boolean) {
     this.blueprint = on;
     this.setLens(null);
+  }
+  setPalette(themeId: string) {
+    const accents: Record<string, string> = {
+      'obsidian-cyan': '#38BDF8',
+      'oled-stealth': '#E2E8F0',
+      'midnight-cobalt': '#3B82F6',
+      'void-emerald': '#00F0A0',
+      'abyssal-indigo': '#818CF8',
+      'crt-phosphor': '#22C55E',
+    };
+    const hex = accents[themeId] ?? '#38BDF8';
+    this.ringMaterial.emissive.set(hex);
+    this.ringMaterial.color.set(hex);
+    this.wireMaterial.color.set(hex);
+    this.draw();
   }
   setLens(point: { x: number; y: number } | null) {
     const box = this.canvas.getBoundingClientRect(),

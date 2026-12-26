@@ -42,7 +42,7 @@ export function buildStudioEnvironment(renderer: THREE.WebGLRenderer): {
   // Tall vertical strip edge light (cool rim right)
   addPanel(2.4, 34, 7.0, [30, 4, 12], '#dcebff');
   // Secondary vertical strip light (warm brass rim back-left)
-  addPanel(2.0, 30, 5.2, [-26, -3, -22], '#ffdba6');
+  addPanel(2.0, 30, 5.2, [-26, -3, -22], '#bce9ff');
   // Subtle overhead fill card
   addPanel(16, 10, 1.3, [4, 28, -6], '#9fb8e8');
 

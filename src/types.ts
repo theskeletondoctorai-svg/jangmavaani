@@ -30,12 +30,23 @@ export interface RoomMember {
   pc: RTCPeerConnection | null;
   dc: RTCDataChannel | null;
   stream: MediaStream | null;
+  camStream?: MediaStream | null;
+  screenStream?: MediaStream | null;
+  audioStream?: MediaStream | null;
+  camStreamId?: string;
+  screenStreamId?: string;
+  remoteStreams?: Map<string, MediaStream>;
+  screenSender?: RTCRtpSender | null;
   analyser: AnalyserNode | null;
   audioSource: MediaStreamAudioSourceNode | null;
   makingOffer: boolean;
   ignoreOffer: boolean;
   isSettingRemoteAnswerPending: boolean;
   lastIceRestartAt: number;
+  connectingSince?: number;
+  failedSince?: number;
+  iceRestartAttempts?: number;
+  signalQueue?: Promise<void>;
   lastDataRate: number[];
   pendingCandidates?: RTCIceCandidateInit[];
 }

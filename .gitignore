@@ -12,3 +12,16 @@ compiled/
 promo-video/out/
 promo-video/node_modules/
 promo-video/.cache/
+promo-video/.cache17/
+promo-video/.pylibs/
+reels/output/
+reels/.tmp/
+
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+android/local.properties
+android/app/build/

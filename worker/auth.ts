@@ -14,7 +14,6 @@ const RESERVED_USERNAMES = new Set([
   'system',
   'ash',
   'jangamavaani',
-  'jangamavani',
   'root',
   'support',
   'moderator',

@@ -390,7 +390,7 @@ export function openBoard(rtc: RoomRtcEngine, options?: BlueprintBoardOptions): 
 
     if (cursorPos) {
       ctx.save();
-      ctx.strokeStyle = activeTool === 'eraser' ? '#EF4444' : 'rgba(56, 189, 248, 0.7)';
+      ctx.strokeStyle = activeTool === 'eraser' ? '#00F0A0' : 'rgba(56, 189, 248, 0.7)';
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.arc(cursorPos.x, cursorPos.y, activeTool === 'eraser' ? 12 : 4, 0, Math.PI * 2);

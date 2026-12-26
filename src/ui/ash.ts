@@ -12,7 +12,8 @@ import {
 } from '../audio/ash-voice';
 import type { RoomRtcEngine } from '../net/rtc';
 import { GERMAN_NOUNS, GERMAN_PHRASES } from '../data/german-deck';
-import { getStudioModules, subscribeStudioModules } from './modules';
+import { validatedActions, type AshAction } from '../ash-protocol';
+import { computePanelAnchor, makeDraggablePanelHandle } from './floating-ash';
 
 export interface AshBridge {
   rtc: RoomRtcEngine;
@@ -30,6 +31,9 @@ export interface AshBridge {
   openSoundboard: () => void;
   openInvite: () => void;
   openActivities: () => void;
+  setTheme: (theme: Extract<AshAction, { type: 'set_theme' }>['theme']) => string;
+  playMeme: (id: Extract<AshAction, { type: 'play_meme' }>['soundId']) => Promise<boolean>;
+  openGame: (mode: 'impostor' | 'trivia') => void;
   testMic: () => void;
   setFinish: (finish: 'titanium' | 'carbon' | 'gold') => void;
   onTimerTick?: (remainingText: string | null) => void;
@@ -57,20 +61,18 @@ export function buildAshGreeting(callsign: string, inRoom: boolean): string {
   const hr = new Date().getHours();
   const part = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   const name = callsign.trim() || 'Operator';
-  const germanOn = getStudioModules().german;
-  if (inRoom) {
-    return germanOn
-      ? `${part}, ${name}. ASH online inside room telemetry. Ask me for controls, timers, or German coaching.`
-      : `${part}, ${name}. ASH online inside room telemetry. Ask me for room controls, games, or timers.`;
-  }
-  return germanOn
-    ? `${part}, ${name}. ASH online. Signal Studio channels nominal — ready to launch a room or start Day 1 German.`
-    : `${part}, ${name}. ASH online. Signal Studio ready — launch a room, squad chat, or hangout game.`;
+  return inRoom
+    ? `${part}, ${name}. ASH here. Pick a game, cue the soundboard or set a timer.`
+    : `${part}, ${name}. ASH here. Ready to open a room or play 3D Chess?`;
+}
+
+function requestedLanguageLab(prompt: string): boolean {
+  return /\b(german|deutsch)\b/i.test(prompt);
 }
 
 export class AshController {
   private bridge: AshBridge;
-  private dialog: HTMLDialogElement;
+  private dialog: HTMLDivElement;
   private orbCanvas!: HTMLCanvasElement;
   private orbStateEl!: HTMLElement;
   private voiceBtn!: HTMLButtonElement;
@@ -81,6 +83,7 @@ export class AshController {
   private feedEl!: HTMLElement;
   private inputEl!: HTMLInputElement;
   private micBtn!: HTMLButtonElement;
+  private hasManualDrag = false;
 
   private orbState: OrbState = 'idle';
   private voiceEnabled = true;
@@ -98,47 +101,27 @@ export class AshController {
     this.voiceEnabled = readAshVoiceConfig().enabled;
     this.dialog = this.createDialog();
     document.body.appendChild(this.dialog);
+    const syncOrb = () => {
+      if (this.isExpanded() && !document.hidden) this.startOrbLoop();
+      else this.stopOrbLoop();
+    };
+    document.addEventListener('visibilitychange', syncOrb);
+    window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', syncOrb);
+    window.addEventListener('janga:peer-count', syncOrb);
 
     const welcome = initialGreeting ?? buildAshGreeting(this.bridge.getCallsign(), this.bridge.rtc.joined);
     this.appendMessage('ash', welcome);
     this.syncTelemetry();
-    this.populateVoices();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.addEventListener?.('voiceschanged', () => this.populateVoices());
-    }
-    subscribeStudioModules(() => this.syncModuleUi());
-  }
-
-  private syncModuleUi(): void {
-    const germanOn = getStudioModules().german;
-    const sub = this.dialog.querySelector('.ash-sub');
-    if (sub) {
-      sub.textContent = germanOn
-        ? 'HYBRID EDGE AI · VOICE · ROOMS · DEUTSCH'
-        : 'HYBRID EDGE AI · VOICE · ROOMS · SQUADS';
-    }
-    if (this.inputEl) {
-      this.inputEl.placeholder = germanOn
-        ? 'Ask ASH to open a room, set a timer, or teach German…'
-        : 'Ask ASH to open a room, start a game, or set a timer…';
-    }
-    const quickRow = this.dialog.querySelector('.ash-quick-row');
-    if (quickRow) {
-      const chips = germanOn
-        ? ['Open a room', 'Day 1 German', 'How do you say excuse me in German?', '2-min timer', 'Toggle blueprint', 'What is our status?']
-        : ['Open a room', 'Open messenger', 'Start 3D chess', '2-min timer', 'Toggle blueprint', 'What is our status?'];
-      quickRow.replaceChildren(
-        ...chips.map((q) => {
-          const chip = this.el('button', 'ash-chip', q);
-          chip.type = 'button';
-          chip.addEventListener('click', () => {
-            synth.tap();
-            void this.ask(q);
-          });
-          return chip;
-        })
-      );
-    }
+    try {
+      this.populateVoices();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+          try {
+            this.populateVoices();
+          } catch {}
+        });
+      }
+    } catch {}
   }
 
   private el<K extends keyof HTMLElementTagNameMap>(
@@ -152,15 +135,17 @@ export class AshController {
     return node;
   }
 
-  private createDialog(): HTMLDialogElement {
+  private createDialog(): HTMLDivElement {
     const existing = document.getElementById('ashDialog');
-    if (existing instanceof HTMLDialogElement) existing.replaceChildren();
-    const dialog =
-      existing instanceof HTMLDialogElement ? existing : document.createElement('dialog');
+    if (existing) existing.remove();
+    const dialog = document.createElement('div');
     dialog.id = 'ashDialog';
+    dialog.className = 'ash-floating-panel hidden';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'false');
     dialog.setAttribute('aria-labelledby', 'ashTitle');
 
-    const head = this.el('div', 'ash-head');
+    const head = this.el('div', 'ash-head ash-drag-handle');
     const idWrap = this.el('div', 'ash-identity');
     this.orbCanvas = this.el('canvas', 'ash-orb-canvas');
     this.orbCanvas.width = 136;
@@ -173,14 +158,9 @@ export class AshController {
       this.el('span', 'ash-pill', 'ASH // CORE v4'),
       (this.orbStateEl = this.el('span', 'ash-pill is-mint', 'STANDBY'))
     );
-    const title = this.el('h2', 'ash-title', 'ASH Studio Assistant');
+    const title = this.el('h2', 'ash-title', 'ASH Studio Co-Host');
     title.id = 'ashTitle';
-    const germanOn = getStudioModules().german;
-    const sub = this.el(
-      'p',
-      'ash-sub',
-      germanOn ? 'HYBRID EDGE AI · VOICE · ROOMS · DEUTSCH' : 'HYBRID EDGE AI · VOICE · ROOMS · SQUADS'
-    );
+    const sub = this.el('p', 'ash-sub', 'HYBRID EDGE AI · CO-HOST · GAMES · VOICE');
     titleWrap.append(kicker, title, sub);
     idWrap.append(this.orbCanvas, titleWrap);
 
@@ -200,9 +180,10 @@ export class AshController {
       }
     });
 
-    const closeBtn = this.el('button', 'btn-glass icon-btn', '×');
+    const closeBtn = this.el('button', 'btn-glass icon-btn', '—');
     closeBtn.type = 'button';
-    closeBtn.setAttribute('aria-label', 'Close ASH');
+    closeBtn.setAttribute('aria-label', 'Minimize ASH');
+    closeBtn.title = 'Minimize ASH';
     closeBtn.addEventListener('click', () => this.close());
     headTools.append(this.voiceBtn, closeBtn);
     head.append(idWrap, headTools);
@@ -247,23 +228,7 @@ export class AshController {
     voiceBar.append(this.voiceSelectEl, testVoiceBtn, toneRow);
 
     const quickRow = this.el('div', 'ash-quick-row');
-    const quickPrompts = germanOn
-      ? [
-          'Open a room',
-          'Day 1 German',
-          'How do you say excuse me in German?',
-          '2-min timer',
-          'Toggle blueprint',
-          'What is our status?',
-        ]
-      : [
-          'Open a room',
-          'Open messenger',
-          'Start 3D chess',
-          '2-min timer',
-          'Toggle blueprint',
-          'What is our status?',
-        ];
+    const quickPrompts = ['Start Impostor', 'Custom Trivia', '5-min timer', 'OLED Stealth', 'Open Soundboard', 'Create a room'];
     for (const q of quickPrompts) {
       const chip = this.el('button', 'ash-chip', q);
       chip.type = 'button';
@@ -288,10 +253,8 @@ export class AshController {
     this.micBtn.addEventListener('click', () => this.toggleVoiceInput());
 
     this.inputEl = this.el('input', 'dark-input');
-    this.inputEl.placeholder = germanOn
-      ? 'Ask ASH to open a room, set a timer, or teach German…'
-      : 'Ask ASH to open a room, start a game, or set a timer…';
-    this.inputEl.maxLength = 320;
+    this.inputEl.placeholder = 'Ask ASH to control the room, start a game, or answer anything…';
+    this.inputEl.maxLength = 1500;
     this.inputEl.setAttribute('aria-label', 'Ask ASH');
 
     const sendBtn = this.el('button', 'btn-accent ash-send-btn', 'Send');
@@ -306,12 +269,11 @@ export class AshController {
     form.append(this.micBtn, this.inputEl, sendBtn);
 
     dialog.append(head, telemetry, voiceBar, quickRow, this.feedEl, form);
-    dialog.addEventListener('click', (e) => {
-      if (e.target === dialog) this.close();
-    });
-    dialog.addEventListener('close', () => {
-      this.stopListening();
-      this.stopOrbLoop();
+    makeDraggablePanelHandle(dialog, head);
+    head.addEventListener('pointerdown', (e) => {
+      if (!(e.target as HTMLElement).closest('button, a, input, select, textarea')) {
+        this.hasManualDrag = true;
+      }
     });
 
     return dialog;
@@ -332,7 +294,9 @@ export class AshController {
     window.cancelAnimationFrame(this.raf);
     const ctx = this.orbCanvas.getContext('2d');
     if (!ctx) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (document.hidden) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      (this.bridge.rtc.joined && this.bridge.rtc.members.size > 0);
 
     const draw = () => {
       const w = this.orbCanvas.width;
@@ -351,12 +315,11 @@ export class AshController {
               : 0.018;
       if (!reduced) this.orbPhase += speed;
 
-      const color =
-        this.orbState === 'listening'
-          ? '#00F0A0'
-          : this.orbState === 'thinking'
-            ? '#D4A359'
-            : '#38BDF8';
+      const css = getComputedStyle(document.documentElement);
+      const accent = css.getPropertyValue('--accent').trim() || '#38BDF8';
+      const accent2 = css.getPropertyValue('--accent-2').trim() || '#00F0A0';
+      const accentSoft = css.getPropertyValue('--accent-soft').trim() || 'rgba(56, 189, 248, 0.14)';
+      const color = this.orbState === 'listening' ? accent2 : accent;
 
       // Outer gyroscope ring
       ctx.save();
@@ -367,7 +330,8 @@ export class AshController {
       ctx.beginPath();
       ctx.arc(0, 0, 50, 0.25, Math.PI * 1.45);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(0, 240, 160, 0.55)';
+      ctx.strokeStyle = accent2;
+      ctx.globalAlpha = 0.65;
       ctx.beginPath();
       ctx.arc(0, 0, 50, Math.PI * 1.6, Math.PI * 2.02);
       ctx.stroke();
@@ -377,7 +341,7 @@ export class AshController {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(-this.orbPhase * 1.4);
-      ctx.strokeStyle = 'rgba(242, 241, 237, 0.36)';
+      ctx.strokeStyle = 'rgba(242, 245, 250, 0.36)';
       ctx.lineWidth = 1.4;
       ctx.setLineDash([6, 8]);
       ctx.beginPath();
@@ -409,14 +373,11 @@ export class AshController {
         else ctx.lineTo(x, y);
       }
       ctx.closePath();
-      ctx.fillStyle =
-        this.orbState === 'listening'
-          ? 'rgba(0, 240, 160, 0.14)'
-          : 'rgba(56, 189, 248, 0.14)';
+      ctx.fillStyle = accentSoft;
       ctx.fill();
       ctx.stroke();
 
-      if (!reduced && this.dialog.open) {
+      if (!reduced && this.isExpanded()) {
         this.raf = window.requestAnimationFrame(draw);
       }
     };
@@ -442,18 +403,18 @@ export class AshController {
     who: 'user' | 'ash',
     text: string,
     germanSpeakText?: string,
-    suggestedActions?: string[]
+    pills: string[] = [],
+    languageLab = false
   ): void {
     const box = this.el('div', `ash-msg ${who === 'user' ? 'is-user' : 'is-ash'}`);
     const meta = this.el('span', 'ash-msg-meta', who === 'user' ? 'YOU' : 'ASH');
     const body = this.el('div', '', text);
     box.append(meta, body);
 
-    const extracted =
-      germanSpeakText || text.match(/DE:\s*"([^"]{1,120})"/i)?.[1] || '';
-    const hasActions = Boolean(who === 'ash' && (extracted || (suggestedActions && suggestedActions.length > 0)));
-    if (hasActions) {
+    if (who === 'ash' && (languageLab || pills.length)) {
       const actions = this.el('div', 'ash-msg-actions');
+      for (const label of pills) actions.append(this.el('span', 'ash-executed mono', '⚡ ' + label));
+      const extracted = languageLab && (germanSpeakText || text.match(/DE:\s*"([^"]{1,120})"/i)?.[1]);
       if (extracted) {
         const hearDe = this.el('button', 'ash-mini-btn', `Hear (de-DE): "${extracted}"`);
         hearDe.type = 'button';
@@ -463,23 +424,11 @@ export class AshController {
         });
         actions.appendChild(hearDe);
       }
-      const actionDefs: Record<string, { label: string; run: () => void }> = {
-        comms: { label: 'Open Friends & Chat', run: () => this.bridge.openComms?.() },
-        deutsch: { label: 'Open Deutsch Lab', run: () => void this.bridge.openDeutsch('pronounce') },
-        chess: { label: 'Open 3D Chess', run: () => this.bridge.openChess() },
-        thermal: { label: 'Thermal Booth', run: () => this.bridge.openThermalBooth() },
-        create_room: { label: 'Start 4-Digit Room', run: () => void this.bridge.createRoom() },
-      };
-      for (const actKey of suggestedActions ?? []) {
-        const def = actionDefs[actKey];
-        if (!def) continue;
-        const btn = this.el('button', 'ash-mini-btn', def.label);
-        btn.type = 'button';
-        btn.addEventListener('click', () => {
-          synth.tap();
-          def.run();
-        });
-        actions.appendChild(btn);
+      if (languageLab) {
+        const lab = this.el('button', 'ash-mini-btn', 'Open Deutsch Lab');
+        lab.type = 'button';
+        lab.onclick = () => void this.bridge.openDeutsch('pronounce');
+        actions.append(lab);
       }
       if (actions.childElementCount > 0) box.appendChild(actions);
     }
@@ -539,7 +488,7 @@ export class AshController {
     if (this.orbState === 'listening') this.setOrbState('idle');
   }
 
-  private startCountdown(seconds: number): void {
+  private startCountdown(seconds: number, title = ''): void {
     if (this.timerInterval !== null) window.clearInterval(this.timerInterval);
     this.timerEndAt = Date.now() + seconds * 1000;
     const renderTick = () => {
@@ -560,7 +509,7 @@ export class AshController {
         this.timerBadgeEl.classList.add('hidden');
         this.bridge.onTimerTick?.(null);
         synth.ashPing();
-        this.bridge.toast('ASH Timer complete!');
+        this.bridge.toast(`${title || 'ASH Timer'} complete!`);
         this.speak('Timer complete.');
       }
     };
@@ -568,7 +517,55 @@ export class AshController {
     this.timerInterval = window.setInterval(renderTick, 1000);
   }
 
-  private tryLocalCommand(raw: string): { reply: string; deSpeak?: string } | null {
+  private async executeActions(input: unknown): Promise<string[]> {
+    const pills: string[] = [];
+    const b = this.bridge;
+    for (const action of validatedActions(input)) {
+      try {
+        switch (action.type) {
+          case 'set_theme':
+            pills.push('Theme → ' + b.setTheme(action.theme));
+            break;
+          case 'start_timer': {
+            this.startCountdown(action.seconds, action.label);
+            const mm = String(Math.floor(action.seconds / 60)).padStart(2, '0');
+            const ss = String(action.seconds % 60).padStart(2, '0');
+            pills.push(`Timer → ${mm}:${ss}${action.label ? ' · ' + action.label : ''}`);
+            break;
+          }
+          case 'create_room':
+            if (b.rtc.joined) { b.toast('Already in a room.'); break; }
+            await b.createRoom();
+            if (b.rtc.joined) pills.push('Room → ' + b.rtc.code);
+            break;
+          case 'play_meme':
+            if (!b.rtc.joined) { b.toast('Join a room to play a meme.'); break; }
+            if (await b.playMeme(action.soundId)) pills.push('Meme → ' + action.soundId);
+            break;
+          case 'open_module': {
+            const target = action.target;
+            if (!b.rtc.joined && ['activities', 'watch', 'soundboard', 'invite'].includes(target)) {
+              b.toast('Join a room first.');
+              break;
+            }
+            if (target === 'blueprint' && b.rtc.joined) { b.toast('Blueprint is in the lobby.'); break; }
+            const modules = {
+              chess: ['3D Chess', b.openChess], watch: ['Watch Party', b.openWatch],
+              activities: ['Activities', b.openActivities], soundboard: ['Soundboard', b.openSoundboard],
+              invite: ['Invite', b.openInvite], thermal: ['Thermal Booth', b.openThermalBooth],
+              blueprint: ['Blueprint', b.toggleBlueprint],
+            } as const;
+            const [name, open] = modules[target];
+            await open();
+            pills.push('Module → ' + name);
+          }
+        }
+      } catch { b.toast('ASH could not complete that action.'); }
+    }
+    return pills;
+  }
+
+  private tryLocalCommand(raw: string): { reply: string; deSpeak?: string; action?: AshAction; pill?: string } | null {
     const q = raw.toLowerCase().trim();
     const rtc = this.bridge.rtc;
 
@@ -577,13 +574,23 @@ export class AshController {
       /^(what|why|how|when|where|who|which|explain|tell me|can you|could you|help me understand|best|give me)\b/.test(q);
     const hasOpenVerb = /\b(open|launch|start|show|go to|switch to|enter|toggle)\b/.test(q);
 
+    // Leave compound requests intact for the model's ordered action list.
+    if (/\b(?:and|then)\s+(?:open|switch|set|play|start|create)\b/.test(q)) return null;
+
+    if (q === 'start impostor' || q === 'custom trivia') {
+      if (!rtc.joined) return { reply: 'Create or join a room to play with friends.' };
+      const mode = q === 'start impostor' ? 'impostor' : 'trivia';
+      this.bridge.openGame(mode);
+      return { reply: 'Choose your settings or generate a custom topic.', pill: mode === 'trivia' ? 'Custom Trivia' : 'Impostor' };
+    }
+    if (q === 'oled stealth') return { reply: 'Switching to OLED Stealth.', action: { type: 'set_theme', theme: 'oled-stealth' } };
+
     // 1. Room create / join
     if ((hasOpenVerb || !isQuestion) && /(open|create|start|generate|new)\s+(a\s+)?(room|call|code)/.test(q)) {
       if (rtc.joined) {
         return { reply: `You are already live inside room ${rtc.code}. Want me to open the Invite card?` };
       }
-      void this.bridge.createRoom();
-      return { reply: 'Allocating a collision-safe 4-digit frequency now.' };
+      return { reply: 'Requesting a new 4-digit room.', action: { type: 'create_room' } };
     }
     const joinMatch = q.match(/\bjoin\s+(?:room\s+)?(\d{4})\b/);
     if (joinMatch) {
@@ -593,18 +600,18 @@ export class AshController {
     }
     if (/(copy invite|share room|invite friends|sync pass)/.test(q)) {
       if (!rtc.joined) return { reply: 'Open or join a 4-digit room first, then I can pull up your invite pass.' };
-      this.bridge.openInvite();
-      return { reply: `Invite panel opened for room ${rtc.code}.` };
+      return { reply: `Invite panel for room ${rtc.code}.`, action: { type: 'open_module', target: 'invite' } };
     }
 
     // 2. Timers
     const timerMatch = q.match(/(\d+)\s*(?:-\s*)?(s|sec|second|seconds|m|min|minute|minutes)\b/);
     if (/\btimer\b|\bremind\b/.test(q) && timerMatch) {
-      const val = Math.min(180, Math.max(1, Number(timerMatch[1])));
+      const val = Number(timerMatch[1]);
       const isSec = timerMatch[2].startsWith('s');
       const totalSec = isSec ? val : val * 60;
-      this.startCountdown(totalSec);
+      if (totalSec < 10 || totalSec > 3600) return { reply: 'Choose a timer between 10 seconds and 60 minutes.' };
       return {
+        action: { type: 'start_timer', seconds: totalSec, label: '' },
         reply: `Countdown set for ${val} ${isSec ? 'seconds' : 'minute(s)'}. I will chime when time is up.`,
       };
     }
@@ -621,13 +628,12 @@ export class AshController {
     // 3. Hardware & Audio Controls
     if ((hasOpenVerb || !isQuestion) && /\b(blueprint|wireframe|x-?ray)\b/.test(q)) {
       if (rtc.joined) return { reply: 'Hardware blueprint sits in the lobby console while you are in a live call.' };
-      this.bridge.toggleBlueprint();
-      return { reply: 'Blueprint telemetry view toggled.' };
+      return { reply: 'Blueprint telemetry view toggled.', action: { type: 'open_module', target: 'blueprint' } };
     }
-    if (/\b(gold|carbon|titanium)\s+finish\b|\bswitch\s+(?:to\s+)?(gold|carbon|titanium)\b/.test(q)) {
-      const fin = q.includes('gold') ? 'gold' : q.includes('carbon') ? 'carbon' : 'titanium';
+    if (/\b(gold|ice cyan|carbon|titanium)\s+finish\b|\bswitch\s+(?:to\s+)?(gold|ice cyan|carbon|titanium)\b/.test(q)) {
+      const fin = (q.includes('gold') || q.includes('ice cyan')) ? 'gold' : q.includes('carbon') ? 'carbon' : 'titanium';
       this.bridge.setFinish(fin);
-      return { reply: `Transceiver chassis switched to brushed ${fin}.` };
+      return { reply: `Transceiver chassis switched to brushed ${fin === 'gold' ? 'Ice Cyan' : fin}.` };
     }
     if (/\b(unmute|mic on|turn on mic)\b/.test(q)) {
       if (!rtc.joined) {
@@ -663,15 +669,15 @@ export class AshController {
 
     // 4. Studio Modules & Deutsch Lab Launchers (explicit commands only)
     if (hasOpenVerb || !isQuestion) {
-      if (/\b(day 1|start german|open deutsch|deutsch lab)\b/.test(q)) {
+      if (requestedLanguageLab(q) && /\b(day 1|start german|open deutsch|deutsch lab)\b/.test(q)) {
         void this.bridge.openDeutsch('pronounce');
         return { reply: 'Opening Deutsch Lab on Day 1 Survival German.' };
       }
-      if (/\b(open|start|launch)\s+(roleplay|speaking prompt|prompts)\b/.test(q)) {
+      if (requestedLanguageLab(q) && /\b(open|start|launch)\s+(roleplay|speaking prompt|prompts)\b/.test(q)) {
         void this.bridge.openDeutsch('prompts');
         return { reply: 'Launching 2-person German Roleplay scripts.' };
       }
-      if (/\b(open|start|launch)\s+(der die das|article quiz|quiz german)\b/.test(q)) {
+      if (requestedLanguageLab(q) && /\b(open|start|launch)\s+(der die das|article quiz|quiz german)\b/.test(q)) {
         void this.bridge.openDeutsch('blitz');
         return { reply: 'Opening Der / Die / Das article drill.' };
       }
@@ -680,31 +686,26 @@ export class AshController {
         return { reply: 'Opening Friends & @username Messenger.' };
       }
       if (/\b(open|start|launch)\s+(thermal|snap-?strip|photo booth|camera booth)\b/.test(q) || /^(thermal|photo booth|snap strip)$/.test(q)) {
-        this.bridge.openThermalBooth();
-        return { reply: 'Opening Thermal Snap-Strip lo-fi photo booth.' };
+        return { action: { type: 'open_module', target: 'thermal' }, reply: 'Opening Thermal Snap-Strip lo-fi photo booth.' };
       }
       if (/\b(open|start|play|launch)\s+(3d\s+)?chess\b/.test(q) || /^chess$/.test(q)) {
-        this.bridge.openChess();
-        return {
+        return { action: { type: 'open_module', target: 'chess' },
           reply: rtc.joined
             ? 'Opening 3D Precision Hardware Chess board.'
             : 'Opening 3D Chess in solo sparring mode against ASH Core.',
         };
       }
-      if (/\b(open|start|launch)\s+(watch together|youtube)\b/.test(q) || /^watch together$/.test(q)) {
+      if (/\b(open|start|launch)\s+(watch together|watch party|youtube)\b/.test(q) || /^watch together$/.test(q)) {
         if (!rtc.joined) return { reply: 'Join a 4-digit room first to launch Watch Together.' };
-        this.bridge.openWatch();
-        return { reply: 'Watch Together theater is open.' };
+        return { action: { type: 'open_module', target: 'watch' }, reply: 'Watch Together theater is open.' };
       }
       if (/\b(open|start|launch)\s+soundboard\b/.test(q) || /^soundboard$/.test(q)) {
         if (!rtc.joined) return { reply: 'Join a 4-digit room first to use the Meme Soundboard.' };
-        this.bridge.openSoundboard();
-        return { reply: 'Viral Meme Soundboard opened.' };
+        return { action: { type: 'open_module', target: 'soundboard' }, reply: 'Viral Meme Soundboard opened.' };
       }
       if (/\b(open|start|create)\s+(poll|activities|riddle)\b/.test(q)) {
         if (!rtc.joined) return { reply: 'Join a 4-digit room first to start polls or riddles.' };
-        this.bridge.openActivities();
-        return { reply: 'Opened room activities and quick poll creator.' };
+        return { action: { type: 'open_module', target: 'activities' }, reply: 'Opened room activities and quick poll creator.' };
       }
     }
 
@@ -725,7 +726,7 @@ export class AshController {
     const deLookup = q.match(
       /(?:how do you say|what is|translate|german for)\s+['"]?([a-z0-9\s'-]{2,40})['"]?(?:\s+in german)?\??$/i
     );
-    if (deLookup) {
+    if (requestedLanguageLab(q) && deLookup) {
       const term = deLookup[1].replace(/\bin german\b/gi, '').trim().toLowerCase();
       const phrase = GERMAN_PHRASES.find(
         (p) => p.en.toLowerCase().includes(term) || p.de.toLowerCase().includes(term)
@@ -783,7 +784,7 @@ export class AshController {
 
   async ask(prompt: string): Promise<void> {
     if (this.busy) return;
-    const clean = prompt.trim().slice(0, 800);
+    const clean = prompt.trim().slice(0, 1500);
     if (!clean) return;
 
     this.appendMessage('user', clean);
@@ -792,7 +793,10 @@ export class AshController {
     const local = this.tryLocalCommand(clean);
     if (local) {
       synth.ashPing();
-      this.appendMessage('ash', local.reply, local.deSpeak);
+      this.busy = true;
+      const pills = local.action ? await this.executeActions([local.action]) : local.pill ? [local.pill] : [];
+      this.busy = false;
+      this.appendMessage('ash', local.reply, local.deSpeak, pills, requestedLanguageLab(clean));
       this.history.push({ role: 'user', content: clean }, { role: 'assistant', content: local.reply });
       if (this.history.length > 16) this.history = this.history.slice(-16);
       this.speak(local.reply);
@@ -810,37 +814,41 @@ export class AshController {
     this.feedEl.scrollTop = this.feedEl.scrollHeight;
 
     try {
+      const body = {
+        prompt: clean,
+        history: this.history.slice(-8).map(m => ({ ...m, content: m.content.slice(0, 500) })),
+        context: {
+          callsign: this.bridge.getCallsign() || 'Operator',
+          inRoom: this.bridge.rtc.joined,
+          peerCount: 1 + this.bridge.rtc.members.size,
+        },
+      };
+      const encoder = new TextEncoder();
+      while (body.history.length && encoder.encode(JSON.stringify(body)).length > 4096) body.history.shift();
       const res = await fetch('/api/ash', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: clean,
-          history: this.history.slice(-8),
-          context: {
-            callsign: this.bridge.getCallsign() || 'Operator',
-            inRoom: this.bridge.rtc.joined,
-            peerCount: 1 + this.bridge.rtc.members.size,
-          },
-        }),
+        body: JSON.stringify(body),
       });
       thinkingEl.remove();
       const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
         error?: string;
-        suggestedActions?: string[];
+        actions?: unknown;
       };
       const reply =
-        data.reply ||
-        data.error ||
-        'Signal clear, though my neural link paused. Try a studio command or Day 1 German lookup.';
+        (typeof data.reply === 'string' && data.reply) ||
+        (typeof data.error === 'string' && data.error) ||
+        'Try a studio command or set a timer.';
       synth.ashPing();
-      this.appendMessage('ash', reply, undefined, data.suggestedActions);
+      const pills = res.ok && typeof data.reply === 'string' ? await this.executeActions(data.actions) : [];
+      this.appendMessage('ash', reply, undefined, pills, requestedLanguageLab(clean));
       this.history.push({ role: 'user', content: clean }, { role: 'assistant', content: reply });
       if (this.history.length > 16) this.history = this.history.slice(-16);
       this.speak(reply);
     } catch {
       thinkingEl.remove();
-      const fallback = 'Network unreachable — local ASH studio commands and Day 1 German lookups still work.';
+      const fallback = 'Network unreachable — local ASH studio commands and timers still work.';
       this.appendMessage('ash', fallback);
       this.setOrbState('idle');
     } finally {
@@ -848,16 +856,68 @@ export class AshController {
     }
   }
 
+  isExpanded(): boolean {
+    return !this.dialog.classList.contains('hidden');
+  }
+
+  anchorNearOrb(force = false): void {
+    if (window.innerWidth < 768) {
+      // Mobile (<768px): CSS centers cleanly above the bottom dock
+      this.dialog.style.left = '';
+      this.dialog.style.top = '';
+      this.dialog.style.right = '';
+      this.dialog.style.bottom = '';
+      return;
+    }
+    if (this.hasManualDrag && !force) return;
+    const orbEl = document.getElementById('ashFab');
+    const orbRect = orbEl?.getBoundingClientRect();
+    const panelRect = this.dialog.getBoundingClientRect();
+    const pW = panelRect.width || Math.min(340, window.innerWidth * 0.92);
+    const pH = panelRect.height || Math.min(440, window.innerHeight * 0.62);
+    const anchor = computePanelAnchor(
+      orbRect ? { x: orbRect.left, y: orbRect.top } : { x: window.innerWidth - 96, y: window.innerHeight - 130 },
+      orbRect?.width || 78,
+      orbRect?.height || 44,
+      pW,
+      pH,
+      window.innerWidth,
+      window.innerHeight
+    );
+    this.dialog.style.left = `${anchor.x}px`;
+    this.dialog.style.top = `${anchor.y}px`;
+    this.dialog.style.right = 'auto';
+    this.dialog.style.bottom = 'auto';
+  }
+
+  toggle(): void {
+    if (this.isExpanded()) this.close();
+    else this.open();
+  }
+
   open(): void {
-    this.syncTelemetry();
-    if (!this.dialog.open) this.dialog.showModal();
-    this.startOrbLoop();
-    window.setTimeout(() => this.inputEl.focus(), 60);
+    try {
+      this.syncTelemetry();
+    } catch {}
+    this.dialog.classList.remove('hidden');
+    document.getElementById('ashFab')?.classList.add('is-open');
+    document.body.dataset.ashOpen = 'true';
+    try {
+      this.anchorNearOrb(false);
+    } catch {}
+    try {
+      this.startOrbLoop();
+    } catch {}
+    if (window.innerWidth >= 768) {
+      window.setTimeout(() => this.inputEl?.focus(), 60);
+    }
   }
 
   close(): void {
     this.stopListening();
     this.stopOrbLoop();
-    if (this.dialog.open) this.dialog.close();
+    this.dialog.classList.add('hidden');
+    document.getElementById('ashFab')?.classList.remove('is-open');
+    delete document.body.dataset.ashOpen;
   }
 }

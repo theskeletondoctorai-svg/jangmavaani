@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 const base='http://localhost:'+ (process.env.TEST_PORT || '8799');
 const post=(path,body)=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
-const create=await post('/api/rooms',{});assert.equal(create.status,200);const {code}=await create.json();
+const create=await post('/api/rooms',{});assert.equal(create.status,200);const {code,ticket}=await create.json();
 assert.match(code,/^[1-9]\d{3}$/);
+assert.ok(typeof ticket==='string' && ticket.includes('.'));
 assert.equal((await post('/api/rooms/join',{code})).status,200);
 const peers=[];
 async function join() {
-  const ws=new WebSocket(base.replace('http:', 'ws:')+'/api/rooms/'+code+'/ws?name=Guest');
+  const ws=new WebSocket(base.replace('http:', 'ws:')+'/api/rooms/'+code+'/ws?name=Guest&ticket='+encodeURIComponent(ticket));
   const packets=[];
   ws.addEventListener('message',e=>packets.push(JSON.parse(e.data)));
   const p={ws,packets,send:data=>ws.send(JSON.stringify(data))};peers.push(p);
@@ -26,12 +27,21 @@ try {
   white.send({type:'sprint:start',minutes:50});
   await wait(()=>black.packets.some(p=>p.type==='sprint:state'));
   white.send({type:'activity:impostor',action:'start',category:'Places'});
-  await wait(()=>white.packets.some(p=>p.type==='activity:impostor-state') && black.packets.some(p=>p.type==='activity:impostor-state'));
-  const impW=white.packets.find(p=>p.type==='activity:impostor-state').state;
-  const impB=black.packets.find(p=>p.type==='activity:impostor-state').state;
-  if (impW.yourRole==='impostor') { assert.equal(impW.secretWord, null); assert.ok(impB.secretWord); }
-  else { assert.equal(impB.secretWord, null); assert.ok(impW.secretWord); }
-  assert.equal(impW.impostorPeerId, null); assert.equal(impB.impostorPeerId, null);
+  // Every connected guest participates, including the chess spectator.
+  const view = peer => peer.packets.find(p => p.type === 'activity:impostor-state')?.state;
+  await wait(() => peers.every(view));
+  const views = peers.map(view);
+  const crew = views.filter(v => v.yourRole === 'crew');
+  const impostors = views.filter(v => v.yourRole === 'impostor');
+  assert.equal(crew.length, 2);
+  assert.equal(impostors.length, 1);
+  assert.ok(crew[0].secretWord);
+  assert.equal(crew[1].secretWord, crew[0].secretWord);
+  assert.equal(impostors[0].secretWord, null);
+  for (const v of views) {
+    assert.equal(v.impostorPeerId, null);
+    assert.deepEqual(v.impostorPeerIds, []);
+  }
   white.send({type:'room-chat',id:'smoke-chat-1',text:'Hallo from White!'});
   await wait(()=>black.packets.some(p=>p.type==='room-chat' && p.message?.text==='Hallo from White!'));
   await wait(()=>white.packets.some(p=>p.type==='room-chat-ack' && p.id==='smoke-chat-1'));

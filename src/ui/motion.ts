@@ -139,11 +139,19 @@ export function initWeightedScroll() {
       lenis.raf(s * 1000);
       if (dialog.open) inspection.raf(s * 1000);
     };
-    gsap.ticker.add(tick);
+    const syncScroll = () => {
+      gsap.ticker.remove(tick);
+      if (!document.hidden && !document.body.classList.contains('in-room')) gsap.ticker.add(tick);
+    };
+    syncScroll();
+    document.addEventListener('visibilitychange', syncScroll);
+    window.addEventListener('janga:peer-count', syncScroll);
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener(
       'change',
       () => {
         if (lightMode()) {
+          document.removeEventListener('visibilitychange', syncScroll);
+          window.removeEventListener('janga:peer-count', syncScroll);
           gsap.ticker.remove(tick);
           delete wrapper.dataset.driver;
           indicator.kill();

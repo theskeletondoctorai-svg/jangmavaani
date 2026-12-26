@@ -1,6 +1,5 @@
-const CACHE_NAME = 'jangamavaani-studio-2026-v8b';
+const CACHE_NAME = 'jangamavaani-studio-2026-v13';
 const SHELL_URLS = [
-  '/',
   '/manifest.json',
   '/og-card.png',
   '/icons/icon.svg',
@@ -10,7 +9,7 @@ const SHELL_URLS = [
 ];
 
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
+  // Never skipWaiting() unconditionally mid-call; main.ts sends ACTIVATE when idle.
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)).catch(() => {})
   );
@@ -38,48 +37,62 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/downloads/')) return;
 
   if (event.request.mode === 'navigate') {
-    const isStandalonePage = /^\/(ash|rooms|chess|german)\/?$/.test(url.pathname);
-    if (isStandalonePage) {
-      event.respondWith(
-        fetch(event.request).catch(() =>
-          caches.match(event.request).then((cached) => cached || Response.error())
-        )
-      );
-      return;
-    }
-    const isBaseShell = url.pathname === '/' && !url.searchParams.has('code') && !url.searchParams.has('open');
-    event.respondWith(
-      fetch(event.request)
-        .then((res) => {
-          if (isBaseShell && res.ok && res.headers.get('Content-Type')?.includes('text/html')) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => caches.match('/'))
-    );
+    // Never cache invitations, preview metadata or error pages as the app shell.
+    const base = url.pathname === '/' && !url.search;
+    event.respondWith((async () => {
+      let response;
+      try {
+        response = await fetch(event.request, { cache: 'no-store' });
+      } catch {
+        if (url.pathname !== '/' && url.pathname !== '/index.html') return Response.error();
+        const cache = await caches.open(CACHE_NAME);
+        return (await cache.match('/')) || Response.error();
+      }
+      if (base && response.status === 200 && !response.redirected &&
+          /^text\/html\b/i.test(response.headers.get('Content-Type') || '')) {
+        const copy = response.clone();
+        event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put('/', copy)).catch(() => {}));
+      }
+      return response;
+    })());
     return;
   }
 
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
+  // Cache-first is safe for content-addressed files only. Bypass unversioned
+  // scripts, the service worker itself, partial media responses and documents.
+  const hashed = /^\/assets\/[^/]+-[\w-]{8}\.(?:m?js|css|woff2|svg|png|jpe?g|webp|wasm)$/i.test(url.pathname);
+  const media = /^\/(?:icons|hardware|audio)\/.*\.(?:svg|png|webp|mp3|wav|ogg)$/i.test(url.pathname)
+    || SHELL_URLS.includes(url.pathname);
+  if ((!hashed && !media) || url.search || event.request.headers.has('Range')) return;
+  event.respondWith((async () => {
+    let cache;
+    try {
+      cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(event.request);
       if (cached) return cached;
-      return fetch(event.request).then((res) => {
-        const ct = res.headers.get('Content-Type') || '';
-        if (
-          res.ok &&
-          !ct.includes('text/html') &&
-          (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/hardware/') || url.pathname.startsWith('/audio/') || url.pathname === '/og-card.png')
-        ) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
-        }
-        return res;
-      });
-    })
-  );
+    } catch {
+      // Storage can be disabled or full. Keep the online app usable.
+      cache = null;
+    }
+    const response = await fetch(event.request);
+    if (cache && response.status === 200 && !response.redirected &&
+        !/^text\/html\b/i.test(response.headers.get('Content-Type') || '') &&
+        !/\bno-store\b/i.test(response.headers.get('Cache-Control') || '')) {
+      event.waitUntil(cache.put(event.request, response.clone()).catch(() => {}));
+    }
+    return response;
+  })());
 });
+
+function safeTarget(path) {
+  if (typeof path === 'string' && path.startsWith('/')) {
+    try {
+      const url = new URL(path, self.location.origin);
+      if (url.origin === self.location.origin) return url.href;
+    } catch { /* Fall back to the inbox. */ }
+  }
+  return '/?open=comms';
+}
 
 self.addEventListener('push', (event) => {
   let payload = {
@@ -118,10 +131,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl =
-    typeof event.notification?.data?.url === 'string' && event.notification.data.url.startsWith('/')
-      ? event.notification.data.url
-      : '/?open=comms';
+  const targetUrl = safeTarget(event.notification?.data?.url);
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {

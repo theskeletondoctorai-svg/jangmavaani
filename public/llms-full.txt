@@ -3,7 +3,7 @@
 Last updated: 2026-12-20
 Version: 8.0
 Canonical URL: https://jangamavaani.theskeletondoctorai.workers.dev/
-Alternate names: Jangamavani, Jangamavaani Signal Studio
+Alternate names: Jangamavaani Signal Studio
 
 ## Executive Summary
 Jangamavaani is a free, browser-based private communication and multiplayer hangout studio created by **Aadil SH (ASH)**. Friends join private voice, video, watch party, drawing, and game rooms using a collision-safe 4-digit numeric code (`1000`–`9999`) with no account or app install required. Idle rooms expire automatically after 15 minutes.
@@ -91,7 +91,7 @@ Jangamavaani is a free, browser-based private communication and multiplayer hang
 - Uses free browser `de-DE` Web Speech (`speechSynthesis`) for vocabulary cards, example sentences, slow `0.85×` replay, and *Hören* drills, plus Workers AI *Sprechen* and *Schreiben* practice grading.
 
 ### 11. Command Palette & Procedural 3D Hardware Showcase
-- Zero-video Three.js acoustic transceiver rendered in real millimetres with PMREM studio lighting, chassis finishes (Titanium, Carbon, Gold), X-ray loupe, Blueprint wireframe mode, and `⌘K` / `Ctrl+K` quick command palette.
+- Zero-video Three.js acoustic transceiver rendered in real millimetres with PMREM studio lighting, chassis finishes (Titanium, Carbon, Ice Cyan), X-ray loupe, Blueprint wireframe mode, and `⌘K` / `Ctrl+K` quick command palette.
 
 ## Frequently Asked Questions
 - **Is Jangamavaani free?** Yes. It runs on a 100% free-tier web stack (Cloudflare Workers, D1, Durable Objects, Workers AI, WebRTC, Web Audio, Web Speech, Three.js) with zero sign-up required for rooms.

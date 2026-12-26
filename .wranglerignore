@@ -1,0 +1,14 @@
+reels/output/
+reels/.tmp/
+promo-video/out/
+promo-video/.cache17/
+promo-video/.pylibs/
+
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+android/local.properties
+android/app/build/

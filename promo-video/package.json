@@ -1,0 +1,15 @@
+{
+  "name": "jangamavaani-promo-video",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Self-contained, 100% free Launch Promo Video Pipeline for Jangamavaani (excluded from dist/ and Cloudflare Worker bundles)",
+  "scripts": {
+    "capture": "python3 capture_footage.py",
+    "audio": "python3 build_audio.py",
+    "render": "python3 render_videos.py --mode both",
+    "render:reel": "python3 render_videos.py --mode reel",
+    "render:yt": "python3 render_videos.py --mode yt",
+    "verify": "python3 verify.py",
+    "all": "npm run capture && npm run audio && npm run render && npm run verify"
+  }
+}

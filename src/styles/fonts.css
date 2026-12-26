@@ -1,0 +1,11 @@
+@import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource-variable/jetbrains-mono';
+
+h1, h2, h3, h4 {
+  font-family: 'Plus Jakarta Sans Variable', system-ui, sans-serif !important;
+}
+
+.mono, code, kbd, time, .chess-clock, .ash-timer-badge, #duration, #roomTopTimer, .otp-box, #roomCode, #inviteCode, #lobbyShareCode {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}

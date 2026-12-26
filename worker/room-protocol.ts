@@ -1,6 +1,16 @@
+import { normalizeGuessText } from '../src/games/normalizeGuess.ts';
 export const ROOM_IDLE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 export { updateStage, emptyStage } from './stage-protocol.ts';
 import { Chess } from 'chess.js';
+import { IMPOSTOR_BANK as FULL_IMPOSTOR_BANK, type ImpostorWordPair } from '../src/games/impostorBank.ts';
+import {
+  DRAW_WORDS,
+  buildProgressiveMask,
+  levenshteinDistance,
+  type DrawOp,
+  type DrawWordEntry,
+} from '../src/games/drawWords.ts';
+import { pickFromShuffleBag } from '../src/games/shuffleBag.ts';
 
 export const MAX_ROOM_PEERS = 10;
 export const MAX_THERMAL_WALL_STRIPS = 12;
@@ -11,7 +21,17 @@ const DEUTSCH_ACTIONS = new Set(['round-sync', 'score', 'prompt']);
 const DEUTSCH_LEVELS = new Set(['ALL', 'A1', 'A2', 'B1']);
 const DEUTSCH_TOPICS = new Set(['All', 'Café', 'Travel', 'Work', 'Small Talk', 'Tech']);
 const THERMAL_STOCKS = new Set([
+  'ORIGINAL',
   'SILVER-HALIDE',
+  'THERMAL',
+  'VHS-90S',
+  'DISPO-FILM',
+  'NIGHT-VISION',
+  'FISHEYE',
+  'COMIC-INK',
+  'CYBER-GLITCH',
+  'MIRROR-TWIN',
+  'PIXEL-8BIT',
   'NOIR-DITHER',
   'NEWSPRINT',
   'CHARCOAL-EDGE',
@@ -400,11 +420,15 @@ export interface RoomChatReply {
 
 export interface RoomChatRecord {
   id: string;
+  msgId?: string;
   peerId: string;
+  senderId?: string;
   name: string;
+  senderName?: string;
   text: string;
   reply: RoomChatReply | null;
   ts: number;
+  timestamp?: number;
 }
 
 export interface WatchSyncRecord {
@@ -443,13 +467,19 @@ export function sanitizeRoomChatPacket(
     }
   }
 
+  const safeName = sender.name.slice(0, 24) || 'Peer';
+  const now = Date.now();
   return {
     id,
+    msgId: id,
     peerId: sender.peerId,
-    name: sender.name.slice(0, 24) || 'Peer',
+    senderId: sender.peerId,
+    name: safeName,
+    senderName: safeName,
     text: rawText,
     reply,
-    ts: Date.now(),
+    ts: now,
+    timestamp: now,
   };
 }
 
@@ -505,105 +535,251 @@ export function sanitizeWatchPacket(
 // Privacy-Preserving Room Party Games: Impostor (Word Spy) & Draw & Guess
 // ---------------------------------------------------------------------------
 
+export type ImpostorHelpMode = 'decoy' | 'category' | 'blank';
+export type ImpostorStatus = 'reveal-role' | 'clue' | 'voting' | 'last-chance' | 'revealed';
+
 export interface ImpostorRoundState {
   roundId: string;
-  status: 'clue' | 'voting' | 'revealed';
+  status: ImpostorStatus;
   category: string;
   word: string;
+  decoyWord: string;
+  subtleHint: string;
+  helpMode: ImpostorHelpMode;
   impostorPeerId: string;
+  impostorPeerIds: string[];
   hostPeerId: string;
   players: Record<string, string>; // peerId -> name
+  turnOrder: string[];
+  turnIndex: number;
   clues: Record<string, string>;
   votes: Record<string, string>; // voterPeerId -> targetPeerId
+  scores: Record<string, number>;
+  roundNumber: number;
+  totalRounds: number;
+  discussionSec: number;
+  discussionEndsAt: number;
+  lastChanceEndsAt: number;
+  caughtCorrectly: boolean | null;
+  lastChanceGuess: string | null;
+  lastChanceHit: boolean | null;
+  selectedCategories: string[];
+  pairId: string;
   startedAt: number;
 }
 
 export interface ImpostorClientView {
   roundId: string;
-  status: 'clue' | 'voting' | 'revealed';
+  status: ImpostorStatus;
   category: string;
+  helpMode: ImpostorHelpMode;
   yourRole: 'impostor' | 'crew';
   secretWord: string | null;
+  decoyWord: string | null;
+  subtleHint: string | null;
   impostorPeerId: string | null;
+  impostorPeerIds: string[];
   hostPeerId: string;
   players: Array<{ peerId: string; name: string }>;
+  turnOrder: string[];
+  turnIndex: number;
   clues: Record<string, string>;
   votes: Record<string, string>;
+  scores: Record<string, number>;
+  roundNumber: number;
+  totalRounds: number;
+  discussionSec: number;
+  discussionEndsAt: number;
+  lastChanceEndsAt: number;
+  caughtCorrectly: boolean | null;
+  lastChanceGuess: string | null;
+  lastChanceHit: boolean | null;
 }
 
-const IMPOSTOR_BANK: ReadonlyArray<{ category: string; words: readonly string[] }> = [
-  { category: 'Places', words: ['Metro Station', 'Rooftop Cafe', 'Airport Lounge', 'Night Market', 'Public Library', 'Aquarium', 'Hospital ER'] },
-  { category: 'Food & Drink', words: ['Masala Chai', 'Pepperoni Pizza', 'Sushi Platter', 'Butter Croissant', 'Pani Puri', 'Cold Brew', 'Döner Kebab'] },
-  { category: 'Tech & Objects', words: ['Noise-Cancelling Headphones', 'Mechanical Keyboard', 'Solar Powerbank', 'Thermal Camera', 'Submarine', 'Space Telescope'] },
-  { category: 'German A1', words: ['der Bahnhof', 'das Frühstück', 'die Fahrkarte', 'das Krankenhaus', 'der Supermarkt', 'der Flughafen', 'die Bäckerei'] },
-];
+export interface ImpostorCreateOptions {
+  categories?: string[];
+  helpMode?: ImpostorHelpMode;
+  impostorCount?: 1 | 2;
+  discussionSec?: 60 | 90 | 120;
+  totalRounds?: 1 | 3 | 5;
+  roundNumber?: number;
+  scores?: Record<string, number>;
+  usedIds?: string[];
+  startPhase?: 'reveal-role' | 'clue';
+}
+
+// Legacy 4-category bank retained strictly for backward-compatible unit calls passing 'Places'
+const LEGACY_IMPOSTOR_CATEGORIES = new Map<string, string>([
+  ['places', 'Places & Hangouts'],
+  ['food & drink', 'Desi Street Food & Dishes'],
+  ['tech & objects', 'Everyday Objects'],
+  ['german a1', 'Everyday Objects'],
+]);
 
 export function createImpostorRound(
   peers: Array<{ peerId: string; name: string }>,
   hostPeerId: string,
   categoryHint?: string,
-  rand = Math.random
+  rand = Math.random,
+  options?: ImpostorCreateOptions
 ): ImpostorRoundState | null {
   if (peers.length < 2) return null;
-  const matching = categoryHint
-    ? IMPOSTOR_BANK.find((c) => c.category.toLowerCase() === categoryHint.trim().toLowerCase())
-    : undefined;
-  const bucket = matching ?? IMPOSTOR_BANK[Math.floor(rand() * IMPOSTOR_BANK.length)];
-  const word = bucket.words[Math.floor(rand() * bucket.words.length)];
-  const impostorIdx = Math.floor(rand() * peers.length);
+
+  const requestedCats =
+    options?.categories && options.categories.length > 0
+      ? options.categories
+      : categoryHint && categoryHint.trim()
+        ? [LEGACY_IMPOSTOR_CATEGORIES.get(categoryHint.trim().toLowerCase()) ?? categoryHint.trim()]
+        : [];
+
+  let pool: ReadonlyArray<ImpostorWordPair> = FULL_IMPOSTOR_BANK;
+  if (requestedCats.length > 0) {
+    const allowed = new Set(requestedCats.map((c) => c.toLowerCase()));
+    const filtered = FULL_IMPOSTOR_BANK.filter((p) => allowed.has(p.category.toLowerCase()));
+    if (filtered.length > 0) pool = filtered;
+  }
+
+  const { picked } = pickFromShuffleBag(pool, options?.usedIds ?? [], 1, rand);
+  const chosen = picked[0] ?? pool[Math.floor(rand() * pool.length)];
+
+  const maxImpostors = peers.length >= 5 && options?.impostorCount === 2 ? 2 : 1;
+  const shuffledPeers = [...peers];
+  for (let i = shuffledPeers.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = shuffledPeers[i];
+    shuffledPeers[i] = shuffledPeers[j];
+    shuffledPeers[j] = tmp;
+  }
+  const impostorPeerIds = shuffledPeers.slice(0, maxImpostors).map((p) => p.peerId);
+  const turnOrder = peers.map((p) => p.peerId);
   const players: Record<string, string> = {};
   for (const p of peers) players[p.peerId] = p.name.slice(0, 24) || 'Peer';
+
+  const now = Date.now();
+  const discussionSec = options?.discussionSec === 60 || options?.discussionSec === 120 ? options.discussionSec : 90;
+  const helpMode: ImpostorHelpMode =
+    options?.helpMode === 'decoy' || options?.helpMode === 'blank' ? options.helpMode : 'category';
+  const totalRounds = options?.totalRounds === 3 || options?.totalRounds === 5 ? options.totalRounds : 1;
+  const roundNumber = Math.max(1, options?.roundNumber ?? 1);
+
   return {
     roundId: crypto.randomUUID().slice(0, 12),
-    status: 'clue',
-    category: bucket.category,
-    word,
-    impostorPeerId: peers[impostorIdx].peerId,
+    status: options?.startPhase ?? 'clue',
+    category: chosen.category,
+    word: chosen.word,
+    decoyWord: chosen.decoyWord,
+    subtleHint: chosen.subtleHint,
+    helpMode,
+    impostorPeerId: impostorPeerIds[0],
+    impostorPeerIds,
     hostPeerId,
     players,
+    turnOrder,
+    turnIndex: 0,
     clues: {},
     votes: {},
-    startedAt: Date.now(),
+    scores: { ...(options?.scores ?? {}) },
+    roundNumber,
+    totalRounds,
+    discussionSec,
+    discussionEndsAt: now + discussionSec * 1000,
+    lastChanceEndsAt: 0,
+    caughtCorrectly: null,
+    lastChanceGuess: null,
+    lastChanceHit: null,
+    selectedCategories: requestedCats,
+    pairId: chosen.id,
+    startedAt: now,
   };
 }
 
 export function buildImpostorClientView(state: ImpostorRoundState, recipientPeerId: string): ImpostorClientView {
-  const isImpostor = recipientPeerId === state.impostorPeerId;
+  const isImpostor = state.impostorPeerIds.includes(recipientPeerId) || recipientPeerId === state.impostorPeerId;
   const reveal = state.status === 'revealed';
+  const showImpostorHelp = isImpostor && !reveal;
+
   return {
     roundId: state.roundId,
     status: state.status,
-    category: state.category,
+    category: state.helpMode === 'blank' && isImpostor && !reveal ? 'Hidden Category' : state.category,
+    helpMode: state.helpMode,
     yourRole: isImpostor ? 'impostor' : 'crew',
-    // Strict security check: Impostor never sees secretWord before reveal; crew never sees impostorPeerId before reveal
+    // Strict anti-cheat: Impostor NEVER receives secretWord before reveal; Crew NEVER receives impostorPeerId before reveal
     secretWord: reveal || !isImpostor ? state.word : null,
-    impostorPeerId: reveal ? state.impostorPeerId : null,
+    decoyWord: showImpostorHelp && state.helpMode === 'decoy' ? state.decoyWord : null,
+    subtleHint: showImpostorHelp && state.helpMode !== 'blank' ? state.subtleHint : null,
+    impostorPeerId: reveal || (state.status === 'last-chance' && state.caughtCorrectly) ? state.impostorPeerId : null,
+    impostorPeerIds: reveal || (state.status === 'last-chance' && state.caughtCorrectly) ? [...state.impostorPeerIds] : [],
     hostPeerId: state.hostPeerId,
     players: Object.entries(state.players).map(([peerId, name]) => ({ peerId, name })),
+    turnOrder: [...state.turnOrder],
+    turnIndex: state.turnIndex,
     clues: { ...state.clues },
     votes: { ...state.votes },
+    scores: { ...state.scores },
+    roundNumber: state.roundNumber,
+    totalRounds: state.totalRounds,
+    discussionSec: state.discussionSec,
+    discussionEndsAt: state.discussionEndsAt,
+    lastChanceEndsAt: state.lastChanceEndsAt,
+    caughtCorrectly: state.caughtCorrectly,
+    lastChanceGuess: state.lastChanceGuess,
+    lastChanceHit: state.lastChanceHit,
   };
+}
+
+function scoreImpostorOutcome(state: ImpostorRoundState, caught: boolean, lastChanceHit: boolean): Record<string, number> {
+  const next = { ...state.scores };
+  const impSet = new Set(state.impostorPeerIds);
+  if (caught) {
+    for (const pid of Object.keys(state.players)) {
+      if (!impSet.has(pid)) next[pid] = (next[pid] ?? 0) + 100;
+    }
+    for (const [voter, target] of Object.entries(state.votes)) {
+      if (!impSet.has(voter) && impSet.has(target)) next[voter] = (next[voter] ?? 0) + 50;
+    }
+    if (lastChanceHit) {
+      for (const imp of impSet) next[imp] = (next[imp] ?? 0) + 80;
+    }
+  } else {
+    for (const imp of impSet) next[imp] = (next[imp] ?? 0) + 150;
+  }
+  return next;
 }
 
 export function applyImpostorAction(
   state: ImpostorRoundState | null,
   raw: Record<string, unknown>,
-  sender: { peerId: string; name: string }
+  sender: { peerId: string; name: string },
+  now = Date.now()
 ): ImpostorRoundState | null {
   if (!state) return null;
   const action = typeof raw.action === 'string' ? raw.action : '';
   if (!state.players[sender.peerId]) {
     state.players[sender.peerId] = sender.name.slice(0, 24) || 'Peer';
   }
+  if (action === 'begin-clues' && state.status === 'reveal-role') {
+    return {
+      ...state,
+      status: 'clue',
+      turnIndex: 0,
+      discussionEndsAt: now + state.discussionSec * 1000,
+    };
+  }
+  if (action === 'advance-turn' && state.status === 'clue') {
+    return { ...state, turnIndex: (state.turnIndex + 1) % Math.max(1, state.turnOrder.length) };
+  }
   if (action === 'clue' && state.status === 'clue') {
     const clue = typeof raw.text === 'string' ? raw.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 32) : '';
     if (!clue) return null;
-    return {
-      ...state,
-      clues: { ...state.clues, [sender.peerId]: clue },
-    };
+    const nextClues = { ...state.clues, [sender.peerId]: clue };
+    const isCurrentTurn = state.turnOrder[state.turnIndex] === sender.peerId;
+    const nextTurnIndex = isCurrentTurn
+      ? (state.turnIndex + 1) % Math.max(1, state.turnOrder.length)
+      : state.turnIndex;
+    return { ...state, clues: nextClues, turnIndex: nextTurnIndex };
   }
-  if (action === 'start-vote' && state.status === 'clue') {
+  if (action === 'start-vote' && (state.status === 'clue' || state.status === 'reveal-role')) {
     return { ...state, status: 'voting' };
   }
   if (action === 'vote' && state.status === 'voting') {
@@ -612,14 +788,60 @@ export function applyImpostorAction(
     const nextVotes = { ...state.votes, [sender.peerId]: target };
     const playerCount = Object.keys(state.players).length;
     const allVoted = Object.keys(nextVotes).length >= playerCount;
+    if (!allVoted) {
+      return { ...state, votes: nextVotes };
+    }
+    const tallies = new Map<string, number>();
+    for (const voted of Object.values(nextVotes)) {
+      tallies.set(voted, (tallies.get(voted) ?? 0) + 1);
+    }
+    let topId = '';
+    let topCount = -1;
+    for (const [pid, cnt] of tallies) {
+      if (cnt > topCount) {
+        topId = pid;
+        topCount = cnt;
+      }
+    }
+    const caught = state.impostorPeerIds.includes(topId);
+    if (caught && state.helpMode !== 'decoy') {
+      return {
+        ...state,
+        votes: nextVotes,
+        caughtCorrectly: true,
+        status: 'last-chance',
+        lastChanceEndsAt: now + 15_000,
+      };
+    }
     return {
       ...state,
       votes: nextVotes,
-      status: allVoted ? 'revealed' : state.status,
+      caughtCorrectly: caught,
+      scores: scoreImpostorOutcome({ ...state, votes: nextVotes }, caught, false),
+      status: 'revealed',
+    };
+  }
+  if (action === 'last-chance-guess' && state.status === 'last-chance') {
+    if (!state.impostorPeerIds.includes(sender.peerId) && sender.peerId !== state.hostPeerId) return null;
+    const guess = typeof raw.guess === 'string' ? raw.guess.trim().slice(0, 48) : '';
+    const normGuess = normalizeGuessText(guess);
+    const normWord = normalizeGuessText(state.word);
+    const hit = Boolean(normGuess && normGuess === normWord);
+    return {
+      ...state,
+      lastChanceGuess: guess,
+      lastChanceHit: hit,
+      scores: scoreImpostorOutcome(state, true, hit),
+      status: 'revealed',
     };
   }
   if (action === 'reveal') {
-    return { ...state, status: 'revealed' };
+    const caught = state.caughtCorrectly === true;
+    return {
+      ...state,
+      status: 'revealed',
+      scores: state.status === 'revealed' ? state.scores : scoreImpostorOutcome(state, caught, false),
+    };
   }
   return null;
 }
@@ -630,11 +852,22 @@ export interface DrawGuessState {
   drawerPeerId: string;
   drawerName: string;
   word: string;
+  wordId?: string;
+  wordPoints?: number;
   hintLabel: string;
+  turnSec: number;
+  startedAt: number;
   endsAt: number;
+  pickEndsAt: number;
+  choices: DrawWordEntry[];
   solvedBy: Array<{ peerId: string; name: string; points: number }>;
   scores: Record<string, number>;
-  status: 'active' | 'ended';
+  status: 'picking' | 'active' | 'ended' | 'podium';
+  roundNumber: number;
+  totalRounds: number;
+  turnQueue: string[];
+  turnIndex: number;
+  ops: DrawOp[];
 }
 
 export interface DrawGuessClientView {
@@ -645,16 +878,20 @@ export interface DrawGuessClientView {
   maskedWord: string;
   secretWord: string | null;
   hintLabel: string;
+  turnSec: number;
+  startedAt: number;
   endsAt: number;
+  pickEndsAt: number;
+  choices: DrawWordEntry[];
   solvedBy: Array<{ peerId: string; name: string; points: number }>;
   scores: Record<string, number>;
-  status: 'active' | 'ended';
+  status: 'picking' | 'active' | 'ended' | 'podium';
+  roundNumber: number;
+  totalRounds: number;
+  turnQueue: string[];
+  turnIndex: number;
+  ops: DrawOp[];
 }
-
-const DRAW_WORDS_PARTY = [
-  'Bicycle', 'Telescope', 'Astronaut', 'Espresso Machine', 'Waterfall', 'Dragonfly',
-  'Lighthouse', 'Skateboard', 'Volcano', 'Sandcastle', 'Microscope', 'Saxophone',
-];
 
 const DRAW_WORDS_GERMAN: ReadonlyArray<[string, string]> = [
   ['Bahnhof', 'Train station (der Bahnhof)'],
@@ -669,43 +906,10 @@ const DRAW_WORDS_GERMAN: ReadonlyArray<[string, string]> = [
   ['Uhr', 'Clock / Watch (die Uhr)'],
 ];
 
-export function normalizeGuessText(raw: string): string {
-  return raw
-    .toLowerCase()
-    .trim()
-    .replace(/^(der|die|das|ein|eine|the|a|an)\s+/i, '')
-    .replace(/ä/g, 'a')
-    .replace(/ö/g, 'o')
-    .replace(/ü/g, 'u')
-    .replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]/g, '');
-}
+export { normalizeGuessText };
 
-function editDistanceAtMostOne(a: string, b: string): boolean {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  let diffs = 0;
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      i++;
-      j++;
-    } else {
-      if (++diffs > 1) return false;
-      if (a.length > b.length) i++;
-      else if (b.length > a.length) j++;
-      else {
-        i++;
-        j++;
-      }
-    }
-  }
-  if (i < a.length || j < b.length) diffs++;
-  return diffs <= 1;
-}
-
-export function maskSecretWord(word: string): string {
-  return word.replace(/[A-Za-zÄÖÜäöüß0-9]/g, '_ ').trim();
+export function maskSecretWord(word: string, elapsedRatio = 0): string {
+  return buildProgressiveMask(word, elapsedRatio);
 }
 
 export function createDrawGuessRound(
@@ -713,25 +917,90 @@ export function createDrawGuessRound(
   deck: 'party' | 'german',
   prevScores: Record<string, number> = {},
   rand = Math.random,
-  now = Date.now()
+  now = Date.now(),
+  opts?: { usedIds?: string[]; turnSec?: number; totalRounds?: number; roundNumber?: number; turnQueue?: string[]; turnIndex?: number }
 ): DrawGuessState {
   const isDe = deck === 'german';
-  const entry = isDe
-    ? DRAW_WORDS_GERMAN[Math.floor(rand() * DRAW_WORDS_GERMAN.length)]
-    : null;
-  const word = entry ? entry[0] : DRAW_WORDS_PARTY[Math.floor(rand() * DRAW_WORDS_PARTY.length)];
-  const hintLabel = entry ? entry[1] : `Party Sketch · ${word.length} letters`;
+  const turnSec = opts?.turnSec === 60 || opts?.turnSec === 100 ? opts.turnSec : 60;
+  let word = '';
+  let hintLabel = '';
+  let wordId: string | undefined;
+  let wordPoints = 100;
+
+  if (isDe) {
+    const entry = DRAW_WORDS_GERMAN[Math.floor(rand() * DRAW_WORDS_GERMAN.length)];
+    word = entry[0];
+    hintLabel = `German A1/A2 · ${word.length} letters`;
+  } else {
+    const { picked } = pickFromShuffleBag(DRAW_WORDS, opts?.usedIds ?? [], 1, rand);
+    const entry = picked[0] ?? DRAW_WORDS[0];
+    word = entry.word;
+    wordId = entry.id;
+    wordPoints = entry.points;
+    hintLabel = `${entry.category} · ${entry.difficulty.toUpperCase()} · ${word.length} letters`;
+  }
+
   return {
     roundId: crypto.randomUUID().slice(0, 12),
     deck,
     drawerPeerId: drawer.peerId,
     drawerName: drawer.name.slice(0, 24) || 'Peer',
     word,
-    hintLabel: isDe ? `German A1/A2 · ${word.length} letters` : hintLabel,
-    endsAt: now + 60_000,
+    wordId,
+    wordPoints,
+    hintLabel,
+    turnSec,
+    startedAt: now,
+    endsAt: now + turnSec * 1000,
+    pickEndsAt: 0,
+    choices: [],
     solvedBy: [],
     scores: { ...prevScores },
     status: 'active',
+    roundNumber: opts?.roundNumber ?? 1,
+    totalRounds: opts?.totalRounds ?? 3,
+    turnQueue: opts?.turnQueue ?? [drawer.peerId],
+    turnIndex: opts?.turnIndex ?? 0,
+    ops: [],
+  };
+}
+
+export function createDrawPickerRound(
+  drawer: { peerId: string; name: string },
+  choices: DrawWordEntry[],
+  opts: {
+    turnSec: 60 | 80 | 100;
+    roundNumber: number;
+    totalRounds: number;
+    turnQueue: string[];
+    turnIndex: number;
+    prevScores: Record<string, number>;
+    now?: number;
+  }
+): DrawGuessState {
+  const now = opts.now ?? Date.now();
+  return {
+    roundId: crypto.randomUUID().slice(0, 12),
+    deck: 'party',
+    drawerPeerId: drawer.peerId,
+    drawerName: drawer.name.slice(0, 24) || 'Peer',
+    word: choices[0]?.word ?? 'Bicycle',
+    wordId: choices[0]?.id,
+    wordPoints: choices[0]?.points ?? 100,
+    hintLabel: 'Choosing a word…',
+    turnSec: opts.turnSec,
+    startedAt: now,
+    endsAt: now + opts.turnSec * 1000,
+    pickEndsAt: now + 10_000,
+    choices,
+    solvedBy: [],
+    scores: { ...opts.prevScores },
+    status: 'picking',
+    roundNumber: opts.roundNumber,
+    totalRounds: opts.totalRounds,
+    turnQueue: opts.turnQueue,
+    turnIndex: opts.turnIndex,
+    ops: [],
   };
 }
 
@@ -748,30 +1017,51 @@ export function checkDrawGuess(
   const guess = normalizeGuessText(guessText);
   if (!guess || !target) return { outcome: 'miss', points: 0 };
   if (guess === target) {
-    const remainingSec = Math.max(5, Math.ceil((state.endsAt - now) / 1000));
-    const points = Math.max(50, 60 + remainingSec);
+    const base = state.wordPoints ?? 100;
+    const remainingRatio = Math.max(0, Math.min(1, (state.endsAt - now) / (state.turnSec * 1000 || 60_000)));
+    const points = Math.round(base * (0.55 + remainingRatio * 0.65));
     return { outcome: 'exact', points };
   }
-  if (target.length >= 5 && editDistanceAtMostOne(guess, target)) {
+  if (target.length >= 5 && levenshteinDistance(guess, target) <= 1) {
+    return { outcome: 'close', points: 0 };
+  }
+  if (target.length >= 8 && levenshteinDistance(guess, target) <= 2) {
     return { outcome: 'close', points: 0 };
   }
   return { outcome: 'miss', points: 0 };
 }
 
-export function buildDrawGuessClientView(state: DrawGuessState, recipientPeerId: string): DrawGuessClientView {
+export function buildDrawGuessClientView(
+  state: DrawGuessState,
+  recipientPeerId: string,
+  now = Date.now()
+): DrawGuessClientView {
   const isDrawer = recipientPeerId === state.drawerPeerId;
-  const reveal = state.status === 'ended';
+  const reveal = state.status === 'ended' || state.status === 'podium';
+  const elapsedRatio =
+    state.status === 'active'
+      ? Math.max(0, Math.min(1, (now - state.startedAt) / Math.max(1000, state.turnSec * 1000)))
+      : 0;
   return {
     roundId: state.roundId,
     deck: state.deck,
     drawerPeerId: state.drawerPeerId,
     drawerName: state.drawerName,
-    maskedWord: maskSecretWord(state.word),
+    maskedWord: state.status === 'picking' ? '_ _ _' : maskSecretWord(state.word, elapsedRatio),
     secretWord: isDrawer || reveal ? state.word : null,
     hintLabel: reveal ? `Word: ${state.word} (${state.hintLabel})` : state.hintLabel,
+    turnSec: state.turnSec,
+    startedAt: state.startedAt,
     endsAt: state.endsAt,
+    pickEndsAt: state.pickEndsAt,
+    choices: isDrawer && state.status === 'picking' ? [...state.choices] : [],
     solvedBy: [...state.solvedBy],
     scores: { ...state.scores },
     status: state.status,
+    roundNumber: state.roundNumber,
+    totalRounds: state.totalRounds,
+    turnQueue: [...state.turnQueue],
+    turnIndex: state.turnIndex,
+    ops: [...state.ops],
   };
 }
