@@ -804,6 +804,13 @@ export default {
         );
       }
 
+      // Perf: hashed /assets/* files are immutable — cache them hard at the edge + browser
+      if (url.pathname.startsWith('/assets/') && assetRes.ok) {
+        const headers = new Headers(assetRes.headers);
+        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+        return respond(new Response(assetRes.body, { status: assetRes.status, headers }));
+      }
+
       return respond(assetRes);
     } catch (err) {
       console.error('Worker request failure:', err instanceof Error ? err.name : 'Error');
